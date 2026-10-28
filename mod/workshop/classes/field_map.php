@@ -80,4 +80,16 @@ final class field_map {
         }
         return $result;
     }
+
+    /**
+     * Order pairs [earlier, later] that a shift must not invert.
+     *
+     * @return array<int, array{0: string, 1: string}>
+     */
+    public static function get_date_order(): array {
+        return [
+            ['submissionstart', 'submissionend'],
+            ['assessmentstart', 'assessmentend'],
+        ];
+    }
 }

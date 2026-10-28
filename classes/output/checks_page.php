@@ -35,6 +35,7 @@
  */
 
 namespace local_coursectrl\output;
+use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\field_label_resolver;
 use renderable;
 use renderer_base;
@@ -45,6 +46,7 @@ use local_coursectrl\local\analysis\dependency_index;
 use local_coursectrl\local\analysis\risk_assessment_runner;
 use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\simulation\learner_state;
+use local_coursectrl\local\simulation\simulation_request;
 use local_coursectrl\manager\registry;
 
 /**
@@ -57,8 +59,8 @@ class checks_page implements renderable, templatable {
     /** @var bool True when a fresh risk assessment run was requested. */
     private bool $freshrun;
 
-    /** @var learner_state|null Simulation state from submitted form. */
-    private ?learner_state $simstate;
+    /** @var learner_state|simulation_request|null Simulation input (scenario request or legacy state). */
+    private learner_state|simulation_request|null $simstate;
 
     /** @var object Course record. */
     private object $course;
@@ -69,13 +71,13 @@ class checks_page implements renderable, templatable {
      * @param object             $course    Course record.
      * @param string             $activetab Active tab identifier.
      * @param bool               $freshrun  True to trigger a fresh risk assessment run.
-     * @param learner_state|null $simstate  Learner state for simulation tab, or null.
+     * @param learner_state|simulation_request|null $simstate Simulation request (or legacy learner state).
      */
     public function __construct(
         object $course,
         string $activetab = 'consistency',
         bool $freshrun = false,
-        ?learner_state $simstate = null
+        learner_state|simulation_request|null $simstate = null
     ) {
         $this->course = $course;
         $this->activetab = in_array($activetab, ['consistency', 'risks', 'simulation']) ? $activetab : 'consistency';
@@ -509,9 +511,40 @@ class checks_page implements renderable, templatable {
         $warningcount = count(array_filter($items, fn ($i) => ($i['severity'] ?? '') === 'warning'));
         $noticecount = count(array_filter($items, fn ($i) => ($i['severity'] ?? '') === 'notice'));
 
-        $groups = $this->group_risk_items($items, $cmnames, $cmurls, $cmobjects, $courseid);
+        // Overview by evidence status (issue #71): critical / worth checking / unclear.
+        $critical = count(array_filter($items, fn ($i) => ($i['status'] ?? '') === 'confirmed'
+            && in_array($i['severity'] ?? '', ['error', 'warning'], true)));
+        $unclear = count(array_filter($items, fn ($i) => ($i['status'] ?? '') === 'unknown'));
+        $info = count(array_filter($items, fn ($i) => ($i['status'] ?? '') === 'not_applicable'));
+        $worth = count($items) - $critical - $unclear - $info;
+        $coverage = $this->freshrun && isset($runner) ? $runner->get_last_coverage()
+            : risk_assessment_runner::coverage_of($items);
+        $legacy = (bool) array_filter($items, fn ($i) => !empty($i['legacy']));
 
-        return [
+        $groups = $this->group_risk_items($items, $cmnames, $cmurls, $cmobjects, $courseid);
+        $filters = $this->risk_filters($groups);
+
+        return $filters + [
+            'overview_critical' => $critical,
+            'overview_worth'    => $worth,
+            'overview_unclear'  => $unclear,
+            'overview_info'     => $info,
+            'hascoverage'       => !empty($coverage),
+            'coverage_text'     => empty($coverage) ? '' : get_string(
+                !empty($coverage['truncated']) ? 'risk_coverage_truncated' : 'risk_coverage',
+                'local_coursectrl',
+                (object) [
+                    'profiles' => (int) ($coverage['profiles'] ?? 0),
+                    'activities' => (int) ($coverage['activities'] ?? 0),
+                    'time' => userdate((int) ($coverage['time_base'] ?? 0)),
+                ]
+            ),
+            'coverage_truncated' => !empty($coverage['truncated']),
+            'haslegacy'         => $legacy,
+            'exporturl'         => (new \moodle_url(
+                '/local/coursectrl/checks.php',
+                ['courseid' => $courseid, 'tab' => 'risks', 'export' => 'json']
+            ))->out(false),
             'hasresults'   => !empty($items),
             'haslastrun'   => $lastrun > 0,
             'lastrundate'  => $lastrun > 0 ? userdate($lastrun) : '',
@@ -651,18 +684,18 @@ class checks_page implements renderable, templatable {
             // Build problem description and action for this specific type.
             [$problem, $action] = $this->risk_type_texts($type, $item, $cmname, $relatedlinked, $dateformat, $modname);
 
-            // Simulation link: use pre-built deep-link for journey findings,
-            // ... otherwise generate a generic link with the relevant timestamp.
-            $prebuiltlink = $item['simlink'] ?? '';
-            if ($prebuiltlink !== '' && in_array($type, ['journey_unreachable', 'journey_unreachable_group'], true)) {
-                $simurl = $prebuiltlink;
+            // Simulation link (issue #69): persisted findings open their stored witness scenario
+            // via fromfinding; old results still carry a legacy query link that checks.php converts.
+            $simparams = ['courseid' => (int) $this->course->id, 'tab' => 'simulation'];
+            $legacylink = $item['simlink'] ?? '';
+            if (!empty($item['riskid'])) {
+                $simurl = (new \moodle_url(
+                    '/local/coursectrl/checks.php',
+                    $simparams + ['fromfinding' => (int) $item['riskid']]
+                ))->out(false);
+            } else if ($legacylink !== '' && in_array($type, ['journey_unreachable', 'journey_unreachable_group'], true)) {
+                $simurl = $legacylink;
             } else {
-                $simts = (int)($item['ts_field'] ?? $item['ts_early'] ?? 0);
-                $simparams = ['courseid' => (int)$this->course->id, 'tab' => 'simulation'];
-                if ($simts > 0) {
-                    $simparams['simdate'] = date('Y-m-d', $simts);
-                    $simparams['simtime'] = date('H:i', $simts);
-                }
                 $simurl = (new \moodle_url('/local/coursectrl/checks.php', $simparams))->out(false);
             }
 
@@ -714,7 +747,7 @@ class checks_page implements renderable, templatable {
                 $fixtargetcmid = (int) reset($item['related_cmids']);
                 $fixextraparams = ['cmids' => $item['related_cmids']];
             }
-            $rows[] = [
+            $rows[] = $this->evidence_view($item, $cmnames, $cms, $courseid, $primarycmid, $dateformat) + [
                 'type'             => $type,
                 'typelabel'        => $typelabel,
                 'severity'         => $severity,
@@ -788,6 +821,233 @@ class checks_page implements renderable, templatable {
     }
 
     /**
+     * Evidence presentation of a finding: status, case class, five questions, blocking
+     * conditions, actions by kind and filter attributes (issue #71).
+     *
+     * @param array $item Finding.
+     * @param array $cmnames cmid => name.
+     * @param array $cms cmid => cm_item.
+     * @param int $courseid Course id.
+     * @param int $cmid Primary cmid.
+     * @param string $dateformat Date format.
+     * @return array
+     */
+    private function evidence_view(array $item, array $cmnames, array $cms, int $courseid, int $cmid, string $dateformat): array {
+        $status = (string) ($item['status'] ?? 'confirmed');
+        $caseclass = (string) ($item['case_class'] ?? 'rule_check');
+        $badges = ['confirmed' => 'cc-badge-danger', 'conditional' => 'cc-badge-warning', 'unknown' => 'cc-badge-secondary',
+            'not_applicable' => 'cc-badge-info'];
+        $yes = get_string('yes');
+        $no = get_string('no');
+
+        $questions = [];
+        if (!empty($item['questions'])) {
+            $q = $item['questions'];
+            $future = get_string('risk_future_' . ($q['future_access'] ?? 'unknown'), 'local_coursectrl');
+            if (!empty($q['earliest_ts'])) {
+                $future .= ' (' . userdate((int) $q['earliest_ts'], $dateformat) . ')';
+            }
+            $unlocks = array_map(fn($id) => $cmnames[$id] ?? ('ID ' . $id), (array) ($q['unlocks'] ?? []));
+            $cascade = array_map(fn($id) => $cmnames[$id] ?? ('ID ' . $id), (array) ($item['cascade_cmids'] ?? []));
+            $affected = array_values(array_unique(array_merge($cascade, $unlocks)));
+            $questions = [
+                ['label' => get_string('risk_q_access_now', 'local_coursectrl'), 'answer' => !empty($q['access_now']) ? $yes : $no],
+                ['label' => get_string('risk_q_future', 'local_coursectrl'), 'answer' => $future],
+                ['label' => get_string('risk_q_fulfilled', 'local_coursectrl'),
+                    'answer' => get_string('risk_a_not_fulfilled', 'local_coursectrl')],
+                ['label' => get_string('risk_q_unlocks', 'local_coursectrl'),
+                    'answer' => empty($affected) ? '–' : implode(', ', $affected)
+                        . (!empty($item['affects_criterion']) || !empty($item['completion_block'])
+                            ? ' · ' . get_string('risk_a_affects_completion', 'local_coursectrl') : '')],
+                ['label' => get_string('risk_q_feasible', 'local_coursectrl'),
+                    'answer' => get_string('risk_recovery_' . ($q['recovery'] ?? 'unknown'), 'local_coursectrl')],
+            ];
+        }
+
+        $blocking = [];
+        foreach ((array) ($item['blocking_reasons'] ?? []) as $reason) {
+            $profile = (string) ($item['profile_label'] ?? '');
+            $blocking[] = [
+                'label' => $this->cause_text((array) $reason, $cmnames, $dateformat, $profile),
+                'future' => get_string('risk_value_' . ($reason['future'] ?? 'unknown'), 'local_coursectrl'),
+            ];
+        }
+
+        $prereq = (int) ($item['cause']['cmid'] ?? 0);
+        if ($prereq <= 0 && !empty($item['journey_steps'])) {
+            $prereq = (int) end($item['journey_steps'])['cmid'];
+        }
+        $actions = [];
+        foreach ((array) ($item['actions'] ?? []) as $action) {
+            $url = $this->evidence_action_url((string) $action['key'], (string) $action['target'], $cmid, $prereq, $courseid);
+            if ($url === '') {
+                continue;
+            }
+            $actions[] = [
+                'kind' => $action['kind'],
+                'kind_label' => get_string('risk_action_kind_' . $action['kind'], 'local_coursectrl'),
+                'label' => get_string('risk_action_' . $action['key'], 'local_coursectrl'),
+                'url' => $url,
+            ];
+        }
+        $cm = $cms[$cmid] ?? null;
+        return [
+            'status'          => $status,
+            'status_label'    => get_string('risk_status_' . $status, 'local_coursectrl'),
+            'status_badge'    => $badges[$status] ?? 'cc-badge-secondary',
+            'case_class'      => $caseclass,
+            'case_label'      => get_string_manager()->string_exists('risk_case_' . $caseclass, 'local_coursectrl')
+                ? get_string('risk_case_' . $caseclass, 'local_coursectrl') : $caseclass,
+            'evidence_code'   => (string) ($item['evidence_code'] ?? ''),
+            'sources_label'   => self::sources_label($item),
+            'questions'       => $questions,
+            'has_questions'   => !empty($questions),
+            'blocking'        => $blocking,
+            'has_blocking'    => !empty($blocking),
+            'evidence_actions' => $actions,
+            'has_evidence_actions' => !empty($actions),
+            'profile_label'   => (string) ($item['profile_label'] ?? ''),
+            'has_profile'     => !empty($item['profile_label']) && ($item['profiles_total'] ?? 1) > 1,
+            'profiles_text'   => isset($item['profiles_total']) ? get_string(
+                'risk_profiles_blocked',
+                'local_coursectrl',
+                (object) ['blocked' => (int) ($item['profiles_blocked'] ?? 0), 'total' => (int) $item['profiles_total']]
+            ) : '',
+            'filter_section'  => $cm !== null ? (int) $cm->sectionid : 0,
+            'filter_criterion' => !empty($item['completion_block']) || !empty($item['affects_criterion']) ? 1 : 0,
+            'is_legacy'       => !empty($item['legacy']),
+        ];
+    }
+
+    /**
+     * Plain-language text of one blocking condition.
+     *
+     * @param array $reason Blocking reason (code, cmid, groupid, earliest, latest, threshold).
+     * @param array $cmnames cmid => name.
+     * @param string $dateformat Date format.
+     * @param string $profile Profile label.
+     * @return string
+     */
+    private function cause_text(array $reason, array $cmnames, string $dateformat, string $profile): string {
+        $code = (string) ($reason['code'] ?? ('access.' . ($reason['type'] ?? 'unknown')));
+        $cmid = isset($reason['cmid']) && is_int($reason['cmid']) ? $reason['cmid'] : 0;
+        $groupid = (int) ($reason['groupid'] ?? $reason['groupingid'] ?? 0);
+        $groupname = '';
+        if ($groupid > 0) {
+            $group = ($reason['type'] ?? '') === 'grouping' ? groups_get_grouping($groupid) : groups_get_group($groupid);
+            $groupname = $group ? format_string($group->name) : (string) $groupid;
+        }
+        $a = (object) [
+            'prereq' => $cmid > 0 ? ($cmnames[$cmid] ?? 'ID ' . $cmid) : '–',
+            'group' => $groupname,
+            'profile' => $profile,
+            'earliest' => !empty($reason['earliest']) ? userdate((int) $reason['earliest'], $dateformat) : '–',
+            'latest' => !empty($reason['latest']) ? userdate((int) $reason['latest'], $dateformat) : '–',
+            'date' => !empty($reason['threshold']) ? userdate((int) $reason['threshold'], $dateformat) : '–',
+            'code' => $code,
+        ];
+        $key = 'risk_cause_' . str_replace('.', '_', $code);
+        return get_string_manager()->string_exists($key, 'local_coursectrl')
+            ? get_string($key, 'local_coursectrl', $a) : get_string('risk_cause_other', 'local_coursectrl', $a);
+    }
+
+    /**
+     * Link of a teacher action; only Moodle's own forms and views, never a direct change.
+     *
+     * @param string $key Action key.
+     * @param string $target cm | prerequisite | course | groups.
+     * @param int $cmid Affected cmid.
+     * @param int $prereq Prerequisite cmid (0 when unknown).
+     * @param int $courseid Course id.
+     * @return string
+     */
+    private function evidence_action_url(string $key, string $target, int $cmid, int $prereq, int $courseid): string {
+        $id = $target === 'prerequisite' ? $prereq : $cmid;
+        // One URL contract for position and settings; empty when the viewer cannot use it (#64).
+        $links = $id > 0 ? activity_links::for_cmid($courseid, $id) : ['position' => '', 'view' => '', 'settings' => ''];
+        switch ($key) {
+            case 'edit_restriction':
+                return $links['settings'] !== '' ? $links['settings'] . '#id_availabilityconditionsheader' : '';
+            case 'edit_prerequisite':
+                return $links['settings'] !== '' ? $links['settings'] . '#id_activitycompletionheader' : '';
+            case 'edit_attempts':
+            case 'adjust_dates':
+                return $links['settings'];
+            case 'move_activity':
+                return activity_links::for_cmid($courseid, $cmid)['position'];
+            case 'open_timeline':
+                return (new \moodle_url('/local/coursectrl/timeline.php', ['courseid' => $courseid]))->out(false);
+            case 'review_groups':
+                return (new \moodle_url('/group/index.php', ['id' => $courseid]))->out(false);
+            case 'edit_completion':
+                return (new \moodle_url('/course/completion.php', ['id' => $courseid]))->out(false);
+            case 'review_manually':
+                return (new \moodle_url('/local/coursectrl/dependencies.php', ['courseid' => $courseid]))->out(false);
+            default:
+                return '';
+        }
+    }
+
+    /**
+     * Filter options for the risk list: status, case class, section, profile, course goal.
+     *
+     * @param array[] $rows Risk rows.
+     * @return array
+     */
+    private function risk_filters(array $rows): array {
+        $statuses = [];
+        $cases = [];
+        $sections = [];
+        $profiles = [];
+        $sectionnames = [];
+        foreach (get_fast_modinfo((int) $this->course->id)->get_section_info_all() as $section) {
+            $sectionnames[(int) $section->id] = get_section_name((int) $this->course->id, $section);
+        }
+        foreach ($rows as $row) {
+            $statuses[$row['status']] = $row['status_label'];
+            $cases[$row['case_class']] = $row['case_label'];
+            if (!empty($row['filter_section'])) {
+                $sections[$row['filter_section']] = $sectionnames[$row['filter_section']] ?? (string) $row['filter_section'];
+            }
+            if ($row['profile_label'] !== '') {
+                $profiles[$row['profile_label']] = $row['profile_label'];
+            }
+        }
+        $options = fn(array $map) => array_map(
+            fn($value, $label) => ['value' => $value, 'label' => $label],
+            array_keys($map),
+            array_values($map)
+        );
+        return [
+            'filter_statuses' => $options($statuses),
+            'filter_cases' => $options($cases),
+            'filter_sections' => $options($sections),
+            'filter_profiles' => $options($profiles),
+            'hasfilters' => count($rows) > 1,
+            'hasprofilefilter' => count($profiles) > 1,
+        ];
+    }
+
+    /**
+     * Names of activities by cmid (for texts outside the row loop).
+     *
+     * @param int[] $cmids Course module ids.
+     * @return array<int, string>
+     */
+    private function cm_names_for(array $cmids): array {
+        $modinfo = get_fast_modinfo((int) $this->course->id);
+        $out = [];
+        foreach ($cmids as $cmid) {
+            try {
+                $out[$cmid] = format_string($modinfo->get_cm($cmid)->name);
+            } catch (\moodle_exception $e) {
+                $out[$cmid] = 'ID ' . $cmid;
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Return [problem_description, action_text] for a risk type.
      *
      * @param string  $type
@@ -855,6 +1115,30 @@ class checks_page implements renderable, templatable {
             return [
                 get_string('risk_problem_deadline_before_dep_window', 'local_coursectrl', $a),
                 get_string('risk_action_deadline_before_dep_window', 'local_coursectrl'),
+            ];
+        }
+        if ($type === 'evidence_blockage') {
+            $caseclass = (string) ($item['case_class'] ?? 'unknown_behavior');
+            $cause = $this->cause_text((array) ($item['cause'] ?? []), [], $dateformat, (string) ($item['profile_label'] ?? ''));
+            if (!empty($item['cause']['cmid'])) {
+                $cause = $this->cause_text(
+                    (array) $item['cause'],
+                    $this->cm_names_for([(int) $item['cause']['cmid']]),
+                    $dateformat,
+                    (string) ($item['profile_label'] ?? '')
+                );
+            }
+            return [
+                get_string('risk_evidence_problem_' . $caseclass, 'local_coursectrl', $a) . ' ' . $cause,
+                get_string('risk_evidence_action_' . $caseclass, 'local_coursectrl', $a),
+            ];
+        }
+        if ($type === 'deadline_before_access') {
+            $a->expected = userdate((int) ($item['ts_field'] ?? 0), $dateformat);
+            $a->earliest = userdate((int) ($item['ts_early'] ?? 0), $dateformat);
+            return [
+                get_string('risk_problem_deadline_before_access', 'local_coursectrl', $a),
+                get_string('risk_evidence_action_deadline_too_early', 'local_coursectrl', $a),
             ];
         }
         if ($type === 'completion_unreachable') {
@@ -1116,10 +1400,29 @@ class checks_page implements renderable, templatable {
         \local_coursectrl\local\inventory\inventory_snapshot $snapshot
     ): array {
         global $OUTPUT, $PAGE;
-        $simpage = new simulation_page($snapshot, $this->simstate);
+        if ($this->simstate instanceof simulation_request) {
+            $simpage = new simulation_page($snapshot, null, $this->simstate);
+        } else {
+            $simpage = new simulation_page($snapshot, $this->simstate);
+        }
         $renderer = $PAGE->get_renderer('local_coursectrl');
         // Render simulation template as pre-rendered HTML for checks.mustache.
         $html = $renderer->render_simulation_page($simpage);
         return ['simulationhtml' => $html];
+    }
+
+    /**
+     * Human-readable list of the sources behind a finding (evidence graph, rule checks).
+     *
+     * @param array $item Finding.
+     * @return string
+     */
+    private static function sources_label(array $item): string {
+        $labels = [];
+        foreach ($item['sources'] ?? [] as $source) {
+            $kind = strpos((string) $source, 'graph:') === 0 ? 'graph' : 'static';
+            $labels[$kind] = get_string('risk_source_' . $kind, 'local_coursectrl');
+        }
+        return implode(', ', $labels);
     }
 }

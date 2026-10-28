@@ -35,6 +35,7 @@ use local_coursectrl\manager\rollback_manager;
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\manager\rollback_manager::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\persistent\batch::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\persistent\snapshot::class)]
+#[\PHPUnit\Framework\Attributes\CoversTrait(\local_coursectrl\local\contract\shift_dates_executor::class)]
 /**
  * Tests for the full execute → snapshot → rollback pipeline.
  *
@@ -42,6 +43,7 @@ use local_coursectrl\manager\rollback_manager;
  * @covers \local_coursectrl\manager\rollback_manager
  * @covers \local_coursectrl\local\persistent\batch
  * @covers \local_coursectrl\local\persistent\snapshot
+ * @covers     \local_coursectrl\local\contract\shift_dates_executor
  */
 final class fixture_logging_rollback_test extends \advanced_testcase {
     /** @var int 2026-06-01 00:00 UTC */
@@ -86,10 +88,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * execute() creates a batch record with status 'executed'.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_execute_creates_batch_record(): void {
         $this->resetAfterTest();
@@ -116,10 +114,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * execute() creates batch-item rows for every affected activity.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_execute_creates_batch_items(): void {
         $this->resetAfterTest();
@@ -142,10 +136,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * execute() creates snapshot rows that enable rollback.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_execute_creates_snapshots(): void {
         $this->resetAfterTest();
@@ -172,10 +162,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * get_course_batches() returns the batch list for a course.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_get_course_batches_returns_batch(): void {
         $this->resetAfterTest();
@@ -202,10 +188,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * rollback_batch() restores the original duedate value.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_rollback_restores_original_duedate(): void {
         $this->resetAfterTest();
@@ -240,10 +222,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * rollback_batch() restores both quiz timeopen and timeclose.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_rollback_restores_quiz_times(): void {
         $this->resetAfterTest();
@@ -271,10 +249,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * After rollback the batch is no longer in 'executed' state and cannot be rolled back again.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_rollback_marks_batch_not_re_rollbackable(): void {
         $this->resetAfterTest();
@@ -302,10 +276,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * Rollback with a non-existent batch ID returns an error result.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_rollback_nonexistent_batch_returns_error(): void {
         $this->resetAfterTest();
@@ -318,10 +288,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
 
     /**
      * Two consecutive shift batches can each be rolled back independently.
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\persistent\batch
-     * @covers \local_coursectrl\local\persistent\snapshot
      */
     public function test_two_batches_rollback_independently(): void {
         $this->resetAfterTest();
@@ -372,9 +338,6 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
      * the adapter-owned date fields (duedate) and the CM-level field
      * completionexpected to their original values.
      *
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\rollback_manager
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_rollback_restores_completionexpected_from_adapter_shift(): void {
         global $DB;

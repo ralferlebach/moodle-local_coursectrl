@@ -24,14 +24,16 @@
 
 namespace coursectrlmod_lesson;
 
+use local_coursectrl\local\contract\batch_attempts_provider;
 use local_coursectrl\local\contract\abstract_activity_adapter;
+use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\local\contract\check_helper;
 use local_coursectrl\local\contract\shift_dates_executor;
 
 /**
  * Activity adapter wrapping mod_lesson.
  */
-class adapter extends abstract_activity_adapter {
+class adapter extends abstract_activity_adapter implements batch_attempts_provider, recovery_provider {
     use shift_dates_executor;
     use check_helper;
 
@@ -227,5 +229,77 @@ class adapter extends abstract_activity_adapter {
             }
         }
         return $results;
+    }
+
+    /**
+     * Lesson retakes: retake = 0 allows a single attempt.
+     *
+     * @param int $cmid Course module id.
+     * @return array
+     */
+    public function get_recovery_policy(int $cmid): array {
+        global $DB;
+        $row = $DB->get_record_sql(
+            "SELECT l.retake, l.usemaxgrade
+               FROM {course_modules} cm
+               JOIN {lesson} l ON l.id = cm.instance
+              WHERE cm.id = :cmid",
+            ['cmid' => $cmid]
+        );
+        if (!$row) {
+            return ['attempts_allowed' => null, 'reopen' => self::REOPEN_NONE, 'grade_method' => null];
+        }
+        return [
+            'attempts_allowed' => empty($row->retake) ? 1 : 0,
+            'reopen' => self::REOPEN_NONE,
+            'grade_method' => empty($row->usemaxgrade) ? 'average' : 'highest',
+        ];
+    }
+
+    /**
+     * Completed lesson attempts of a user.
+     *
+     * @param int $cmid Course module id.
+     * @param int $userid User id.
+     * @return int|null
+     */
+    public function count_attempts(int $cmid, int $userid): ?int {
+        global $DB;
+        return (int) $DB->count_records_sql(
+            "SELECT COUNT(1)
+               FROM {course_modules} cm
+               JOIN {lesson_grades} g ON g.lessonid = cm.instance
+              WHERE cm.id = :cmid AND g.userid = :userid AND g.completed > 0",
+            ['cmid' => $cmid, 'userid' => $userid]
+        );
+    }
+
+    /**
+     * Attempts of a user for several activities in one query.
+     *
+     * @param int[] $cmids  Course module ids.
+     * @param int   $userid User id.
+     * @return array<int, int>
+     */
+    public function count_attempts_batch(array $cmids, int $userid): array {
+        global $DB;
+        if (empty($cmids)) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
+        $params['userid'] = $userid;
+        $rows = $DB->get_records_sql(
+            "SELECT cm.id, COUNT(g.id) AS attempts
+               FROM {course_modules} cm
+          LEFT JOIN {lesson_grades} g ON g.lessonid = cm.instance AND g.userid = :userid AND g.completed > 0
+              WHERE cm.id $insql
+           GROUP BY cm.id",
+            $params
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $out[(int) $row->id] = (int) $row->attempts;
+        }
+        return $out;
     }
 }

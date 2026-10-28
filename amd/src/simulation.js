@@ -14,254 +14,310 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * AMD module for the simulation (Plausibilitätsprüfung) page.
+ * Simulation form: one client store per page (issues #67, #68).
  *
- * Handles the custom dropdowns for groups, groupings, and completions
- * without relying on Bootstrap JS.
- *
- * Also wires completion/passed/grade sync across both the upper activity-state
- * table and the lower next-steps table, keeping duplicate rows for the same
- * cmid consistent after every change.
+ * The scenario form holds exactly one named input per activity. Quick-edit controls in
+ * the result cards are unnamed proxies. Every change, wherever it happens, goes through
+ * the shared state model (local_coursectrl/simulation_state) into the store, and all views
+ * are rendered from the store. Follow-up changes made by a rule are announced, never silent.
+ * On submit the store is serialised into the "scenario" field.
  *
  * @module     local_coursectrl/simulation
  * @copyright  2026 Ralf Erlebach
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define([], function() {
+define(['local_coursectrl/simulation_state'], function(Model) {
+
+    var ROW = '[data-region="local-coursectrl-sim-row"]';
+    var PROXYROW = '[data-region="local-coursectrl-sim-proxyrow"]';
 
     /**
-     * Wire up all custom simulation dropdowns.
+     * Format a grade for an input field.
      *
-     * Each dropdown wrapper has data-region="local_coursectrl-simdropdown".
-     * Its toggle button has data-action="toggle-simdropdown".
-     * Its menu has data-region="local_coursectrl-simdropdown-menu".
-     *
-     * @param {HTMLElement} root Root element.
+     * @param {number|null} grade Grade or null.
+     * @return {string}
      */
-    var initDropdowns = function(root) {
-        var wrappers = root.querySelectorAll('[data-region="local_coursectrl-simdropdown"]');
-        wrappers.forEach(function(wrapper) {
-            var toggle = wrapper.querySelector('[data-action="toggle-simdropdown"]');
-            var menu = wrapper.querySelector('[data-region="local_coursectrl-simdropdown-menu"]');
-            if (!toggle || !menu) {
-                return;
-            }
-            toggle.addEventListener('click', function(e) {
-                e.stopPropagation();
-                // Close all other open menus first.
-                root.querySelectorAll(
-                    '[data-region="local_coursectrl-simdropdown-menu"]:not(.d-none)'
-                ).forEach(function(openMenu) {
-                    if (openMenu !== menu) {
-                        openMenu.classList.add('d-none');
-                    }
-                });
-                menu.classList.toggle('d-none');
-            });
-        });
-
-        // Close all menus when clicking outside any wrapper.
-        document.addEventListener('click', function(e) {
-            var insideAny = false;
-            wrappers.forEach(function(wrapper) {
-                if (wrapper.contains(e.target)) {
-                    insideAny = true;
-                }
-            });
-            if (!insideAny) {
-                root.querySelectorAll(
-                    '[data-region="local_coursectrl-simdropdown-menu"]'
-                ).forEach(function(menu) {
-                    menu.classList.add('d-none');
-                });
-            }
-        });
+    var formatGrade = function(grade) {
+        return grade === null ? '' : String(grade);
     };
 
     /**
-     * Apply normalised state to a single row's inputs.
+     * Create the store for a root element.
      *
-     * Does not touch disabled inputs.
-     *
-     * @param {HTMLElement} row The sim-row element.
-     * @param {boolean} completed New completed state.
-     * @param {boolean} passed New passed state.
-     * @param {number|null} grade New grade value, or null to leave unchanged.
+     * @param {HTMLElement} root Simulation root.
+     * @return {Object}
      */
-    var applyStateToRow = function(row, completed, passed, grade) {
-        var cbComplete = row.querySelector('[data-field="sim_complete"]');
-        var cbPassed = row.querySelector('[data-field="sim_passed"]');
-        var inGrade = row.querySelector('[data-field="sim_grade"]');
-
-        if (cbComplete && !cbComplete.disabled) {
-            cbComplete.checked = completed;
+    var createStore = function(root) {
+        var labels = {};
+        try {
+            labels = JSON.parse(root.getAttribute('data-rule-labels') || '{}');
+        } catch (e) {
+            labels = {};
         }
-        if (cbPassed && !cbPassed.disabled) {
-            cbPassed.checked = passed;
-        }
-        if (inGrade && !inGrade.disabled && grade !== null) {
-            inGrade.value = grade > 0 ? grade.toFixed(1) : '';
-        }
+        return {root: root, labels: labels, states: {}, metas: {}, names: {}};
     };
 
     /**
-     * Apply the four normalization rules to a completion/passed/grade state.
+     * Read the canonical inputs of one row.
      *
-     * Mirrors the server-side simulation_state_normalizer rules.
-     *
-     * @param {string} changedField Which field triggered the change.
-     * @param {boolean} completed Current completed state.
-     * @param {boolean} passed Current passed state.
-     * @param {number|null} grade Current grade value.
-     * @param {boolean} reqpass Whether completion requires passing grade.
-     * @param {number} gradepass Passing grade threshold percentage.
-     * @return {{completed: boolean, passed: boolean, grade: number|null}} Normalised state.
+     * @param {HTMLElement} row Canonical row.
+     * @return {{state: Object, invalid: boolean}}
      */
-    var applyNormalizationRules = function(changedField, completed, passed, grade, reqpass, gradepass) {
-        var newCompleted = completed;
-        var newPassed = passed;
-        var newGrade = grade;
-
-        // Rule 1: completed + requires pass → passed + grade >= threshold.
-        if (changedField === 'sim_complete' && newCompleted && reqpass && gradepass > 0) {
-            newPassed = true;
-            if (newGrade === null || newGrade < gradepass) {
-                newGrade = gradepass;
-            }
-        }
-
-        // Rule 2: passed + requires pass → completed + grade >= threshold.
-        if (changedField === 'sim_passed' && newPassed) {
-            if (reqpass) {
-                newCompleted = true;
-            }
-            if (gradepass > 0 && (newGrade === null || newGrade < gradepass)) {
-                newGrade = gradepass;
-            }
-        }
-
-        // Rules 3+4: grade drives passed and completed.
-        if (changedField === 'sim_grade' && newGrade !== null && gradepass > 0) {
-            if (newGrade >= gradepass) {
-                newPassed = true;
-                if (reqpass) {
-                    newCompleted = true;
-                }
-            } else {
-                newPassed = false;
-                if (reqpass) {
-                    newCompleted = false;
-                }
-            }
-        }
-
-        return {completed: newCompleted, passed: newPassed, grade: newGrade};
-    };
-
-    /**
-     * Read the current completion/passed/grade state from a row element.
-     *
-     * @param {HTMLElement} row The sim-row element.
-     * @return {{completed: boolean, passed: boolean, grade: number|null}} Current state.
-     */
-    var readStateFromRow = function(row) {
-        var cbComplete = row.querySelector('[data-field="sim_complete"]');
-        var cbPassed = row.querySelector('[data-field="sim_passed"]');
-        var inGrade = row.querySelector('[data-field="sim_grade"]');
-
+    var readRow = function(row) {
+        var cb = row.querySelector('[data-field="completed"]');
+        var pc = row.querySelector('[data-field="passed"]');
+        var gi = row.querySelector('[data-field="grade"]');
+        var parsed = gi ? Model.parseGrade(gi.value) : {valid: true, value: null};
         return {
-            completed: cbComplete && !cbComplete.disabled ? cbComplete.checked : false,
-            passed: cbPassed && !cbPassed.disabled ? cbPassed.checked : false,
-            grade: inGrade && !inGrade.disabled ? parseFloat(inGrade.value || '0') : null,
+            state: {
+                completed: !!(cb && cb.checked),
+                passed: !!(pc && pc.checked),
+                grade: parsed.valid ? parsed.value : null
+            },
+            invalid: !parsed.valid
         };
     };
 
     /**
-     * Synchronise completion/passed/grade fields within and across tables for
-     * all rows sharing the same cmid.
+     * Inputs that show the state of one activity (canonical and proxies).
      *
-     * @param {HTMLElement} changedRow The <tr> whose input changed.
-     * @param {string} changedField 'sim_complete' | 'sim_passed' | 'sim_grade'.
-     * @param {HTMLElement} root Simulation root element.
+     * @param {Object} store Store.
+     * @param {string} cmid Course module id.
+     * @return {HTMLElement[]}
      */
-    var syncSimulationRow = function(changedRow, changedField, root) {
-        var cmid = changedRow.getAttribute('data-cmid');
-        var gradepass = parseFloat(changedRow.getAttribute('data-gradepass') || '0');
-        var reqpass = changedRow.getAttribute('data-completion-requires-pass') === '1';
-
-        var current = readStateFromRow(changedRow);
-        var gradeChanged = (current.grade !== null);
-
-        var normalised = applyNormalizationRules(
-            changedField,
-            current.completed,
-            current.passed,
-            current.grade,
-            reqpass,
-            gradepass
+    var viewsFor = function(store, cmid) {
+        var rows = store.root.querySelectorAll(
+            ROW + '[data-cmid="' + cmid + '"], ' + PROXYROW + '[data-cmid="' + cmid + '"]'
         );
+        return Array.prototype.slice.call(rows);
+    };
 
-        // Push normalised state to all rows sharing this cmid (upper + lower table).
-        var selector = '[data-region="local-coursectrl-sim-row"][data-cmid="' + cmid + '"]';
-        var allrows = Array.prototype.slice.call(root.querySelectorAll(selector));
-        allrows.forEach(function(row) {
-            applyStateToRow(
-                row,
-                normalised.completed,
-                normalised.passed,
-                gradeChanged ? normalised.grade : null
-            );
+    /**
+     * Render the stored state of one activity into all its views.
+     *
+     * @param {Object} store Store.
+     * @param {string} cmid Course module id.
+     * @param {HTMLElement|null} source Input the user is editing (keeps its own text).
+     */
+    var render = function(store, cmid, source) {
+        var state = store.states[cmid];
+        viewsFor(store, cmid).forEach(function(row) {
+            ['completed', 'passed', 'grade'].forEach(function(field) {
+                var input = row.querySelector('[data-field="' + field + '"], [data-proxy-field="' + field + '"]');
+                if (!input) {
+                    return;
+                }
+                if (field === 'grade') {
+                    var parsed = Model.parseGrade(input.value);
+                    var same = parsed.valid && parsed.value === state.grade;
+                    if (input !== source || !same) {
+                        input.value = formatGrade(state.grade);
+                    }
+                    input.removeAttribute('aria-invalid');
+                } else {
+                    input.checked = state[field];
+                }
+            });
         });
     };
 
     /**
-     * Wire completion/passed/grade change listeners for the sync logic.
+     * Announce follow-up changes in the live region.
+     *
+     * @param {Object} store Store.
+     * @param {string} cmid Course module id.
+     * @param {Array} changes Changes from the model.
+     */
+    var announce = function(store, cmid, changes) {
+        var region = store.root.querySelector('[data-region="local_coursectrl-simchanges"]');
+        if (!region) {
+            return;
+        }
+        if (!changes.length) {
+            // Keep the last explanation: an edit without follow-up changes does not invalidate it.
+            return;
+        }
+        var texts = changes.map(function(change) {
+            return store.labels[change.rule] || change.rule;
+        });
+        region.textContent = (store.names[cmid] || cmid) + ': ' + texts.join(' ');
+    };
+
+    /**
+     * Handle a user change on a canonical input or a proxy.
+     *
+     * @param {Object} store Store.
+     * @param {HTMLElement} input Changed input.
+     */
+    var onChange = function(store, input) {
+        var field = input.getAttribute('data-field') || input.getAttribute('data-proxy-field');
+        var row = input.closest(ROW + ', ' + PROXYROW);
+        if (!field || !row) {
+            return;
+        }
+        var cmid = row.getAttribute('data-cmid');
+        if (!store.states[cmid]) {
+            return;
+        }
+        var value;
+        if (field === 'grade') {
+            var parsed = Model.parseGrade(input.value);
+            if (!parsed.valid) {
+                input.setAttribute('aria-invalid', 'true');
+                announce(store, cmid, [{rule: 'grade_invalid'}]);
+                return;
+            }
+            value = parsed.value;
+        } else {
+            value = input.checked;
+        }
+        var result = Model.applyAction(store.states[cmid], field, value, store.metas[cmid]);
+        store.states[cmid] = result.state;
+        render(store, cmid, input);
+        announce(store, cmid, result.changes);
+    };
+
+    /**
+     * Before submit: take over programmatic changes of the canonical inputs, validate,
+     * and serialise the store.
+     *
+     * @param {Object} store Store.
+     * @param {Event} e Submit event.
+     */
+    var onSubmit = function(store, e) {
+        var form = e.target;
+        var invalid = null;
+        var cms = {};
+        Array.prototype.forEach.call(form.querySelectorAll(ROW), function(row) {
+            var cmid = row.getAttribute('data-cmid');
+            var read = readRow(row);
+            if (read.invalid && !invalid) {
+                invalid = row.querySelector('[data-field="grade"]');
+            }
+            var current = store.states[cmid];
+            if (current.completed !== read.state.completed || current.passed !== read.state.passed ||
+                    (!read.invalid && current.grade !== read.state.grade)) {
+                // The canonical input was changed without an event: it is the source of truth.
+                store.states[cmid] = Model.normalise(read.state, store.metas[cmid]).state;
+                render(store, cmid, null);
+            }
+            cms[cmid] = store.states[cmid];
+        });
+        if (invalid) {
+            e.preventDefault();
+            invalid.setAttribute('aria-invalid', 'true');
+            var details = invalid.closest('details');
+            if (details) {
+                details.open = true;
+            }
+            invalid.focus();
+            announce(store, invalid.closest(ROW).getAttribute('data-cmid'), [{rule: 'grade_invalid'}]);
+            return;
+        }
+        var json = form.querySelector('[data-region="local_coursectrl-simjson"]');
+        if (json) {
+            json.value = JSON.stringify({version: 1, cms: cms});
+        }
+    };
+
+    /**
+     * State the server rendered for the scenario in the URL.
+     *
+     * The browser may restore older field values when the user navigates back or forward; the
+     * scenario addressed by the URL is authoritative, so the store starts from the server state.
+     *
+     * @param {HTMLElement} row Canonical row.
+     * @param {Object} meta State meta.
+     * @return {Object}
+     */
+    var initialState = function(row, meta) {
+        var state = null;
+        try {
+            state = JSON.parse(row.getAttribute('data-state') || 'null');
+        } catch (e) {
+            state = null;
+        }
+        return Model.normalise(state ? Model.coerce(state) : readRow(row).state, meta).state;
+    };
+
+    /**
+     * Close other open dropdown details when one opens or the user clicks outside.
      *
      * @param {HTMLElement} root Root element.
      */
-    var initGradeSync = function(root) {
-        root.addEventListener('change', function(e) {
-            var input = e.target;
-            var field = input.getAttribute('data-field');
-            if (!field) {
-                return;
-            }
-            var row = input.closest('[data-region="local-coursectrl-sim-row"]');
-            if (!row) {
-                return;
-            }
-            syncSimulationRow(row, field, root);
-        });
-
-        // Handle 'input' events for the grade number field so sync fires on each keystroke.
-        root.addEventListener('input', function(e) {
-            var input = e.target;
-            if (input.getAttribute('data-field') !== 'sim_grade') {
-                return;
-            }
-            var row = input.closest('[data-region="local-coursectrl-sim-row"]');
-            if (!row) {
-                return;
-            }
-            syncSimulationRow(row, 'sim_grade', root);
+    var initDetails = function(root) {
+        var all = root.querySelectorAll('[data-region="local_coursectrl-simdropdown"]');
+        document.addEventListener('click', function(e) {
+            Array.prototype.forEach.call(all, function(details) {
+                if (details.open && !details.contains(e.target)) {
+                    details.open = false;
+                }
+            });
         });
     };
 
     /**
-     * Initialise simulation page JS enhancements.
+     * Initialise the simulation page.
      *
      * @param {HTMLElement} root Root element.
+     * @return {Object|null} The store (for tests), or null without a root.
      */
     var init = function(root) {
         if (!root) {
-            return;
+            return null;
         }
-        initDropdowns(root);
-        initGradeSync(root);
+        var store = createStore(root);
+        Array.prototype.forEach.call(root.querySelectorAll(ROW), function(row) {
+            var cmid = row.getAttribute('data-cmid');
+            var meta = {};
+            try {
+                meta = JSON.parse(row.getAttribute('data-meta') || '{}');
+            } catch (e) {
+                meta = {};
+            }
+            store.metas[cmid] = Model.meta(meta);
+            store.names[cmid] = row.getAttribute('data-name') || cmid;
+            store.states[cmid] = initialState(row, store.metas[cmid]);
+        });
+        // Reveal the quick-edit proxies; without JavaScript the static state stays visible.
+        Array.prototype.forEach.call(root.querySelectorAll('[data-proxy-field]'), function(input) {
+            input.hidden = false;
+        });
+        Array.prototype.forEach.call(root.querySelectorAll('[data-region="local_coursectrl-simstatic"]'), function(el) {
+            el.hidden = true;
+        });
+        Object.keys(store.states).forEach(function(cmid) {
+            render(store, cmid, null);
+        });
+        root.addEventListener('change', function(e) {
+            if (e.target.matches('[data-field], [data-proxy-field]')) {
+                onChange(store, e.target);
+            }
+        });
+        var form = root.querySelector('[data-region="local_coursectrl-simform"]');
+        if (form) {
+            form.addEventListener('submit', function(e) {
+                onSubmit(store, e);
+            });
+        }
+        initDetails(root);
+        // Back/forward cache: a restored page shows the scenario of its URL again.
+        window.addEventListener('pageshow', function(e) {
+            if (!e.persisted) {
+                return;
+            }
+            Array.prototype.forEach.call(root.querySelectorAll(ROW), function(row) {
+                var cmid = row.getAttribute('data-cmid');
+                store.states[cmid] = initialState(row, store.metas[cmid]);
+                render(store, cmid, null);
+            });
+        });
+        root.setAttribute('data-sim-ready', '1');
+        return store;
     };
 
     return {
-        init: init,
+        init: init
     };
 });

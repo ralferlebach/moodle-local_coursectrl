@@ -40,15 +40,23 @@ use core\persistent;
 use local_coursectrl\event\batch_created;
 use local_coursectrl\local\dto\shift_target;
 use local_coursectrl\event\batch_executed;
+use local_coursectrl\local\calendar\completion_calendar_sync;
 use local_coursectrl\local\contract\activity_adapter;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
 use local_coursectrl\local\persistent\snapshot;
+use local_coursectrl\local\shift\shift_plan;
 
 /**
  * Orchestrates course-wide bulk execute calls and rollback persistence.
  */
 class batch_manager {
+    /** @var shift_plan|null Validated plan of the running shift_dates batch. */
+    private ?shift_plan $plan = null;
+
+    /** @var bool Set when a course-module level date would leave the accepted range. */
+    private bool $rangeviolation = false;
+
     /** @var registry Adapter registry used to look up activity adapters. */
     private registry $registry;
 
@@ -93,6 +101,19 @@ class batch_manager {
         int $userid
     ): int {
         global $DB;
+
+        // Strict delta validation before anything is written (#43).
+        $this->plan = null;
+        if ($action === 'shift_dates') {
+            $delta = shift_plan::parse_delta($payload['delta'] ?? null);
+            if ($delta === null) {
+                throw new \moodle_exception('invalid_delta', 'local_coursectrl');
+            }
+            $payload['delta'] = $delta;
+            $mode = (string) ($payload['shiftmode'] ?? shift_plan::MODE_CALENDAR);
+            $this->plan = shift_plan::from_delta($delta, $mode);
+            $payload['shiftmode'] = $this->plan->get_mode();
+        }
 
         // Targets-based path: delegate when payload carries structured targets.
         if (!empty($payload['targets'])) {
@@ -188,7 +209,12 @@ class batch_manager {
             }
             $transaction->allow_commit();
         } catch (\Throwable $e) {
-            $transaction->rollback($e);
+            try {
+                $transaction->rollback($e);
+            } catch (\Throwable $rethrown) {
+                // The rollback re-throws the cause; mark the batch failed before passing it on.
+                unset($rethrown);
+            }
             $batch->set('status', batch::STATUS_FAILED);
             $batch->update();
             throw $e;
@@ -317,9 +343,17 @@ class batch_manager {
         string $action,
         array $summary
     ): int {
+        global $DB;
         $batch->set('status', $hasanyfailure ? batch::STATUS_FAILED : batch::STATUS_EXECUTED);
         $batch->update();
         $this->refresh_calendars($successfulbyadapter, $batchid);
+        // Course-module level writes (completionexpected) bypass core; re-sync their events.
+        completion_calendar_sync::sync($DB->get_fieldset_select(
+            'local_coursectrl_snapshot',
+            'entityid',
+            'batchid = :batchid AND component = :component',
+            ['batchid' => $batchid, 'component' => 'core_coursemodule']
+        ));
         $event = batch_executed::create([
             'context'  => \context_course::instance($courseid),
             'objectid' => $batchid,
@@ -650,7 +684,12 @@ class batch_manager {
 
             $transaction->allow_commit();
         } catch (\Throwable $e) {
-            $transaction->rollback($e);
+            try {
+                $transaction->rollback($e);
+            } catch (\Throwable $rethrown) {
+                // The rollback re-throws the cause; mark the batch failed before passing it on.
+                unset($rethrown);
+            }
             $batch->set('status', batch::STATUS_FAILED);
             $batch->update();
             throw $e;
@@ -704,6 +743,7 @@ class batch_manager {
             return;
         }
 
+        $this->rangeviolation = false;
         $snapshotstate = [
             'completionexpected' => (int) $cm->completionexpected,
             'availability'       => (string) ($cm->availability ?? ''),
@@ -723,8 +763,11 @@ class batch_manager {
             }));
 
         if ($wantcompletion && (int) $cm->completionexpected > 0) {
-            $update->completionexpected = (int) $cm->completionexpected + $delta;
+            $update->completionexpected = $this->shifted((int) $cm->completionexpected, $delta);
             $changed[] = 'completionexpected';
+            if (!shift_plan::in_range($update->completionexpected)) {
+                $this->rangeviolation = true;
+            }
         }
         if ($wantavailability && !empty($cm->availability)) {
             // Pass only the targeted availability field keys so walk_availability_node
@@ -751,6 +794,21 @@ class batch_manager {
         if (empty($changed)) {
             return;
         }
+        if ($this->rangeviolation) {
+            // A resulting date outside the accepted range: no write for this course module.
+            $this->rangeviolation = false;
+            $this->persist_row(batch_item::class, (object) [
+                'batchid'    => $batchid,
+                'entitytype' => 'cm',
+                'entityid'   => $cmid,
+                'component'  => 'core_coursemodule',
+                'status'     => batch_item::STATUS_ERROR,
+                'resultjson' => json_encode(['code' => 'date_out_of_range', 'changed' => $changed]),
+            ]);
+            $summary['error']++;
+            $hasanyfailure = true;
+            return;
+        }
 
         try {
             $DB->update_record('course_modules', $update);
@@ -774,6 +832,17 @@ class batch_manager {
             'resultjson' => json_encode(['changed' => $changed, 'delta' => $delta]),
         ]);
         $summary['success']++;
+    }
+
+    /**
+     * Shift one course-module level timestamp with the batch's plan.
+     *
+     * @param int $old   Current timestamp.
+     * @param int $delta Delta in seconds (used only without a plan).
+     * @return int
+     */
+    private function shifted(int $old, int $delta): int {
+        return $this->plan !== null ? $this->plan->shift($old) : $old + $delta;
     }
 
     /**
@@ -830,7 +899,10 @@ class batch_manager {
             $idx++;
             // Only shift if either no restriction or this key is targeted.
             if (empty($targetkeys) || in_array($fieldkey, $targetkeys, true)) {
-                $node['t'] = (int) $node['t'] + $delta;
+                $node['t'] = $this->shifted((int) $node['t'], $delta);
+                if (!shift_plan::in_range($node['t'])) {
+                    $this->rangeviolation = true;
+                }
             }
             return $node;
         }

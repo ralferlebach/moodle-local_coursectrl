@@ -151,28 +151,26 @@ class deep_journey_simulator {
                         $severity = $grademode === 'fail' ? 'warning' : 'error';
                     }
 
-                    $simlink = $this->build_sim_link(
-                        $cms[$cmid]->get_component(),
-                        $cms[$cmid]->id,
+                    $witness = self::build_witness_scenario(
                         $groupids,
+                        $groupingids,
                         $grademode,
                         $result['steps'],
                         $startts,
-                        $gradeinfobycmid,
-                        $courseid
+                        $gradeinfobycmid
                     );
 
                     $allfindings[] = [
                         'type'             => 'journey_unreachable',
                         'severity'         => $severity,
-                        'probability'      => 1.0,
+                        'status'           => 'confirmed',
                         'cmids'            => [$cmid],
                         'grademode'        => $grademode,
                         'groupids'         => $groupids,
                         'journey_steps'    => $result['steps'],
                         'has_steps'        => !empty($result['steps']),
                         'completion_block' => $iscritmatch,
-                        'simlink'          => $simlink,
+                        'witness_scenario' => $witness,
                         'has_escape'       => false,
                         'escape_type'      => 'none',
                         'cascade_cmids'    => [],
@@ -370,83 +368,47 @@ class deep_journey_simulator {
     }
 
     /**
-     * Build a simulation deep-link URL for a given scenario.
+     * Build the witness scenario of a journey finding (issue #69).
      *
-     * @param string  $component       Moodle component of the blocked activity.
-     * @param int     $targetcmid      The blocked cmid.
-     * @param int[]   $groupids        Group ids in this scenario.
+     * The scenario reproduces the simulated journey up to the blockade in the interactive
+     * simulation. It is stored with the finding and opened via checks.php?fromfinding=<riskid>,
+     * so links stay short and no state travels in the URL.
+     *
+     * @param int[]   $groupids        Group ids of the profile.
+     * @param int[]   $groupingids     Grouping ids of the profile.
      * @param string  $grademode       'pass' or 'fail'.
      * @param array[] $steps           Journey steps up to the blockade.
-     * @param int     $startts         Start timestamp of the scenario.
+     * @param int     $startts         Start timestamp of the journey.
      * @param array   $gradeinfobycmid Grade info per cmid.
-     * @param int     $courseid        Course id for the URL.
-     * @return string Absolute URL string with array params for group and grade state.
+     * @return array Scenario payload (simulation_scenario format, version 1).
      */
-    private function build_sim_link(
-        string $component,
-        int $targetcmid,
+    public static function build_witness_scenario(
         array $groupids,
+        array $groupingids,
         string $grademode,
         array $steps,
         int $startts,
-        array $gradeinfobycmid,
-        int $courseid = 0
-    ): string {
-        // Reconstruct completion states and grades from the journey steps.
-        $completeparams = [];
-        $passedparams = [];
-        $gradeparams = [];
-
+        array $gradeinfobycmid
+    ): array {
+        $cms = [];
         foreach ($steps as $step) {
-            $cmid = (int)$step['cmid'];
-            $outcome = (int)$step['outcome'];
+            $cmid = (int) $step['cmid'];
+            $outcome = (int) $step['outcome'];
             $hastrack = !empty($step['completion_tracking']);
-            if ($hastrack && $outcome >= 1) {
-                $completeparams[$cmid] = 1;
-            }
-            if ($hastrack && $outcome === 2) {
-                $passedparams[$cmid] = 1;
-            }
-            $gradeinfo = $gradeinfobycmid[$cmid] ?? null;
-            if ($gradeinfo) {
-                $gradeparams[$cmid] = $grademode === 'pass' ? 100 : 0;
-            }
+            $cms[(string) $cmid] = [
+                'completed' => $hastrack && $outcome >= 1,
+                'passed' => $outcome === 2,
+                'grade' => isset($gradeinfobycmid[$cmid]) ? ($grademode === 'pass' ? 100 : 0) : null,
+            ];
         }
-
-        // Use the last step timestamp as the simulation time.
-        $simts = !empty($steps) ? (int)end($steps)['ts'] : $startts;
-        $params = [
-            'courseid' => $courseid,
-            'tab'      => 'simulation',
-            'run'      => 1,
-            'simdate'  => date('Y-m-d', $simts),
-            'simtime'  => date('H:i', $simts),
+        ksort($cms);
+        return [
+            'version' => \local_coursectrl\local\simulation\simulation_scenario::VERSION,
+            'timestamp' => !empty($steps) ? (int) end($steps)['ts'] : $startts,
+            'groupids' => array_values(array_map('intval', $groupids)),
+            'groupingids' => array_values(array_map('intval', $groupingids)),
+            'cms' => $cms,
         ];
-
-        // Build the base URL via moodle_url — this handles wwwroot, subdirectory
-        // Installs, and config-driven URL rewriting automatically.
-        // Moodle_url does not support PHP array-style parameters natively, so
-        // The scalar params are encoded via moodle_url and the array params
-        // (groupids[], sim_complete[N], etc.) are appended to the query string
-        // Afterwards using the same percent-encoded bracket notation that
-        // Moodle's own core uses for such parameters.
-        $baseurl = new \moodle_url('/local/coursectrl/checks.php', $params);
-        $base = $baseurl->out_omit_querystring();
-        $scalarqs = substr($baseurl->out(false), strlen($base) + 1);
-        $arrayqs = '';
-        foreach ($groupids as $gid) {
-            $arrayqs .= '&groupids%5B%5D=' . (int)$gid;
-        }
-        foreach ($completeparams as $cmid => $v) {
-            $arrayqs .= '&sim_complete%5B' . $cmid . '%5D=1';
-        }
-        foreach ($passedparams as $cmid => $v) {
-            $arrayqs .= '&sim_passed%5B' . $cmid . '%5D=1';
-        }
-        foreach ($gradeparams as $cmid => $pct) {
-            $arrayqs .= '&sim_grade%5B' . $cmid . '%5D=' . $pct;
-        }
-        return $base . '?' . $scalarqs . $arrayqs;
     }
 
     /**

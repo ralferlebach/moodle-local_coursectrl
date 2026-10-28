@@ -24,14 +24,16 @@
 
 namespace coursectrlmod_assign;
 
+use local_coursectrl\local\contract\batch_attempts_provider;
 use local_coursectrl\local\contract\abstract_activity_adapter;
+use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\local\contract\shift_dates_executor;
 use local_coursectrl\local\contract\check_helper;
 
 /**
  * Activity adapter wrapping mod_assign.
  */
-class adapter extends abstract_activity_adapter {
+class adapter extends abstract_activity_adapter implements batch_attempts_provider, recovery_provider {
     use shift_dates_executor;
     use check_helper;
 
@@ -278,5 +280,85 @@ class adapter extends abstract_activity_adapter {
             }
         }
         return $results;
+    }
+
+    /**
+     * Assignment reopening: untilpass reopens automatically, manual needs a teacher.
+     *
+     * @param int $cmid Course module id.
+     * @return array
+     */
+    public function get_recovery_policy(int $cmid): array {
+        global $DB;
+        $row = $DB->get_record_sql(
+            "SELECT a.attemptreopenmethod, a.maxattempts
+               FROM {course_modules} cm
+               JOIN {assign} a ON a.id = cm.instance
+              WHERE cm.id = :cmid",
+            ['cmid' => $cmid]
+        );
+        if (!$row) {
+            return ['attempts_allowed' => null, 'reopen' => self::REOPEN_NONE, 'grade_method' => null];
+        }
+        $reopen = match ((string) $row->attemptreopenmethod) {
+            'untilpass', 'automatic' => self::REOPEN_AUTOMATIC,
+            'manual' => self::REOPEN_MANUAL,
+            default => self::REOPEN_NONE,
+        };
+        $max = (int) $row->maxattempts;
+        if ($reopen === self::REOPEN_NONE) {
+            // Without reopening only the first submission counts; a teacher can still regrade.
+            return ['attempts_allowed' => 1, 'reopen' => self::REOPEN_MANUAL, 'grade_method' => 'last'];
+        }
+        return ['attempts_allowed' => $max < 0 ? 0 : max(1, $max), 'reopen' => $reopen, 'grade_method' => 'last'];
+    }
+
+    /**
+     * Submission attempts of a user.
+     *
+     * @param int $cmid Course module id.
+     * @param int $userid User id.
+     * @return int|null
+     */
+    public function count_attempts(int $cmid, int $userid): ?int {
+        global $DB;
+        $max = $DB->get_field_sql(
+            "SELECT MAX(s.attemptnumber)
+               FROM {course_modules} cm
+               JOIN {assign_submission} s ON s.assignment = cm.instance
+              WHERE cm.id = :cmid AND s.userid = :userid AND s.status = 'submitted'",
+            ['cmid' => $cmid, 'userid' => $userid]
+        );
+        return $max === null || $max === false ? 0 : (int) $max + 1;
+    }
+
+    /**
+     * Attempts of a user for several activities in one query.
+     *
+     * @param int[] $cmids  Course module ids.
+     * @param int   $userid User id.
+     * @return array<int, int>
+     */
+    public function count_attempts_batch(array $cmids, int $userid): array {
+        global $DB;
+        if (empty($cmids)) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
+        $params['userid'] = $userid;
+        $rows = $DB->get_records_sql(
+            "SELECT cm.id, MAX(s.attemptnumber) AS maxattempt
+               FROM {course_modules} cm
+          LEFT JOIN {assign_submission} s ON s.assignment = cm.instance AND s.userid = :userid
+                    AND s.status = 'submitted'
+              WHERE cm.id $insql
+           GROUP BY cm.id",
+            $params
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $out[(int) $row->id] = $row->maxattempt === null ? 0 : (int) $row->maxattempt + 1;
+        }
+        return $out;
     }
 }

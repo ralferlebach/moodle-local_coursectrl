@@ -55,8 +55,13 @@ if (!empty($result['success'])) {
     );
 }
 
-$message = get_string('rollback_failed', 'local_coursectrl');
-if (!empty($result['error'])) {
-    $message .= ': ' . $result['error'];
+if (($result['error'] ?? '') === 'rollback_incomplete') {
+    // All-or-nothing: nothing was changed, the batch can be retried.
+    $message = get_string('rollback_incomplete', 'local_coursectrl', (int) $result['failed']);
+} else {
+    $message = get_string('rollback_failed', 'local_coursectrl');
+    if (!empty($result['error'])) {
+        $message .= ': ' . s($result['error']);
+    }
 }
 redirect($redirecturl, $message, null, \core\output\notification::NOTIFY_ERROR);

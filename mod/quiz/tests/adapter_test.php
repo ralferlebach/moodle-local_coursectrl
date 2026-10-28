@@ -73,7 +73,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * Adapter must extend the production base and implement the contract.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_extends_abstract_base_and_implements_contract(): void {
         $this->assertTrue(
@@ -89,7 +88,6 @@ final class adapter_test extends \advanced_testcase {
     /**
      * Static metadata: component name, availability, supported actions and
      * the two date fields exposed via field_map.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_static_metadata(): void {
         $adapter = new adapter();
@@ -108,7 +106,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * get_instances_for_course must return the cmid keyed entry.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_get_instances_for_course(): void {
         $this->resetAfterTest();
@@ -124,7 +121,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * describe_instance must return both date fields exactly.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_describe_instance_returns_dates(): void {
         $this->resetAfterTest();
@@ -139,7 +135,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * export_state must capture both date fields plus identifying ids.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_export_state_captures_snapshot(): void {
         $this->resetAfterTest();
@@ -154,7 +149,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * validate_action must accept a numeric delta and reject everything else.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_validate_action(): void {
         $adapter = new adapter();
@@ -179,7 +173,6 @@ final class adapter_test extends \advanced_testcase {
     /**
      * preview_action must compute old/new for every set field and report
      * shifted=true when the value actually changed.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_preview_shift_dates_for_set_fields(): void {
         $this->resetAfterTest();
@@ -205,7 +198,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * preview_action must NOT shift fields whose stored value is 0.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_preview_skips_unset_zero_dates(): void {
         $this->resetAfterTest();
@@ -236,7 +228,6 @@ final class adapter_test extends \advanced_testcase {
     /**
      * preview_action must return an empty result for any non-supported
      * action identifier.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_preview_returns_empty_for_unsupported_action(): void {
         $adapter = new adapter();
@@ -245,7 +236,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * execute_action must shift the two date fields in the database.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_execute_shifts_dates_in_db(): void {
         global $DB;
@@ -275,7 +265,6 @@ final class adapter_test extends \advanced_testcase {
     /**
      * The snapshot returned in each execute_action item must contain the
      * pre-mutation values, captured before the DB write.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_execute_returns_snapshot_with_old_values(): void {
         $this->resetAfterTest();
@@ -297,7 +286,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * execute_action must skip unset (zero) date fields just like preview.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_execute_skips_unset_zero_dates(): void {
         global $DB;
@@ -328,7 +316,6 @@ final class adapter_test extends \advanced_testcase {
     /**
      * execute_action with delta=0 must not write to the DB and must return
      * status 'noop' for the affected cmid.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_execute_noop_when_delta_is_zero(): void {
         global $DB;
@@ -353,7 +340,6 @@ final class adapter_test extends \advanced_testcase {
     /**
      * execute_action must reject invalid payloads via validate_action and
      * return the validation errors without touching the database.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_execute_validates_payload_first(): void {
         global $DB;
@@ -376,7 +362,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * execute_action must return an empty result for unsupported actions.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_execute_returns_empty_for_unsupported_action(): void {
         $adapter = new adapter();
@@ -388,7 +373,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * Round-trip: execute then restore must restore the original DB state.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_restore_state_round_trip(): void {
         global $DB;
@@ -406,7 +390,7 @@ final class adapter_test extends \advanced_testcase {
         $this->assertNotSame((int)$shifted->timeopen, $fixture['dates']['timeopen']);
 
         $restore = $adapter->restore_state($snapshot);
-        $this->assertSame('ok', $restore['status']);
+        $this->assertSame('restored', $restore['status']);
         $this->assertSame($fixture['cmid'], $restore['cmid']);
         $this->assertSame($fixture['dates'], $restore['restored']);
 
@@ -417,7 +401,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * restore_state must reject snapshots whose component does not match.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_restore_state_rejects_invalid_component(): void {
         $adapter = new adapter();
@@ -432,7 +415,6 @@ final class adapter_test extends \advanced_testcase {
 
     /**
      * restore_state must reject snapshots without a fields array.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_restore_state_rejects_missing_fields(): void {
         $adapter = new adapter();
@@ -447,7 +429,6 @@ final class adapter_test extends \advanced_testcase {
     /**
      * restore_state must directly write a hand-built snapshot to the DB
      * without requiring a prior execute_action call.
-     * @covers \coursectrlmod_quiz\adapter
      */
     public function test_restore_state_writes_directly_to_db(): void {
         global $DB;
@@ -464,9 +445,31 @@ final class adapter_test extends \advanced_testcase {
             ],
             'version'    => 1,
         ]);
-        $this->assertSame('ok', $result['status']);
+        $this->assertSame('restored', $result['status']);
         $record = $DB->get_record('quiz', ['id' => $fixture['instanceid']]);
         $this->assertSame(1234500000, (int)$record->timeopen);
         $this->assertSame(1234600000, (int)$record->timeclose);
+    }
+
+    /**
+     * restore_state must refuse a snapshot whose instance id does not belong to its cmid.
+     */
+    public function test_restore_state_rejects_foreign_instance(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $fixture = $this->create_quiz_with_dates();
+        $other = $this->create_quiz_with_dates();
+        $adapter = new adapter();
+        $result = $adapter->restore_state([
+            'component'  => 'mod_quiz',
+            'cmid'       => $fixture['cmid'],
+            'instanceid' => $other['instanceid'],
+            'fields'     => ['timeopen' => 1234500000],
+            'version'    => 1,
+        ]);
+        $this->assertSame('failed', $result['status']);
+        $this->assertSame('instance_mismatch', $result['code']);
+        $record = $DB->get_record('quiz', ['id' => $other['instanceid']]);
+        $this->assertSame($other['dates']['timeopen'], (int) $record->timeopen);
     }
 }

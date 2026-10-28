@@ -36,7 +36,6 @@ use local_coursectrl\local\persistent\text_hit;
 final class text_change_builder_test extends \advanced_testcase {
     /**
      * Scan must return hits for text containing dates.
-     * @covers \local_coursectrl\local\text\text_change_builder
      * @return void
      */
     public function test_scan_returns_hits(): void {
@@ -56,7 +55,6 @@ final class text_change_builder_test extends \advanced_testcase {
 
     /**
      * Scan must return empty for text without dates.
-     * @covers \local_coursectrl\local\text\text_change_builder
      * @return void
      */
     public function test_scan_empty_for_no_dates(): void {
@@ -70,7 +68,6 @@ final class text_change_builder_test extends \advanced_testcase {
 
     /**
      * Scan must handle multiple text items.
-     * @covers \local_coursectrl\local\text\text_change_builder
      * @return void
      */
     public function test_scan_multiple_items(): void {
@@ -88,7 +85,6 @@ final class text_change_builder_test extends \advanced_testcase {
 
     /**
      * Context JSON must contain offset, before and after excerpts.
-     * @covers \local_coursectrl\local\text\text_change_builder
      * @return void
      */
     public function test_scan_includes_context(): void {
@@ -108,7 +104,6 @@ final class text_change_builder_test extends \advanced_testcase {
 
     /**
      * scan_and_persist must store hits in the database.
-     * @covers \local_coursectrl\local\text\text_change_builder
      * @return void
      */
     public function test_scan_and_persist(): void {
@@ -131,7 +126,6 @@ final class text_change_builder_test extends \advanced_testcase {
 
     /**
      * scan_and_persist must purge old hits before inserting new ones.
-     * @covers \local_coursectrl\local\text\text_change_builder
      * @return void
      */
     public function test_scan_and_persist_purges_old(): void {
@@ -155,7 +149,6 @@ final class text_change_builder_test extends \advanced_testcase {
 
     /**
      * Ambiguous hits (no-year patterns) must be classified correctly.
-     * @covers \local_coursectrl\local\text\text_change_builder
      * @return void
      */
     public function test_scan_classifies_ambiguous(): void {

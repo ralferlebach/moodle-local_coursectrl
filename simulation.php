@@ -49,40 +49,13 @@ $context  = $resolved['context'];
 require_login($course);
 require_capability('local/coursectrl:simulate', $context);
 
-// Preserve all query parameters except courseid so the simulation form
-// state (simdate, simtime, completions[], groupids[], run) is forwarded.
-$params = ['courseid' => $courseid, 'tab' => 'simulation'];
-$forwardkeys = ['simdate', 'simtime', 'run'];
-foreach ($forwardkeys as $key) {
-    $val = optional_param($key, null, PARAM_TEXT);
-    if ($val !== null && $val !== '') {
-        $params[$key] = $val;
-    }
-}
-// Forward array params.
-$completions = optional_param_array('completions', [], PARAM_INT);
-if (!empty($completions)) {
-    $params['completions'] = $completions;
-}
-$simcomplete = optional_param_array('sim_complete', [], PARAM_INT);
-if (!empty($simcomplete)) {
-    $params['sim_complete'] = $simcomplete;
-}
-$simpassed = optional_param_array('sim_passed', [], PARAM_INT);
-if (!empty($simpassed)) {
-    $params['sim_passed'] = $simpassed;
-}
-$simgrade = optional_param_array('sim_grade', [], PARAM_TEXT);
-if (!empty($simgrade)) {
-    $params['sim_grade'] = $simgrade;
-}
-$groupids = optional_param_array('groupids', [], PARAM_INT);
-if (!empty($groupids)) {
-    $params['groupids'] = $groupids;
-}
-$groupingids = optional_param_array('groupingids', [], PARAM_INT);
-if (!empty($groupingids)) {
-    $params['groupingids'] = $groupingids;
-}
-
-redirect(new moodle_url('/local/coursectrl/checks.php', $params));
+// Forward the raw query unchanged (except courseid and tab): checks.php converts an old-style
+// scenario (run=1, sim_*, completions[], groupids[]) into a stored, validated scenario and
+// redirects to its token. Re-encoding the query here would hide repeated keys from its
+// duplicate check.
+$pairs = array_filter(
+    explode('&', (string) ($_SERVER['QUERY_STRING'] ?? '')),
+    fn(string $pair) => $pair !== '' && !in_array(urldecode(explode('=', $pair, 2)[0]), ['courseid', 'tab'], true)
+);
+$target = new moodle_url('/local/coursectrl/checks.php', ['courseid' => $courseid, 'tab' => 'simulation']);
+redirect($target->out(false) . (empty($pairs) ? '' : '&' . implode('&', $pairs)));

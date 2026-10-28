@@ -72,7 +72,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * All mandatory top-level keys are present in the exported context.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_export_has_required_top_level_keys(): void {
@@ -99,7 +98,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * courseid matches the supplied course.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_courseid_matches_course(): void {
@@ -111,7 +109,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * coursefullname matches the course fullname.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_coursefullname_matches(): void {
@@ -123,7 +120,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * checksurl and runurl are non-empty strings.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_urls_are_non_empty_strings(): void {
@@ -140,7 +136,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * Default tab is 'consistency': tab_consistency=true, others=false.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_default_tab_is_consistency(): void {
@@ -154,7 +149,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * activetab='risks' sets tab_risks=true, others=false.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_risks_tab_routing(): void {
@@ -168,7 +162,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * activetab='simulation' sets tab_simulation=true, others=false.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_simulation_tab_routing(): void {
@@ -182,7 +175,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * An invalid activetab value falls back to 'consistency'.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_invalid_tab_falls_back_to_consistency(): void {
@@ -197,7 +189,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * The 'consistency' array has the required structural keys.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_consistency_array_has_required_keys(): void {
@@ -215,7 +206,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * An empty course (no activities) yields hasitems=false, all counts=0.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_empty_course_consistency_is_clean(): void {
@@ -233,7 +223,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * errorcount + warningcount + noticecount equals totalcount when all are consistent.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_consistency_counts_sum_correctly(): void {
@@ -251,7 +240,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * The 'risks' array has the required structural keys.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_risks_array_has_required_keys(): void {
@@ -272,7 +260,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * Without a prior run, haslastrun=false and lastrundate is empty.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_risks_no_prior_run(): void {
@@ -291,7 +278,6 @@ final class checks_page_test extends \advanced_testcase {
      *
      * An assign with a past duedate ensures at least one risk row is persisted,
      * so last_run_time() returns a positive value on the subsequent load.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_freshrun_persists_results(): void {
@@ -318,7 +304,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * Each risk row (when present) contains the required display fields.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_risk_row_shape_when_present(): void {
@@ -356,7 +341,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * The 'simulation' array contains at least the simulationhtml key.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_simulation_array_has_simulationhtml(): void {
@@ -370,7 +354,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * An assign with allowsubmissionsfromdate > duedate raises a consistency error.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_consistency_catches_temporal_conflict(): void {
@@ -397,7 +380,6 @@ final class checks_page_test extends \advanced_testcase {
 
     /**
      * totalcount in consistency is never negative.
-     * @covers \local_coursectrl\output\checks_page
      * @return void
      */
     public function test_consistency_totalcount_non_negative(): void {
@@ -405,5 +387,45 @@ final class checks_page_test extends \advanced_testcase {
         $course = $this->create_course();
         $data = $this->export($course);
         $this->assertGreaterThanOrEqual(0, $data['consistency']['totalcount']);
+    }
+
+    /**
+     * Deep analysis (issue #71): overview by status, five questions, actions by kind, no score badge.
+     * @return void
+     */
+    public function test_risks_tab_evidence_view(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->create_course();
+        $gen = $this->getDataGenerator();
+        $untracked = $gen->create_module('page', ['course' => $course->id, 'name' => 'Untracked', 'completion' => 0]);
+        $gen->create_module('page', ['course' => $course->id, 'name' => 'Blocked', 'completion' => 1,
+            'availability' => json_encode(['op' => '&', 'showc' => [true],
+                'c' => [['type' => 'completion', 'cm' => (int) $untracked->cmid, 'e' => 1]]])]);
+        $data = $this->export($course, 'risks', true);
+        $risks = $data['risks'];
+        $this->assertGreaterThanOrEqual(1, $risks['overview_critical']);
+        $this->assertTrue($risks['hascoverage']);
+        $this->assertStringContainsString('export=json', $risks['exporturl']);
+        $rows = array_values(array_filter($risks['rows'], fn($r) => $r['type'] === 'evidence_blockage'));
+        $this->assertNotEmpty($rows);
+        $row = $rows[0];
+        $this->assertSame('confirmed', $row['status']);
+        $this->assertSame('impossible_prerequisite', $row['case_class']);
+        $this->assertCount(5, $row['questions']);
+        $this->assertNotEmpty($row['evidence_actions']);
+        $this->assertContains($row['evidence_actions'][0]['kind'], ['position', 'view', 'settings']);
+        $this->assertStringContainsString('Untracked', $row['problem']);
+        $this->assertStringContainsString('fromfinding=', $row['simurl']);
+
+        // Persisted findings reload with the same evidence and without probability.
+        $loaded = \local_coursectrl\local\analysis\risk_assessment_runner::load_last((int) $course->id);
+        foreach ($loaded as $item) {
+            $this->assertArrayNotHasKey('probability', $item);
+            $this->assertArrayHasKey('status', $item);
+            $this->assertArrayHasKey('evidence_code', $item);
+        }
+        $again = $this->export($course, 'risks', false);
+        $this->assertSame($risks['overview_critical'], $again['risks']['overview_critical']);
     }
 }

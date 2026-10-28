@@ -31,8 +31,8 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/cross_course_test_trait.php');
 
-#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\external\execute_bulk_action::class)]
 
+#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\external\execute_bulk_action::class)]
 /**
  * Integration tests for execute_bulk_action including capability
  * enforcement, DB mutation verification and result structure validation.
@@ -52,7 +52,6 @@ final class execute_bulk_action_test extends \advanced_testcase {
 
     /**
      * An editing teacher must be able to execute and get a valid result.
-     * @covers \local_coursectrl\external\execute_bulk_action
      */
     public function test_execute_returns_batch_for_teacher(): void {
         $this->resetAfterTest();
@@ -83,7 +82,6 @@ final class execute_bulk_action_test extends \advanced_testcase {
 
     /**
      * The DB must reflect the shifted dates after a successful execute call.
-     * @covers \local_coursectrl\external\execute_bulk_action
      */
     public function test_execute_mutates_db_state(): void {
         global $DB;
@@ -110,7 +108,6 @@ final class execute_bulk_action_test extends \advanced_testcase {
 
     /**
      * An enrolled student without the bulkaction cap must be rejected.
-     * @covers \local_coursectrl\external\execute_bulk_action
      */
     public function test_execute_rejects_student(): void {
         $this->resetAfterTest();
@@ -130,7 +127,6 @@ final class execute_bulk_action_test extends \advanced_testcase {
 
     /**
      * A non-enrolled user must be rejected by validate_context.
-     * @covers \local_coursectrl\external\execute_bulk_action
      */
     public function test_execute_rejects_unenrolled_user(): void {
         $this->resetAfterTest();
@@ -149,7 +145,6 @@ final class execute_bulk_action_test extends \advanced_testcase {
 
     /**
      * The batch row persisted by execute must be reloadable by id.
-     * @covers \local_coursectrl\external\execute_bulk_action
      */
     public function test_batch_row_is_persisted(): void {
         $this->resetAfterTest();
@@ -179,7 +174,6 @@ final class execute_bulk_action_test extends \advanced_testcase {
 
     /**
      * execute_bulk_action must reject a CMID that belongs to a different course.
-     * @covers \local_coursectrl\external\execute_bulk_action
      */
     public function test_execute_rejects_cmid_from_foreign_course(): void {
         $this->resetAfterTest();

@@ -179,16 +179,46 @@ define(['core/templates'], function(Templates) {
     };
 
     /**
+     * Collect the current values the preview showed, by cmid and field.
+     *
+     * @param {object} preview Result from fetchPreview.
+     * @return {object} Map cmid -> field -> old timestamp.
+     */
+    var expectedFromPreview = function(preview) {
+        var expected = {};
+        (preview.changes || []).forEach(function(change) {
+            var fields = {};
+            try {
+                fields = JSON.parse(change.fieldsjson || '{}');
+            } catch (e) {
+                fields = {};
+            }
+            Object.keys(fields).forEach(function(name) {
+                var fd = fields[name];
+                if (fd && fd.shifted && typeof fd.old === 'number') {
+                    expected[change.cmid] = expected[change.cmid] || {};
+                    expected[change.cmid][name] = fd.old;
+                }
+            });
+        });
+        return expected;
+    };
+
+    /**
      * POST the shift form to shift.php with format=json.
      *
      * @param {HTMLFormElement} form Shift form element.
      * @param {number}          scantext 1 if text scan is requested.
+     * @param {object|null}     expected Values shown in the preview, by cmid and field.
      * @return {Promise<object>} Resolves with the shift result JSON.
      */
-    var doShift = function(form, scantext) {
+    var doShift = function(form, scantext, expected) {
         var data = new FormData(form);
         data.set('format', 'json');
         data.set('scan_text', String(scantext));
+        if (expected) {
+            data.set('expected', JSON.stringify(expected));
+        }
         return fetch(form.action, {method: 'POST', body: data})
             .then(function(r) {
                 if (!r.ok) {
@@ -405,11 +435,11 @@ define(['core/templates'], function(Templates) {
             var checked = hit.confidence === 'safe' ? ' checked' : '';
             var bc;
             if (hit.confidence === 'safe') {
-                bc = 'badge-success';
+                bc = 'cc-badge-success';
             } else if (hit.confidence === 'ambiguous') {
-                bc = 'badge-warning';
+                bc = 'cc-badge-warning';
             } else {
-                bc = 'badge-secondary';
+                bc = 'cc-badge-secondary';
             }
             var bl;
             if (hit.confidence === 'safe') {
@@ -501,7 +531,7 @@ define(['core/templates'], function(Templates) {
             if (hit.noyear && hit.assumedyear) {
                 var yearTitle = lbl.lblYearAssumed.replace('{$a}', hit.assumedyear);
                 var yearText = lbl.lblYearLabel.replace('{$a}', hit.assumedyear);
-                yearNote = ' <span class="badge badge-warning ms-1" title="' +
+                yearNote = ' <span class="badge cc-badge-warning ms-1" title="' +
                     escHtml(yearTitle) + '">' + escHtml(yearText) + '</span>';
             }
             var normHtml = normDisplay
@@ -678,10 +708,12 @@ define(['core/templates'], function(Templates) {
      * @param {boolean} opts.getScanText Function returning whether text scan is wanted.
      * @param {Function} opts.onComplete Optional callback when workflow is done.
      */
-    var runWorkflow = function(opts) { // eslint-disable-line complexity
+    var runWorkflow = function(opts) {
         var modal = opts.modal;
         var form = opts.form;
         var courseid = opts.courseid;
+        // Values the teacher saw in the preview; the server refuses to write over changed dates.
+        var lastExpected = null;
 
         // Extract all UI labels from modal data-attributes so no
         // hardcoded language strings remain in the JS source.
@@ -766,6 +798,7 @@ define(['core/templates'], function(Templates) {
                         .then(function(preview) {
                             previewBtn.disabled = false;
                             previewBtn.textContent = lbl.btnPreview;
+                            lastExpected = expectedFromPreview(preview);
                     var canExec = (preview.summary.changes || 0) > 0
                         || (preview.summary.skipped || 0) > 0;
                             var html = renderPreviewHtml(preview, lbl);
@@ -865,7 +898,7 @@ define(['core/templates'], function(Templates) {
                     var shiftResult = null;
                     var successHtml = '';
 
-                    doShift(form, doScan)
+                    doShift(form, doScan, lastExpected)
                         .then(function(result) {
                             shiftResult = result;
                             if (!result.success) {

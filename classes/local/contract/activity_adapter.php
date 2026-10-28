@@ -164,6 +164,10 @@ interface activity_adapter {
     /**
      * Restore an instance from a previously exported snapshot.
      *
+     * The result must follow the contract of {@see restore_result}: a 'status'
+     * of 'restored', 'noop' or 'failed' (with a 'code'). Any other result,
+     * including an empty array, is treated as failed by the rollback manager.
+     *
      * @param array $state snapshot payload as produced by export_state().
      * @return array restore result.
      */

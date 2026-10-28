@@ -176,11 +176,14 @@ abstract class abstract_activity_adapter implements activity_adapter {
     /**
      * Restore an instance from a previously exported snapshot.
      *
+     * Adapters without date fields cannot restore anything; the result is
+     * failed so that a rollback never reports such a snapshot as restored.
+     *
      * @param array $state snapshot payload.
      * @return array
      */
     public function restore_state(array $state): array {
-        return [];
+        return restore_result::failed('restore_not_supported');
     }
 
     /**

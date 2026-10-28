@@ -21,29 +21,22 @@
  * grouping structure of the course to derive the set of meaningful learner
  * group profiles that should be simulated.
  *
- * Problem solved
- * The naive approach (power-set of all course groups) produces O(2^n)
- * scenarios, most of which are unrealistic:
- *  - Two groups from the same "choice dimension" (e.g. two Lehrveranstaltung
- *    groups) are never both assigned to the same learner.
- *  - Groups not referenced in any availability condition are irrelevant.
+ * Profiles are the possible group memberships of a learner, as far as the
+ * availability conditions can tell them apart:
  *
- * This extractor identifies grouping dimensions — sets of groups within one
- * Moodle grouping — and computes the Cartesian product: exactly one group per
- * dimension. The result is the smallest set of scenarios that covers all
- * realistic learner profiles while generating no redundant simulations.
- *
- * Algorithm
- *  1. Load all groups referenced in any CM availability tree.
- *  2. Load grouping membership for those groups from mdl_groupings_groups.
- *  3. Classify referenced groups into dimensions:
- *       - Groups sharing a grouping → one dimension (learner picks one).
- *       - Groups belonging to no grouping → independent dimension (one group).
- *  4. Compute Cartesian product of dimensions → valid profiles.
- *  5. Always include the no-group profile (for ungrouped learners).
- *  6. For each profile, derive groupingids from groupids.
- *  7. Fall back to power-set (capped at max_profiles) when no grouping
- *     structure is detected.
+ *  1. Collect the groups referenced by group conditions, the groupings referenced
+ *     by grouping conditions and activity groupings, and "any group" conditions.
+ *  2. Load every (group, grouping) membership of those groups and groupings. A
+ *     group may belong to several groupings; every pair is kept (#65).
+ *  3. Fold interchangeable groups: groups that are not referenced by id and belong
+ *     to the same set of referenced groupings evaluate identically, so one
+ *     representative per class suffices.
+ *  4. Enumerate memberships as subsets of the representatives, smallest first:
+ *     no group, every single group, then two groups (also two of one grouping),
+ *     and so on. Learners in several groups are covered, not only one group per
+ *     grouping.
+ *  5. When the subsets exceed the cap, the set is truncated and flagged; callers
+ *     must then not claim that something is impossible for everybody.
  *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach
@@ -60,6 +53,20 @@ use local_coursectrl\local\entity\cm_item;
 class group_profile_extractor {
     /** @var int Maximum number of profiles to return as a safety cap. */
     private int $maxprofiles;
+
+    /** @var bool Whether the last extract() hit the cap (coverage incomplete, issue #71). */
+    private bool $truncated = false;
+
+    /**
+     * Whether the last extract() returned fewer profiles than exist.
+     *
+     * A capped profile set must never support a hard "unreachable for everybody" claim.
+     *
+     * @return bool
+     */
+    public function is_truncated(): bool {
+        return $this->truncated;
+    }
 
     /**
      * Constructor.
@@ -86,93 +93,136 @@ class group_profile_extractor {
      */
     public function extract(int $courseid, array $cms): array {
         global $DB;
+        $this->truncated = false;
 
-        // Step 1: collect all group ids referenced in any availability tree.
+        // Step 1: collect all group ids referenced in any availability tree, including the
+        // groups behind grouping conditions and one group for "any group" conditions (#65).
         $referencedgroups = $this->collect_referenced_groups($cms);
+        [$groupingids, $anygroup] = $this->collect_grouping_refs($cms);
+        if (!empty($groupingids)) {
+            [$gsql, $gparams] = $DB->get_in_or_equal($groupingids, SQL_PARAMS_NAMED);
+            $referencedgroups = array_merge($referencedgroups, array_map(
+                'intval',
+                $DB->get_fieldset_select('groupings_groups', 'groupid', "groupingid $gsql", $gparams)
+            ));
+        }
+        if ($anygroup && empty($referencedgroups)) {
+            $first = $DB->get_field_sql('SELECT MIN(id) FROM {groups} WHERE courseid = ?', [$courseid]);
+            if ($first) {
+                $referencedgroups[] = (int) $first;
+            }
+        }
+        $referencedgroups = array_values(array_unique($referencedgroups));
 
         if (empty($referencedgroups)) {
             // No group conditions in this course — only the no-group profile.
             return [['groupids' => [], 'groupingids' => [], 'label' => '(no groups)']];
         }
 
-        // Step 2: load grouping membership for referenced groups.
-        [$insql, $inparams] = $DB->get_in_or_equal(array_values($referencedgroups), SQL_PARAMS_NAMED);
-        $inparams['courseid'] = $courseid;
-
-        $rows = $DB->get_records_sql(
-            "SELECT gg.groupid, gg.groupingid, g.name AS groupname, gi.name AS groupingname
+        // Step 2: every (group, grouping) membership of the referenced groups and groupings.
+        // A recordset keeps every pair: one group may belong to several groupings (#65).
+        $directgroups = array_values(array_unique($this->collect_referenced_groups($cms)));
+        $groupingof = [];
+        $where = [];
+        $params = ['courseid' => $courseid];
+        [$dsql, $dparams] = $DB->get_in_or_equal($referencedgroups, SQL_PARAMS_NAMED, 'dg');
+        $where[] = "gg.groupid $dsql";
+        $params += $dparams;
+        if (!empty($groupingids)) {
+            [$gsql, $gparams] = $DB->get_in_or_equal($groupingids, SQL_PARAMS_NAMED, 'rg');
+            $where[] = "gg.groupingid $gsql";
+            $params += $gparams;
+        }
+        $rs = $DB->get_recordset_sql(
+            "SELECT gg.id, gg.groupid, gg.groupingid
                FROM {groupings_groups} gg
                JOIN {groups} g ON g.id = gg.groupid
-               JOIN {groupings} gi ON gi.id = gg.groupingid
               WHERE g.courseid = :courseid
-                AND gg.groupid {$insql}",
-            $inparams
+                AND (" . implode(' OR ', $where) . ")
+           ORDER BY gg.groupid, gg.groupingid",
+            $params
         );
-
-        // Step 3: build dimension map — groupingid → [groupid, ...].
-        $dimensionmap = [];
-        $groupsinagrouping = [];
-
-        foreach ($rows as $row) {
-            $gid = (int) $row->groupid;
-            $giid = (int) $row->groupingid;
-            $dimensionmap[$giid][] = $gid;
-            $groupsinagrouping[$gid] = true;
+        foreach ($rs as $row) {
+            $groupingof[(int) $row->groupid][(int) $row->groupingid] = (int) $row->groupingid;
         }
+        $rs->close();
 
-        // Groups that are referenced but belong to no grouping form individual
-        // Singleton dimensions (present / absent choice).
-        $ungrouped = [];
-        foreach ($referencedgroups as $gid) {
-            if (!isset($groupsinagrouping[$gid])) {
-                $ungrouped[] = $gid;
+        // Step 3: candidate groups and their equivalence classes.
+        $candidates = $referencedgroups;
+        foreach ($groupingof as $gid => $giids) {
+            if (array_intersect($giids, $groupingids)) {
+                $candidates[] = (int) $gid;
             }
         }
-
-        // Build dimension list: each element is an array of candidate group ids.
-        // A learner picks exactly one from each grouping-dimension, or 0/1 for
-        // Ungrouped singletons.
-        $dimensions = array_values($dimensionmap);
-        foreach ($ungrouped as $gid) {
-            $dimensions[] = [$gid];
+        $candidates = array_values(array_unique($candidates));
+        sort($candidates);
+        $classes = [];
+        foreach ($candidates as $gid) {
+            $refgroupings = array_values(array_intersect($groupingof[$gid] ?? [], $groupingids));
+            sort($refgroupings);
+            $key = in_array($gid, $directgroups, true) ? 'g' . $gid : 's' . implode(',', $refgroupings);
+            if (!isset($classes[$key])) {
+                $classes[$key] = $gid;
+            }
         }
+        $reps = array_values($classes);
+        sort($reps);
 
-        if (empty($dimensions)) {
-            return [['groupids' => [], 'groupingids' => [], 'label' => '(no groups)']];
-        }
-
-        // Step 4: Cartesian product of dimensions → valid profiles.
-        $rawprofiles = $this->cartesian_product($dimensions);
-
-        // Step 5: prepend the no-group profile.
+        // Step 4/5: subsets of the representatives, smallest first, capped.
         $profiles = [['groupids' => [], 'groupingids' => [], 'label' => '(no groups)']];
-
-        // Build reverse lookup: groupid → [groupingid, ...].
-        $groupinglookup = [];
-        foreach ($rows as $row) {
-            $groupinglookup[(int) $row->groupid][] = (int) $row->groupingid;
-        }
-
-        // Step 6: for each raw profile, derive groupingids and build label.
-        foreach ($rawprofiles as $groupids) {
-            if (count($profiles) >= $this->maxprofiles) {
-                break;
-            }
-            $groupingids = [];
+        $total = count($reps) >= 31 ? PHP_INT_MAX : (1 << count($reps));
+        foreach ($this->subsets_by_size($reps, $this->maxprofiles - 1) as $groupids) {
+            $groupingidsofprofile = [];
             foreach ($groupids as $gid) {
-                foreach ($groupinglookup[$gid] ?? [] as $giid) {
-                    $groupingids[] = $giid;
+                foreach ($groupingof[$gid] ?? [] as $giid) {
+                    $groupingidsofprofile[$giid] = $giid;
                 }
             }
-            $groupingids = array_values(array_unique($groupingids));
+            $groupingidsofprofile = array_values($groupingidsofprofile);
+            sort($groupingidsofprofile);
             $profiles[] = [
-                'groupids'   => $groupids,
-                'groupingids' => $groupingids,
-                'label'      => implode('+', $groupids),
+                'groupids'    => $groupids,
+                'groupingids' => $groupingidsofprofile,
+                'label'       => implode('+', $groupids),
             ];
         }
+        $this->truncated = count($profiles) < $total;
 
         return $profiles;
+    }
+
+    /**
+     * Non-empty subsets of a list, by increasing size, at most $limit of them.
+     *
+     * @param int[] $items Items.
+     * @param int   $limit Maximum number of subsets.
+     * @return int[][]
+     */
+    private function subsets_by_size(array $items, int $limit): array {
+        $result = [];
+        $n = count($items);
+        for ($size = 1; $size <= $n && count($result) < $limit; $size++) {
+            $indices = range(0, $size - 1);
+            while (true) {
+                $result[] = array_map(fn ($i) => $items[$i], $indices);
+                if (count($result) >= $limit) {
+                    break;
+                }
+                // Next combination of $size indices out of $n.
+                $pos = $size - 1;
+                while ($pos >= 0 && $indices[$pos] === $n - $size + $pos) {
+                    $pos--;
+                }
+                if ($pos < 0) {
+                    break;
+                }
+                $indices[$pos]++;
+                for ($j = $pos + 1; $j < $size; $j++) {
+                    $indices[$j] = $indices[$j - 1] + 1;
+                }
+            }
+        }
+        return $result;
     }
 
     /**
@@ -197,6 +247,40 @@ class group_profile_extractor {
     }
 
     /**
+     * Grouping ids of grouping conditions and whether any "any group" condition exists.
+     *
+     * @param cm_item[] $cms Course modules.
+     * @return array{0: int[], 1: bool}
+     */
+    private function collect_grouping_refs(array $cms): array {
+        $groupingids = [];
+        $any = false;
+        $walk = function (array $node) use (&$walk, &$groupingids, &$any): void {
+            $type = $node['type'] ?? null;
+            if ($type === 'grouping' && (int) ($node['id'] ?? 0) > 0) {
+                $groupingids[] = (int) $node['id'];
+            } else if ($type === 'group' && (int) ($node['id'] ?? 0) === 0) {
+                $any = true;
+            }
+            foreach ($node['c'] ?? [] as $child) {
+                if (is_array($child)) {
+                    $walk($child);
+                }
+            }
+        };
+        foreach ($cms as $cm) {
+            $tree = empty($cm->availability) ? null : json_decode($cm->availability, true);
+            if (is_array($tree)) {
+                $walk($tree);
+            }
+            if (!empty($cm->groupingid)) {
+                $groupingids[] = (int) $cm->groupingid;
+            }
+        }
+        return [array_values(array_unique($groupingids)), $any];
+    }
+
+    /**
      * Recursively extract group ids from an availability condition node.
      *
      * @param array $node     Decoded availability node.
@@ -214,31 +298,5 @@ class group_profile_extractor {
         foreach ($node['c'] ?? [] as $child) {
             $this->collect_groups_from_node($child, $groupids);
         }
-    }
-
-    /**
-     * Compute the Cartesian product of a list of dimensions.
-     *
-     * Each dimension is an array of group ids; the product contains one
-     * combination per choice of exactly one element from each dimension.
-     *
-     * @param int[][] $dimensions List of dimensions, each a list of group ids.
-     * @return int[][] List of group-id combinations.
-     */
-    private function cartesian_product(array $dimensions): array {
-        $result = [[]];
-        foreach ($dimensions as $dimension) {
-            $newresult = [];
-            foreach ($result as $existing) {
-                foreach ($dimension as $gid) {
-                    $newresult[] = array_merge($existing, [$gid]);
-                }
-            }
-            $result = $newresult;
-            if (count($result) >= $this->maxprofiles) {
-                return array_slice($result, 0, $this->maxprofiles);
-            }
-        }
-        return $result;
     }
 }

@@ -1,6 +1,6 @@
 # Course Control Hub · `local_coursectrl`
 
-[![Moodle Plugin CI](https://github.com/ralferlebach/moodle-local_coursectrl/actions/workflows/moodle-ci.yml/badge.svg?branch=development)](https://github.com/ralferlebach/moodle-local_coursectrl/actions/workflows/moodle-ci.yml?query=branch%3Adevelopment) [![Moodle 4.5–5.3](https://img.shields.io/badge/Moodle-4.5%E2%80%935.3-informational)](version.php)
+[![Moodle Plugin CI (development)](https://github.com/ralferlebach/moodle-local_coursectrl/actions/workflows/moodle-plugin-ci-dev.yml/badge.svg?branch=development)](https://github.com/ralferlebach/moodle-local_coursectrl/actions/workflows/moodle-plugin-ci-dev.yml?query=branch%3Adevelopment) [![Moodle Plugin CI (main)](https://github.com/ralferlebach/moodle-local_coursectrl/actions/workflows/moodle-plugin-ci-main.yml/badge.svg?branch=main)](https://github.com/ralferlebach/moodle-local_coursectrl/actions/workflows/moodle-plugin-ci-main.yml?query=branch%3Amain) [![Moodle 4.5–5.3](https://img.shields.io/badge/Moodle-4.5%E2%80%935.3-informational)](version.php)
 
 [![CourseCtrl Hub](https://img.shields.io/badge/Plugin%20family-CourseCtrl%20Hub-3867d6)](https://github.com/ralferlebach/moodle-local_coursectrl) [![CourseCtrl Dates](https://img.shields.io/badge/Companion-CourseCtrl%20Dates-16a085)](https://github.com/ralferlebach/moodle-block_coursectrldates) [![Learn Tip](https://img.shields.io/badge/Companion-Learn%20Tip-8e44ad)](https://github.com/ralferlebach/moodle-block_coursectrllearntip)
 
@@ -11,7 +11,8 @@ Course Control Hub is a Moodle local plugin for teachers and course managers to 
 - **Moodle:** 4.5–5.3 (declared in `version.php`; verify CI before production release).
 - **PHP / database:** use the version-compatible requirements of the selected Moodle release; the project CI covers multiple PHP/database combinations.
 - **Install path:** `local/coursectrl`.
-- **Current development version:** `1.2.1` (`2026101701`) on `development`. The published `main` branch can lag.
+- **Release:** `1.4.0` (`2026102100`), as declared in `version.php`. The published `main` branch can lag.
+- **CI and release ZIP:** the workflows live in `.github/workflows/` of the repository and are not part of the release ZIP (export-ignore). Each release ZIP carries `RELEASE-MANIFEST.json` with commit, family versions and the tested matrix.
 - Optional activity adapters live under [`mod/`](mod/README.md); optional calendar providers under `cal/`.
 
 ## Motivation

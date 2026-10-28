@@ -139,7 +139,6 @@ final class security_course_binding_test extends \advanced_testcase {
      * batch_manager::execute() must reject a CMID that belongs to course 2
      * when the call is made against course 1.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      */
     public function test_execute_rejects_cmid_from_other_course(): void {
         $this->resetAfterTest();
@@ -160,7 +159,6 @@ final class security_course_binding_test extends \advanced_testcase {
     /**
      * batch_manager::execute() accepts CMIDs that genuinely belong to the course.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      */
     public function test_execute_accepts_own_cmids(): void {
         $this->resetAfterTest();
@@ -183,7 +181,6 @@ final class security_course_binding_test extends \advanced_testcase {
     /**
      * preview_manager::build() must reject a CMID from the wrong course.
      *
-     * @covers \local_coursectrl\manager\preview_manager
      */
     public function test_preview_rejects_cmid_from_other_course(): void {
         $this->resetAfterTest();
@@ -202,7 +199,6 @@ final class security_course_binding_test extends \advanced_testcase {
     /**
      * preview_manager::build() accepts CMIDs that genuinely belong to the course.
      *
-     * @covers \local_coursectrl\manager\preview_manager
      */
     public function test_preview_accepts_own_cmids(): void {
         $this->resetAfterTest();
@@ -224,7 +220,6 @@ final class security_course_binding_test extends \advanced_testcase {
      * rollback_manager::rollback_batch() must not roll back a batch that
      * belongs to course 2 when called with course 1's id.
      *
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_rollback_rejects_batch_from_other_course(): void {
         $this->resetAfterTest();
@@ -243,7 +238,6 @@ final class security_course_binding_test extends \advanced_testcase {
     /**
      * rollback_manager::rollback_batch() succeeds when batch and course match.
      *
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_rollback_accepts_own_batch(): void {
         $this->resetAfterTest();
@@ -262,7 +256,6 @@ final class security_course_binding_test extends \advanced_testcase {
      * textreview_manager::apply_changes() must throw when a hit_id belongs
      * to a different course than the one supplied to the call.
      *
-     * @covers \local_coursectrl\manager\textreview_manager
      */
     public function test_apply_changes_rejects_hit_from_other_course(): void {
         $this->resetAfterTest();
@@ -281,7 +274,6 @@ final class security_course_binding_test extends \advanced_testcase {
      * textreview_manager::apply_changes() accepts a hit that belongs to the
      * correct course (even if nothing gets applied due to content mismatch).
      *
-     * @covers \local_coursectrl\manager\textreview_manager
      */
     public function test_apply_changes_accepts_own_hit(): void {
         $this->resetAfterTest();
@@ -300,7 +292,6 @@ final class security_course_binding_test extends \advanced_testcase {
     /**
      * apply_changes() rejects a hit whose fieldname is not on the whitelist.
      *
-     * @covers \local_coursectrl\manager\textreview_manager
      */
     public function test_apply_changes_rejects_non_whitelisted_field(): void {
         $this->resetAfterTest();
@@ -329,7 +320,6 @@ final class security_course_binding_test extends \advanced_testcase {
     /**
      * A user with only the view capability cannot execute a bulk action.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      */
     public function test_view_only_user_cannot_execute(): void {
         $this->resetAfterTest();

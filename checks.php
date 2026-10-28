@@ -40,8 +40,9 @@
 require_once(__DIR__ . '/../../config.php');
 
 use local_coursectrl\local\navigation\navigation_builder;
-use local_coursectrl\local\simulation\learner_state;
-use local_coursectrl\local\simulation\simulation_state_normalizer;
+use local_coursectrl\local\simulation\course_meta;
+use local_coursectrl\local\simulation\scenario_store;
+use local_coursectrl\local\simulation\simulation_controller;
 use local_coursectrl\output\checks_page;
 
 $courseid = required_param('courseid', PARAM_INT);
@@ -60,93 +61,114 @@ if ($tab === 'simulation') {
     require_capability('local/coursectrl:simulate', $context);
 }
 
-// Parse simulation form parameters when the simulation tab form is submitted.
-$simstate = null;
-if ($tab === 'simulation' && $run) {
-    $simdate = optional_param('simdate', date('Y-m-d'), PARAM_TEXT);
-    $simtime = optional_param('simtime', '00:00', PARAM_TEXT);
-    $simts   = strtotime(trim($simdate) . ' ' . trim($simtime) . ':00');
-    if ($simts === false || $simts <= 0) {
-        $simts = time();
-    }
-    $completionsparam = optional_param_array('completions', [], PARAM_INT);
-    $groupids = array_values(array_filter(
-        array_map('intval', optional_param_array('groupids', [], PARAM_INT)),
-        fn ($id) => $id > 0
-    ));
-    $groupingids = array_values(array_filter(
-        array_map('intval', optional_param_array('groupingids', [], PARAM_INT)),
-        fn ($id) => $id > 0
-    ));
+// Simulation tab: every request ends in a stored scenario addressed by a token (issue #69).
+$simrequest = null;
+if ($tab === 'simulation') {
+    $simbaseurl = new moodle_url('/local/coursectrl/checks.php', ['courseid' => $courseid, 'tab' => 'simulation']);
+    $controller = new simulation_controller(course_meta::load($courseid));
+    $simaction = optional_param('simaction', '', PARAM_ALPHA);
+    $token = optional_param('scenario', '', PARAM_ALPHANUM);
+    $fromfinding = optional_param('fromfinding', 0, PARAM_INT);
+    $result = null;
 
-    // Extended state: separate completion/passed checkboxes + grade percentages.
-    $simcomplete  = optional_param_array('sim_complete', [], PARAM_INT);
-    $simpassed    = optional_param_array('sim_passed', [], PARAM_INT);
-    $simgradesraw = optional_param_array('sim_grade', [], PARAM_TEXT);
-
-    // Build per-CM metadata for the normalizer (gradepass, completionpassgrade).
-    $cmmeta = [];
-    $graderows = $DB->get_records_sql(
-        "SELECT gi.id, cm.id AS cmid, gi.grademax, gi.gradepass, cm.completionpassgrade,
-                cm.completion
-           FROM {grade_items} gi
-           JOIN {modules} m ON m.name = gi.itemmodule
-           JOIN {course_modules} cm ON cm.module = m.id
-                                    AND cm.instance = gi.iteminstance
-                                    AND cm.course = gi.courseid
-          WHERE gi.courseid = :courseid AND gi.itemtype = 'mod'",
-        ['courseid' => (int) $courseid]
-    );
-    foreach ($graderows as $gr) {
-        $grademax   = (float) ($gr->grademax ?? 100.0);
-        $gradepass  = (float) ($gr->gradepass ?? 0.0);
-        $reqpass    = !empty($gr->completionpassgrade);
-        $haspass    = $gradepass > 0.0 && $grademax > 0.0;
-        $cmmeta[(int) $gr->cmid] = [
-            'completion_requires_pass' => $reqpass && $haspass,
-            'gradepass_pct'            => ($grademax > 0.0 && $gradepass > 0.0)
-                ? round($gradepass / $grademax * 100.0, 1) : 0.0,
-            'completion_enabled'       => (int) $gr->completion > 0,
-            'has_pass_grade'           => $haspass,
+    if ($simaction !== '') {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            throw new \moodle_exception('error_simulation_post', 'local_coursectrl');
+        }
+        require_sesskey();
+        if ($simaction === 'reset') {
+            scenario_store::clear($courseid);
+            redirect($simbaseurl);
+        }
+        $fields = [
+            'simdate' => optional_param('simdate', '', PARAM_TEXT),
+            'simtime' => optional_param('simtime', '', PARAM_TEXT),
+            'scenario' => optional_param('scenario', '', PARAM_RAW),
+            'groupids' => optional_param_array('groupids', [], PARAM_INT),
+            'groupingids' => optional_param_array('groupingids', [], PARAM_INT),
+            'sim_present' => optional_param_array('sim_present', [], PARAM_INT),
+            'sim_complete' => optional_param_array('sim_complete', [], PARAM_INT),
+            'sim_passed' => optional_param_array('sim_passed', [], PARAM_INT),
+            'sim_grade' => optional_param_array('sim_grade', [], PARAM_TEXT),
         ];
+        $contenttype = (string) ($_SERVER['CONTENT_TYPE'] ?? '');
+        if (stripos($contenttype, 'multipart/') === 0) {
+            // The duplicate check needs the raw urlencoded body; the form never sends multipart.
+            $result = ['token' => null, 'errors' => ['scenario_transport'], 'messages' => []];
+        } else {
+            $result = $controller->create($fields, (string) file_get_contents('php://input'), 'form');
+        }
+        $token = '';
+    } else if ($fromfinding > 0) {
+        $result = $controller->from_finding($fromfinding);
+    } else if ($run && simulation_controller::is_legacy_query($_GET)) {
+        // Old bookmarks and findings: convert the query into a stored scenario once.
+        $fields = [
+            'simdate' => optional_param('simdate', '', PARAM_TEXT),
+            'simtime' => optional_param('simtime', '', PARAM_TEXT),
+            'groupids' => optional_param_array('groupids', [], PARAM_INT),
+            'groupingids' => optional_param_array('groupingids', [], PARAM_INT),
+            'sim_complete' => optional_param_array('sim_complete', [], PARAM_INT),
+            'sim_passed' => optional_param_array('sim_passed', [], PARAM_INT),
+            'sim_grade' => optional_param_array('sim_grade', [], PARAM_TEXT),
+            'completions' => optional_param_array('completions', [], PARAM_INT),
+        ];
+        $result = $controller->create($fields, (string) ($_SERVER['QUERY_STRING'] ?? ''), 'legacy_link');
     }
 
-    // Validate grade inputs (PARAM_TEXT → numeric check).
-    $simgradesclean = [];
-    foreach ($simgradesraw as $cmidstr => $rawval) {
-        $cmidcheck = (int) $cmidstr;
-        if ($cmidcheck <= 0) {
-            continue; // Ignore invalid cmid keys.
-        }
-        $rawval = trim((string) $rawval);
-        if ($rawval === '' || !is_numeric($rawval)) {
-            continue;
-        }
-        $simgradesclean[$cmidcheck] = max(0.0, min(100.0, (float) $rawval));
+    if ($result !== null && $result['token'] !== null) {
+        redirect(new moodle_url($simbaseurl, ['scenario' => $result['token']]));
+    }
+    $simrequest = $controller->load($token);
+    if ($result !== null) {
+        $simrequest = new \local_coursectrl\local\simulation\simulation_request(
+            null,
+            '',
+            $result['messages'],
+            $result['errors'],
+            'none'
+        );
     }
 
-    // Get valid cmids for this course (whitelist for the normalizer).
-    $validcmids = array_keys($DB->get_records('course_modules', ['course' => (int) $courseid], '', 'id'));
+    if ($simrequest->scenario !== null && optional_param('download', '', PARAM_ALPHA) === 'json') {
+        $filename = 'simulation-scenario-' . $courseid . '-' . substr($simrequest->scenario->hash(), 0, 12) . '.json';
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('X-Content-Type-Options: nosniff');
+        echo json_encode($simrequest->scenario->to_array(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
+            | JSON_PRESERVE_ZERO_FRACTION);
+        die;
+    }
+}
 
-    // Server-side normalisation: apply the same rules as JS syncSimulationRow().
-    $normalised = simulation_state_normalizer::normalise(
-        $simcomplete,
-        $simpassed,
-        $simgradesclean,
-        $cmmeta,
-        $validcmids
-    );
-    $completionsparam = $normalised['completions'];
-    $simgrades        = $normalised['grades'];
-
-    $simstate = new learner_state($simts, $completionsparam, $groupids, $groupingids, $simgrades);
+// Machine-readable evidence export of the last deep analysis (issue #71).
+if ($tab === 'risks' && optional_param('export', '', PARAM_ALPHA) === 'json') {
+    $items = \local_coursectrl\local\analysis\risk_assessment_runner::load_last($courseid);
+    $export = [
+        'format' => 'local_coursectrl/deep-analysis',
+        'version' => 1,
+        'courseid' => $courseid,
+        'generated' => \local_coursectrl\local\analysis\risk_assessment_runner::last_run_time($courseid),
+        'coverage' => \local_coursectrl\local\analysis\risk_assessment_runner::coverage_of($items),
+        'findings' => array_map(function (array $item): array {
+            unset($item['coverage'], $item['_sections']);
+            return $item;
+        }, $items),
+    ];
+    header('Content-Type: application/json; charset=utf-8');
+    header('Content-Disposition: attachment; filename="deep-analysis-' . $courseid . '.json"');
+    header('X-Content-Type-Options: nosniff');
+    echo json_encode($export, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+    die;
 }
 
 $PAGE->set_course($course);
 $PAGE->set_context($context);
-$PAGE->set_url(
-    new moodle_url('/local/coursectrl/checks.php', ['courseid' => $courseid, 'tab' => $tab])
-);
+$pageparams = ['courseid' => $courseid, 'tab' => $tab];
+if ($simrequest !== null && $simrequest->token !== '') {
+    $pageparams['scenario'] = $simrequest->token;
+}
+$PAGE->set_url(new moodle_url('/local/coursectrl/checks.php', $pageparams));
 $PAGE->set_title(
     format_string($course->fullname) . ' — ' .
     get_string('pluginname', 'local_coursectrl') . ' — ' .
@@ -163,7 +185,7 @@ $PAGE->navbar->add(
 $PAGE->navbar->add(get_string('checks_title', 'local_coursectrl'));
 
 $navbar     = navigation_builder::make($courseid, navigation_builder::KEY_CHECKS);
-$renderable = new checks_page($course, $tab, (bool)$run, $simstate);
+$renderable = new checks_page($course, $tab, (bool)$run && $tab !== 'simulation', $simrequest);
 $renderer   = $PAGE->get_renderer('local_coursectrl');
 
 echo $OUTPUT->header();

@@ -41,7 +41,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Null input must return empty result with no restrictions.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_null(): void {
@@ -52,7 +51,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Empty string must return empty result.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_empty_string(): void {
@@ -62,7 +60,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Completion condition must be extracted.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_completion(): void {
@@ -82,7 +79,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Date conditions must be extracted with direction and timestamp.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_date(): void {
@@ -103,7 +99,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Grade conditions must be extracted.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_grade(): void {
@@ -122,7 +117,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Group and grouping conditions must be extracted.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_group(): void {
@@ -143,7 +137,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Multiple completion deps must all be extracted.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_multiple_completions(): void {
@@ -163,7 +156,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Convenience method must return only cmids.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_get_completion_deps(): void {
@@ -181,7 +173,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Convenience method must return date conditions.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_get_date_conditions(): void {
@@ -199,7 +190,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Unknown condition types must go into otherconditions.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_unknown_type(): void {
@@ -217,7 +207,6 @@ final class availability_parser_test extends \basic_testcase {
 
     /**
      * Invalid JSON must return empty result gracefully.
-     * @covers \local_coursectrl\local\analysis\availability_parser
      * @return void
      */
     public function test_parse_invalid_json(): void {

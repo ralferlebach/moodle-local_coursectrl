@@ -24,14 +24,16 @@
 
 namespace coursectrlmod_quiz;
 
+use local_coursectrl\local\contract\batch_attempts_provider;
 use local_coursectrl\local\contract\abstract_activity_adapter;
+use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\local\contract\check_helper;
 use local_coursectrl\local\contract\shift_dates_executor;
 
 /**
  * Activity adapter wrapping mod_quiz.
  */
-class adapter extends abstract_activity_adapter {
+class adapter extends abstract_activity_adapter implements batch_attempts_provider, recovery_provider {
     use shift_dates_executor;
     use check_helper;
 
@@ -251,5 +253,80 @@ class adapter extends abstract_activity_adapter {
             }
         }
         return $results;
+    }
+
+    /**
+     * Quiz attempts setting (0 = unlimited) and grading method.
+     *
+     * @param int $cmid Course module id.
+     * @return array
+     */
+    public function get_recovery_policy(int $cmid): array {
+        global $DB;
+        $row = $DB->get_record_sql(
+            "SELECT q.attempts, q.grademethod
+               FROM {course_modules} cm
+               JOIN {quiz} q ON q.id = cm.instance
+              WHERE cm.id = :cmid",
+            ['cmid' => $cmid]
+        );
+        if (!$row) {
+            return ['attempts_allowed' => null, 'reopen' => self::REOPEN_NONE, 'grade_method' => null];
+        }
+        $methods = [1 => 'highest', 2 => 'average', 3 => 'first', 4 => 'last'];
+        return [
+            'attempts_allowed' => (int) $row->attempts,
+            'reopen' => self::REOPEN_NONE,
+            'grade_method' => $methods[(int) $row->grademethod] ?? null,
+        ];
+    }
+
+    /**
+     * Finished and abandoned attempts of a user (previews are not counted).
+     *
+     * @param int $cmid Course module id.
+     * @param int $userid User id.
+     * @return int|null
+     */
+    public function count_attempts(int $cmid, int $userid): ?int {
+        global $DB;
+        return (int) $DB->count_records_sql(
+            "SELECT COUNT(1)
+               FROM {course_modules} cm
+               JOIN {quiz_attempts} qa ON qa.quiz = cm.instance
+              WHERE cm.id = :cmid AND qa.userid = :userid AND qa.preview = 0
+                AND qa.state IN ('finished', 'abandoned')",
+            ['cmid' => $cmid, 'userid' => $userid]
+        );
+    }
+
+    /**
+     * Attempts of a user for several activities in one query.
+     *
+     * @param int[] $cmids  Course module ids.
+     * @param int   $userid User id.
+     * @return array<int, int>
+     */
+    public function count_attempts_batch(array $cmids, int $userid): array {
+        global $DB;
+        if (empty($cmids)) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
+        $params['userid'] = $userid;
+        $rows = $DB->get_records_sql(
+            "SELECT cm.id, COUNT(qa.id) AS attempts
+               FROM {course_modules} cm
+          LEFT JOIN {quiz_attempts} qa ON qa.quiz = cm.instance AND qa.userid = :userid AND qa.preview = 0
+                    AND qa.state IN ('finished', 'abandoned')
+              WHERE cm.id $insql
+           GROUP BY cm.id",
+            $params
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $out[(int) $row->id] = (int) $row->attempts;
+        }
+        return $out;
     }
 }

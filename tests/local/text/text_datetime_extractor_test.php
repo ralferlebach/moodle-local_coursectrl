@@ -41,7 +41,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * ISO 8601 date must be extracted.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_iso_date(): void {
@@ -53,7 +52,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * ISO 8601 datetime must be extracted.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_iso_datetime(): void {
@@ -66,7 +64,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * German full date with month name.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_de_full_date(): void {
@@ -79,7 +76,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * German full date with abbreviated month.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_de_abbreviated_month(): void {
@@ -90,7 +86,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * German full date with time suffix.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_de_full_with_time(): void {
@@ -102,7 +97,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * German date without year must match the no-year pattern.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_de_noyear(): void {
@@ -113,7 +107,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * German numeric date with year.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_de_numeric_full(): void {
@@ -127,7 +120,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * German numeric date without year (trailing dot).
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_de_numeric_noyear(): void {
@@ -138,7 +130,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * English full date: Month Day, Year.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_en_full_date(): void {
@@ -151,7 +142,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * English full date with time and AM/PM.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_en_full_with_ampm(): void {
@@ -164,7 +154,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * English date without year.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_en_noyear(): void {
@@ -175,7 +164,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * US numeric date: MM/DD/YYYY.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_us_numeric(): void {
@@ -186,7 +174,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * Multiple dates in one text must all be extracted.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_multiple_dates(): void {
@@ -197,7 +184,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * HTML tags must be stripped without breaking offsets.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_html_stripped(): void {
@@ -209,7 +195,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * Text without any dates must return an empty array.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_no_dates(): void {
@@ -219,7 +204,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * German month name resolver must handle common forms.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_resolve_de_month(): void {
@@ -232,7 +216,6 @@ final class text_datetime_extractor_test extends \basic_testcase {
 
     /**
      * English month name resolver must handle common forms.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
      * @return void
      */
     public function test_resolve_en_month(): void {

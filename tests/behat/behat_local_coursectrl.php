@@ -1044,4 +1044,201 @@ class behat_local_coursectrl extends behat_base {
             );
         }
     }
+
+    // Simulation scenario steps (issues #67-#69).
+
+    /**
+     * Canonical input of an activity in the simulation form.
+     *
+     * @param string $field completed | passed | grade.
+     * @param string $activity Activity name.
+     * @param bool $proxy True for the quick-edit proxy in the next-step card.
+     * @return \Behat\Mink\Element\NodeElement
+     */
+    protected function simulation_input(string $field, string $activity, bool $proxy = false): \Behat\Mink\Element\NodeElement {
+        if (!$proxy && $this->running_javascript()) {
+            // The canonical inputs live in a collapsible <details> element.
+            $this->getSession()->executeScript(
+                "document.querySelectorAll('[data-region=\"local_coursectrl-simstates\"]').forEach(function(d) { d.open = true; });"
+            );
+        }
+        $literal = behat_context_helper::escape($activity);
+        if ($proxy) {
+            $xpath = "//tr[@data-region='local-coursectrl-sim-proxyrow'][.//a[normalize-space(.)={$literal}]]"
+                . "//input[@data-proxy-field='{$field}']";
+        } else {
+            $xpath = "//tr[@data-region='local-coursectrl-sim-row'][@data-name={$literal}]//input[@data-field='{$field}']";
+        }
+        return $this->find('xpath', $xpath);
+    }
+
+    /**
+     * Click the completed or passed checkbox of an activity in the simulation form.
+     *
+     * @When /^I click the simulated "(?P<field>completed|passed)" of "(?P<activity>(?:[^"]|\\")*)"(?P<proxy> in the next steps)?$/
+     * @param string $field Field.
+     * @param string $activity Activity name.
+     * @param string $proxy Non-empty for the next-step proxy.
+     * @return void
+     */
+    public function i_click_the_simulated_field(string $field, string $activity, string $proxy = ''): void {
+        $input = $this->simulation_input($field, $activity, $proxy !== '');
+        if ($this->running_javascript()) {
+            $input->click();
+        } else if ($input->isChecked()) {
+            $input->uncheck();
+        } else {
+            $input->check();
+        }
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * Enter a grade for an activity in the simulation form (fires a change event in JS runs).
+     *
+     * @When /^I set the simulated grade of "(?P<activity>(?:[^"]|\\")*)" to "(?P<value>[^"]*)"(?P<proxy> in the next steps)?$/
+     * @param string $activity Activity name.
+     * @param string $value Grade text, may be empty.
+     * @param string $proxy Non-empty for the next-step proxy.
+     * @return void
+     */
+    public function i_set_the_simulated_grade(string $activity, string $value, string $proxy = ''): void {
+        $input = $this->simulation_input('grade', $activity, $proxy !== '');
+        $input->setValue($value);
+        if ($this->running_javascript()) {
+            $this->getSession()->executeScript(
+                "document.activeElement && document.activeElement.blur();"
+            );
+        }
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * Check the state of a simulation checkbox.
+     *
+     * @Then /^the simulated "(completed|passed)" of "([^"]*)" should be (checked|unchecked)( in the next steps)?$/
+     * @param string $field Field.
+     * @param string $activity Activity name.
+     * @param string $state checked | unchecked.
+     * @param string $proxy Non-empty for the next-step proxy.
+     * @return void
+     */
+    public function the_simulated_field_should_be(string $field, string $activity, string $state, string $proxy = ''): void {
+        $checked = $this->simulation_input($field, $activity, $proxy !== '')->isChecked();
+        if ($checked !== ($state === 'checked')) {
+            throw new ExpectationException("Simulated {$field} of '{$activity}' is not {$state}.", $this->getSession());
+        }
+    }
+
+    /**
+     * Check the grade value of an activity in the simulation form.
+     *
+     * @Then /^the simulated grade of "(?P<activity>(?:[^"]|\\")*)" should be "(?P<value>[^"]*)"(?P<proxy> in the next steps)?$/
+     * @param string $activity Activity name.
+     * @param string $value Expected text ('' for empty).
+     * @param string $proxy Non-empty for the next-step proxy.
+     * @return void
+     */
+    public function the_simulated_grade_should_be(string $activity, string $value, string $proxy = ''): void {
+        $actual = (string) $this->simulation_input('grade', $activity, $proxy !== '')->getValue();
+        if ($actual !== $value) {
+            throw new ExpectationException(
+                "Simulated grade of '{$activity}' is '{$actual}', expected '{$value}'.",
+                $this->getSession()
+            );
+        }
+    }
+
+    /**
+     * Every activity field has exactly one named input on the page (issue #67).
+     *
+     * @Then the simulation page should have exactly one named input per activity field
+     * @return void
+     */
+    public function one_named_input_per_activity_field(): void {
+        $page = $this->getSession()->getPage();
+        $counts = [];
+        foreach ($page->findAll('xpath', "//input[starts-with(@name, 'sim_')]") as $input) {
+            $name = (string) $input->getAttribute('name');
+            $counts[$name] = ($counts[$name] ?? 0) + 1;
+        }
+        $duplicates = array_keys(array_filter($counts, fn($n) => $n > 1));
+        if (empty($counts) || !empty($duplicates)) {
+            throw new ExpectationException(
+                'Duplicate or missing simulation inputs: ' . implode(', ', $duplicates),
+                $this->getSession()
+            );
+        }
+        if ($page->findAll('xpath', "//input[@data-proxy-field][@name]")) {
+            throw new ExpectationException('A quick-edit proxy has a name and would be submitted.', $this->getSession());
+        }
+    }
+
+    /**
+     * The page address addresses a stored scenario and contains no activity state.
+     *
+     * @Then the simulation scenario should be addressed by a token in the URL
+     * @return void
+     */
+    public function the_scenario_should_be_addressed_by_token(): void {
+        $url = $this->getSession()->getCurrentUrl();
+        if (!preg_match('/[?&]scenario=[A-Za-z0-9]{20}(&|$)/', $url) || preg_match('/sim_(complete|passed|grade)/', $url)) {
+            throw new ExpectationException("Unexpected simulation URL: {$url}", $this->getSession());
+        }
+    }
+
+    /**
+     * Open an old-style simulation link (query parameters) for one activity.
+     *
+     * @Given /^I open the legacy simulation link for course "([^"]*)" with grade "([^"]*)" and passed for "([^"]*)"$/
+     * @param string $shortname Course short name.
+     * @param string $grade Grade.
+     * @param string $activity Activity name.
+     * @return void
+     */
+    public function i_open_the_legacy_simulation_link(string $shortname, string $grade, string $activity): void {
+        global $DB;
+        $course = $DB->get_record('course', ['shortname' => $shortname], 'id', MUST_EXIST);
+        $cmid = $this->get_cm_by_activity_name_in_course($course->id, $activity);
+        $url = (new moodle_url('/local/coursectrl/simulation.php', ['courseid' => $course->id, 'run' => 1,
+            'simdate' => '2026-07-01', 'simtime' => '10:00']))->out_as_local_url(false)
+            . '&sim_grade%5B' . $cmid . '%5D=' . rawurlencode($grade) . '&sim_passed%5B' . $cmid . '%5D=1';
+        $this->getSession()->visit($this->locate_path($url));
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * Restrict an activity to the completion of another activity of the same course.
+     *
+     * @Given /^the activity "([^"]*)" in course "([^"]*)" requires completion of "([^"]*)"$/
+     * @param string $activity Restricted activity.
+     * @param string $shortname Course short name.
+     * @param string $prereq Prerequisite activity.
+     * @return void
+     */
+    public function the_activity_requires_completion_of(string $activity, string $shortname, string $prereq): void {
+        global $DB;
+        $course = $DB->get_record('course', ['shortname' => $shortname], 'id', MUST_EXIST);
+        $cmid = $this->get_cm_by_activity_name_in_course((int) $course->id, $activity);
+        $prereqid = $this->get_cm_by_activity_name_in_course((int) $course->id, $prereq);
+        $DB->set_field('course_modules', 'availability', json_encode(['op' => '&', 'showc' => [true],
+            'c' => [['type' => 'completion', 'cm' => $prereqid, 'e' => 1]]]), ['id' => $cmid]);
+        rebuild_course_cache((int) $course->id, true);
+    }
+
+    /**
+     * Course module id of an activity by name.
+     *
+     * @param int $courseid Course id.
+     * @param string $name Activity name.
+     * @return int
+     */
+    protected function get_cm_by_activity_name_in_course(int $courseid, string $name): int {
+        foreach (get_fast_modinfo($courseid)->get_cms() as $cm) {
+            if ($cm->name === $name) {
+                return (int) $cm->id;
+            }
+        }
+        throw new ExpectationException("Activity '{$name}' not found.", $this->getSession());
+    }
 }

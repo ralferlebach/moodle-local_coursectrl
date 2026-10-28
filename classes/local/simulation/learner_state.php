@@ -53,6 +53,9 @@ final class learner_state {
     /** @var int[] Grouping ids the simulated learner belongs to. */
     public readonly array $groupingids;
 
+    /** @var bool Whether the learner has moodle/site:accessallgroups (never true for a simulated student). */
+    public readonly bool $accessallgroups;
+
     /**
      * Constructor.
      *
@@ -62,19 +65,31 @@ final class learner_state {
      * @param int[]          $groupids    Group ids the learner is assumed to be in.
      * @param int[]          $groupingids Grouping ids the learner is assumed to be in.
      * @param array $grades    cmid → grade percentage (0.0–100.0).
+     * @param bool $accessallgroups Whether group restrictions do not apply (real users with the capability).
      */
     public function __construct(
         int $timestamp = 0,
         array $completions = [],
         array $groupids = [],
         array $groupingids = [],
-        array $grades = []
+        array $grades = [],
+        bool $accessallgroups = false
     ) {
         $this->timestamp = $timestamp > 0 ? $timestamp : time();
-        $this->completions = $completions;
+        $this->completions = array_map('intval', $completions);
         $this->grades = array_map('floatval', $grades);
-        $this->groupids = array_values($groupids);
-        $this->groupingids = array_values($groupingids);
+        $this->groupids = array_values(array_map('intval', $groupids));
+        $this->groupingids = array_values(array_map('intval', $groupingids));
+        $this->accessallgroups = $accessallgroups;
+    }
+
+    /**
+     * Whether the learner is a member of at least one group (core "any group" semantics).
+     *
+     * @return bool
+     */
+    public function has_any_group(): bool {
+        return !empty($this->groupids);
     }
 
     /**
@@ -129,6 +144,7 @@ final class learner_state {
             'groupids' => $this->groupids,
             'groupingids' => $this->groupingids,
             'grades' => $this->grades,
+            'accessallgroups' => $this->accessallgroups,
         ];
     }
 
@@ -144,7 +160,8 @@ final class learner_state {
             array_map('intval', (array) ($data['completions'] ?? [])),
             array_map('intval', (array) ($data['groupids'] ?? [])),
             array_map('intval', (array) ($data['groupingids'] ?? [])),
-            array_map('floatval', (array) ($data['grades'] ?? []))
+            array_map('floatval', (array) ($data['grades'] ?? [])),
+            !empty($data['accessallgroups'])
         );
     }
 }

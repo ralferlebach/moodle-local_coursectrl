@@ -200,7 +200,7 @@ class completion_reachability_checker {
             return [[
                 'type'           => 'completion_reachable',
                 'severity'       => 'notice',
-                'probability'    => 1.0,
+                'status'         => 'confirmed',
                 'cmids'          => [],
                 'affected_count' => 0,
                 'score'          => 5,
@@ -218,7 +218,7 @@ class completion_reachability_checker {
         return [[
             'type'           => 'completion_unreachable',
             'severity'       => $severity,
-            'probability'    => 1.0,
+            'status'         => 'confirmed',
             'cmids'          => $affectedcmids,
             'affected_count' => count($affectedcmids),
             'score'          => $score,

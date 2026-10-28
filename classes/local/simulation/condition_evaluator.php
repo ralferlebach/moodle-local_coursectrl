@@ -24,11 +24,12 @@
  * Supported condition types:
  *   completion   — checks assumed completion state of the given cmid.
  *   date         — compares simulated timestamp against the threshold.
- *   group        — checks assumed group membership.
- *   grouping     — checks assumed grouping membership.
- *   grade        — evaluates the simulated grade percentage against min/max
- *                  thresholds when a gradeitemmap is supplied; otherwise
- *                  returns 'unknown'.
+ *   completion   — cm -1 ("previous activity") is resolved through the evaluation context.
+ *   group        — explicit id: membership; id 0/absent: at least one group (core "any group").
+ *   grouping     — explicit id: derived membership; activity=true: the activity's own grouping
+ *                  from the evaluation context, unknown when that is not configured (issue #66).
+ *   grade        — evaluates the simulated grade percentage against min/max thresholds; no grade
+ *                  fails (core semantics); grade items without an activity are unknown.
  *   (others)     — always return 'unknown'.
  *
  * Operators handled:
@@ -73,6 +74,9 @@ class condition_evaluator {
      */
     private array $gradeitemmap;
 
+    /** @var array Context of the current evaluation: groupingid, previouscmid. */
+    private array $context = [];
+
     /**
      * Constructor.
      *
@@ -88,6 +92,8 @@ class condition_evaluator {
      *
      * @param string|null  $json  Raw availability JSON from course_modules, or null.
      * @param learner_state $state The hypothetical learner state.
+     * @param array $context Evaluation context of the item: 'groupingid' (activity grouping, 0 when
+     *                       none), 'previouscmid' (resolution of completion cm -1).
      * @return array{
      *     accessible: bool,
      *     status: string,
@@ -97,7 +103,8 @@ class condition_evaluator {
      *   status     — overall STATUS_* constant.
      *   reasons    — flat list of per-condition result arrays.
      */
-    public function evaluate(?string $json, learner_state $state): array {
+    public function evaluate(?string $json, learner_state $state, array $context = []): array {
+        $this->context = $context;
         if ($json === null || $json === '') {
             return [
                 'accessible' => true,
@@ -123,6 +130,32 @@ class condition_evaluator {
             'status' => $result,
             'reasons' => $reasons,
         ];
+    }
+
+    /**
+     * Evaluate one leaf condition (used by the evidence graph for its future analysis).
+     *
+     * @param array $condition Decoded leaf condition.
+     * @param learner_state $state Learner state.
+     * @param array $context Evaluation context (see evaluate()).
+     * @return array{status: string, reason: array}
+     */
+    public function evaluate_leaf(array $condition, learner_state $state, array $context = []): array {
+        $this->context = $context;
+        $reasons = [];
+        $status = $this->eval_leaf($condition, $state, $reasons);
+        return ['status' => $status, 'reason' => $reasons[0] ?? ['type' => 'unknown', 'status' => $status]];
+    }
+
+    /**
+     * Combine child statuses with a core availability operator.
+     *
+     * @param string $op Operator ('&', '|', '!&', '!|').
+     * @param string[] $results Child statuses.
+     * @return string
+     */
+    public function combine_statuses(string $op, array $results): string {
+        return empty($results) ? self::STATUS_PASS : $this->combine($op, $results);
     }
 
     /**
@@ -206,6 +239,16 @@ class condition_evaluator {
     ): string {
         $cmid = (int) ($condition['cm'] ?? 0);
         $expected = (int) ($condition['e'] ?? 1);
+        if ($cmid < 0) {
+            // Core OP "previous activity with completion": resolved from the course order.
+            $previous = $this->context['previouscmid'] ?? null;
+            if (!$previous) {
+                $reasons[] = ['type' => 'completion', 'status' => self::STATUS_UNKNOWN, 'cmid' => $cmid,
+                    'expected' => $expected, 'detail' => 'previous_unresolved'];
+                return self::STATUS_UNKNOWN;
+            }
+            $cmid = (int) $previous;
+        }
         $actual = $state->get_completion($cmid);
         $pass = $this->completion_matches($actual, $expected);
         $status = $pass ? self::STATUS_PASS : self::STATUS_FAIL;
@@ -253,12 +296,20 @@ class condition_evaluator {
      */
     private function eval_group(array $condition, learner_state $state, array &$reasons): string {
         $groupid = (int) ($condition['id'] ?? 0);
-        $pass = $groupid === 0 || $state->is_in_group($groupid);
+        if ($state->accessallgroups) {
+            $pass = true;
+        } else if ($groupid === 0) {
+            // Core: no id means "any group" - at least one membership, never unconditional.
+            $pass = $state->has_any_group();
+        } else {
+            $pass = $state->is_in_group($groupid);
+        }
         $status = $pass ? self::STATUS_PASS : self::STATUS_FAIL;
         $reasons[] = [
             'type' => 'group',
             'status' => $status,
             'groupid' => $groupid,
+            'any' => $groupid === 0,
         ];
         return $status;
     }
@@ -276,13 +327,25 @@ class condition_evaluator {
         learner_state $state,
         array &$reasons
     ): string {
+        $activity = !empty($condition['activity']);
         $groupingid = (int) ($condition['id'] ?? 0);
-        $pass = $groupingid === 0 || $state->is_in_grouping($groupingid);
+        if ($activity) {
+            // Core: the grouping configured on the activity itself (cm_info->groupingid).
+            $groupingid = (int) ($this->context['groupingid'] ?? 0);
+        }
+        if ($groupingid === 0) {
+            // No resolvable grouping: never an unfounded pass (issue #66).
+            $reasons[] = ['type' => 'grouping', 'status' => self::STATUS_UNKNOWN, 'groupingid' => 0,
+                'activity' => $activity, 'detail' => $activity ? 'activity_grouping_missing' : 'grouping_missing'];
+            return self::STATUS_UNKNOWN;
+        }
+        $pass = $state->accessallgroups || $state->is_in_grouping($groupingid);
         $status = $pass ? self::STATUS_PASS : self::STATUS_FAIL;
         $reasons[] = [
             'type' => 'grouping',
             'status' => $status,
             'groupingid' => $groupingid,
+            'activity' => $activity,
         ];
         return $status;
     }
@@ -308,20 +371,32 @@ class condition_evaluator {
         $max = isset($condition['max']) ? (float) $condition['max'] : null;
 
         $cmid = $this->gradeitemmap[$itemid]['cmid'] ?? null;
-        $grade = $cmid !== null ? $state->get_grade($cmid) : null;
-
-        if ($grade === null) {
+        if ($cmid === null) {
+            // Course total, category or secondary grade items are not simulated per activity.
             $reasons[] = [
                 'type'   => 'grade',
                 'status' => self::STATUS_UNKNOWN,
-                'detail' => 'grade_not_simulated',
+                'detail' => 'grade_item_not_simulated',
                 'itemid' => $itemid,
-                // Grade item may not map to any CM; cmid will be null in that case.
-                'cmid'   => $cmid,
+                'cmid'   => null,
                 'min'    => $min,
                 'max'    => $max,
             ];
             return self::STATUS_UNKNOWN;
+        }
+        $grade = $state->get_grade((int) $cmid);
+        if ($grade === null) {
+            // Core: without a grade the condition is not met (null and 0 are different, issue #68).
+            $reasons[] = [
+                'type'   => 'grade',
+                'status' => self::STATUS_FAIL,
+                'detail' => 'no_grade',
+                'itemid' => $itemid,
+                'cmid'   => $cmid,
+                'min'    => $min,
+                'max'    => $max,
+            ];
+            return self::STATUS_FAIL;
         }
 
         $pass = ($min === null || $grade >= $min) && ($max === null || $grade < $max);
@@ -423,9 +498,11 @@ class condition_evaluator {
      *
      * @param string|null   $json  Raw availability JSON from course_modules.availability.
      * @param learner_state $state Current learner state.
+     * @param array $context Evaluation context (see evaluate()).
      * @return array[] Array of groups; each group is an array of raw reason arrays.
      */
-    public function evaluate_groups(?string $json, learner_state $state): array {
+    public function evaluate_groups(?string $json, learner_state $state, array $context = []): array {
+        $this->context = $context;
         if ($json === null || $json === '') {
             return [];
         }

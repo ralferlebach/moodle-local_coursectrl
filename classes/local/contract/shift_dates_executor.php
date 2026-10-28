@@ -45,6 +45,8 @@
 
 namespace local_coursectrl\local\contract;
 
+use local_coursectrl\local\shift\shift_plan;
+
 /**
  * Trait providing shift_dates and unset_dates pipelines for date-only adapters.
  */
@@ -88,10 +90,11 @@ trait shift_dates_executor {
      */
     public function validate_action(string $action, array $payload, array $cmids): array {
         if ($action === 'shift_dates') {
-            if (!array_key_exists('delta', $payload) || !is_numeric($payload['delta'])) {
+            $planned = $this->plan_shift($payload);
+            if (!$planned['valid']) {
                 return [
                     'valid'  => false,
-                    'errors' => [['code' => 'invalid_delta']],
+                    'errors' => $planned['errors'],
                 ];
             }
             return [
@@ -139,13 +142,24 @@ trait shift_dates_executor {
      */
     public function preview_action(string $action, array $payload, array $cmids): array {
         if ($action === 'shift_dates') {
-            $delta = (int) ($payload['delta'] ?? 0);
+            // Preview and execution share the same validated plan (#42).
+            $planned = $this->plan_shift($payload);
+            if (!$planned['valid']) {
+                return [
+                    'action'  => 'shift_dates',
+                    'payload' => $payload,
+                    'items'   => [],
+                    'errors'  => $planned['errors'],
+                ];
+            }
+            $plan = $planned['plan'];
             return $this->build_action_result(
                 'shift_dates',
-                ['delta' => $delta],
+                $this->plan_payload($plan),
                 $cmids,
-                fn (string $field, int $old): array => $this->preview_shift_field($old, $delta),
-                false
+                $this->shift_decider($plan),
+                false,
+                $this->shift_item_check($plan)
             );
         }
         if ($action === 'unset_dates') {
@@ -231,21 +245,25 @@ trait shift_dates_executor {
         }
         $statefields = $state['fields'];
         $update = new \stdClass();
-        if (!empty($state['instanceid'])) {
-            $update->id = (int) $state['instanceid'];
-        } else {
-            try {
-                $modname = substr(static::component(), strlen('mod_'));
-                $cm = get_coursemodule_from_id($modname, (int) $state['cmid'], 0, false, MUST_EXIST);
-                $update->id = (int) $cm->instance;
-            } catch (\Throwable $e) {
-                return [
-                    'status'  => 'failed',
-                    'code'    => 'cmid_unresolved',
-                    'message' => $e->getMessage(),
-                ];
-            }
+        // The instance is always resolved from the course module, never taken
+        // from the snapshot alone, so a snapshot cannot write to a foreign row.
+        try {
+            $modname = substr(static::component(), strlen('mod_'));
+            $cm = get_coursemodule_from_id($modname, (int) $state['cmid'], 0, false, MUST_EXIST);
+        } catch (\Throwable $e) {
+            return [
+                'status'  => 'failed',
+                'code'    => 'cmid_unresolved',
+                'message' => $e->getMessage(),
+            ];
         }
+        if (!empty($state['instanceid']) && (int) $state['instanceid'] !== (int) $cm->instance) {
+            return [
+                'status' => 'failed',
+                'code'   => 'instance_mismatch',
+            ];
+        }
+        $update->id = (int) $cm->instance;
         $fieldmapclass = $this->get_field_map_class();
         $allowed = $fieldmapclass::get_shiftable_field_names();
         $restored = [];
@@ -274,7 +292,7 @@ trait shift_dates_executor {
             ];
         }
         return [
-            'status'   => 'ok',
+            'status'   => restore_result::RESTORED,
             'cmid'     => (int) $state['cmid'],
             'restored' => $restored,
         ];
@@ -373,29 +391,16 @@ trait shift_dates_executor {
      * @return array
      */
     private function execute_shift_dates(array $payload, array $cmids): array {
-        $delta = (int) $payload['delta'];
-        $restrictfields = (isset($payload['fields']) && is_array($payload['fields']))
-            ? $payload['fields']
-            : [];
+        $plan = $this->plan_shift($payload)['plan'];
+        $delta = $plan->get_delta();
 
         $result = $this->build_action_result(
             'shift_dates',
-            ['delta' => $delta],
+            $this->plan_payload($plan),
             $cmids,
-            function (string $field, int $old) use ($delta, $restrictfields): array {
-                if (!empty($restrictfields) && !in_array($field, $restrictfields, true)) {
-                    return ['skip' => true];
-                }
-                if ($old === 0) {
-                    return ['skip' => true];
-                }
-                $new = $old + $delta;
-                if ($new === $old) {
-                    return ['skip' => true];
-                }
-                return ['new' => $new];
-            },
-            true
+            $this->shift_decider($plan),
+            true,
+            $this->shift_item_check($plan, true)
         );
 
         // Shift completionexpected for cmids whose anchor field was actually changed.
@@ -439,7 +444,7 @@ trait shift_dates_executor {
                     'availability'       => (string) ($cmrow->availability ?? ''),
                 ];
             }
-            $this->shift_completionexpected($successcmids, $delta);
+            $this->shift_completionexpected($successcmids, $plan);
         }
         // Pass CM-level snapshots through so batch_manager can persist
         // Core_coursemodule rollback entries alongside adapter entries.
@@ -491,6 +496,8 @@ trait shift_dates_executor {
      * @param int[]    $cmids         Target cmids.
      * @param callable $fielddecider  function(string $field, int $old): array.
      * @param bool     $doupdate      Whether to persist changes to the DB.
+     * @param callable|null $itemcheck function(int $cmid, array $old, array $new): ?array; an error
+     *                                blocks the whole instance (no write, no preview change).
      * @return array action result with 'action', 'payload', 'items', 'errors'.
      */
     private function build_action_result(
@@ -498,7 +505,8 @@ trait shift_dates_executor {
         array $payload,
         array $cmids,
         callable $fielddecider,
-        bool $doupdate
+        bool $doupdate,
+        ?callable $itemcheck = null
     ): array {
         global $DB;
         $descriptions = $this->describe_instances($cmids);
@@ -537,6 +545,26 @@ trait shift_dates_executor {
                 $changed[] = $field;
                 if (!$doupdate) {
                     $fields[$field] = $this->preview_changed_field($field, $oldvalue, $newvalue, $action);
+                }
+            }
+            if ($itemcheck !== null && !empty($changed)) {
+                $olddates = array_map('intval', $description['dates']);
+                $newdates = $olddates;
+                foreach ($changed as $field) {
+                    $newdates[$field] = (int) $update->$field;
+                }
+                $problem = $itemcheck($cmid, $olddates, $newdates);
+                if ($problem !== null) {
+                    $errors[] = ['cmid' => $cmid] + $problem;
+                    if ($doupdate) {
+                        $items[] = [
+                            'cmid'     => $cmid,
+                            'status'   => 'failed',
+                            'snapshot' => $snapshot,
+                            'code'     => $problem['code'],
+                        ];
+                    }
+                    continue;
                 }
             }
             if ($doupdate) {
@@ -605,17 +633,77 @@ trait shift_dates_executor {
     }
 
     /**
-     * Decide new value for a shift_dates preview entry on a single field.
+     * Validate a shift_dates payload into a plan.
      *
-     * @param int $old   Current value.
-     * @param int $delta Shift delta.
-     * @return array Decision map for build_action_result().
+     * @param array $payload Payload.
+     * @return array{valid: bool, errors: array, plan: ?shift_plan}
      */
-    private function preview_shift_field(int $old, int $delta): array {
-        if ($old === 0) {
-            return ['skip' => true];
+    private function plan_shift(array $payload): array {
+        return shift_plan::from_payload($payload, $this->get_field_map_class()::get_shiftable_field_names());
+    }
+
+    /**
+     * Echo of a plan for the result envelope.
+     *
+     * @param shift_plan $plan Plan.
+     * @return array
+     */
+    private function plan_payload(shift_plan $plan): array {
+        $payload = ['delta' => $plan->get_delta(), 'shiftmode' => $plan->get_mode()];
+        if ($plan->get_fields() !== null) {
+            $payload['fields'] = $plan->get_fields();
         }
-        return ['new' => $old + $delta];
+        return $payload;
+    }
+
+    /**
+     * Field decider shared by preview and execution.
+     *
+     * @param shift_plan $plan Plan.
+     * @return callable
+     */
+    private function shift_decider(shift_plan $plan): callable {
+        return function (string $field, int $old) use ($plan): array {
+            if ($old === 0 || !$plan->includes_field($field)) {
+                return ['skip' => true];
+            }
+            $new = $plan->shift($old);
+            if ($new === $old) {
+                return ['skip' => true];
+            }
+            return ['new' => $new];
+        };
+    }
+
+    /**
+     * Instance check shared by preview and execution: range, order, and (on execution) staleness.
+     *
+     * @param shift_plan $plan      Plan.
+     * @param bool       $checkstale Compare with the values the preview showed.
+     * @return callable
+     */
+    private function shift_item_check(shift_plan $plan, bool $checkstale = false): callable {
+        $order = $this->get_date_order();
+        return function (int $cmid, array $old, array $new) use ($plan, $order, $checkstale): ?array {
+            if ($checkstale) {
+                foreach ($plan->get_expected($cmid) as $field => $value) {
+                    if (array_key_exists($field, $old) && (int) $old[$field] !== (int) $value) {
+                        return ['code' => 'stale_preview', 'field' => $field];
+                    }
+                }
+            }
+            return shift_plan::check_values($old, $new, $order);
+        };
+    }
+
+    /**
+     * Order pairs [earlier, later] of this module's date fields.
+     *
+     * @return array<int, array{0: string, 1: string}>
+     */
+    protected function get_date_order(): array {
+        $class = $this->get_field_map_class();
+        return method_exists($class, 'get_date_order') ? $class::get_date_order() : [];
     }
 
     /**
@@ -677,28 +765,34 @@ trait shift_dates_executor {
     /**
      * Shift the completionexpected field in course_modules for the given cmids.
      *
-     * Only shifts cmids where completionexpected > 0 (0 means "not set").
+     * Only shifts cmids where completionexpected > 0 (0 means "not set"), with the
+     * same plan arithmetic as the module dates.
      *
-     * @param int[] $cmids Target course module ids.
-     * @param int   $delta Seconds to shift.
+     * @param int[]      $cmids Target course module ids.
+     * @param shift_plan $plan  Plan.
      * @return void
      */
-    private function shift_completionexpected(array $cmids, int $delta): void {
+    private function shift_completionexpected(array $cmids, shift_plan $plan): void {
         global $DB;
-        if (empty($cmids) || $delta === 0) {
+        if (empty($cmids) || $plan->get_delta() === 0) {
             return;
         }
         [$insql, $params] = $DB->get_in_or_equal(
             array_map('intval', $cmids),
             SQL_PARAMS_NAMED
         );
-        $params['delta'] = $delta;
-        $DB->execute(
-            "UPDATE {course_modules}
-                SET completionexpected = completionexpected + :delta
-              WHERE id $insql
-                AND completionexpected > 0",
-            $params
+        $rows = $DB->get_records_select(
+            'course_modules',
+            "id $insql AND completionexpected > 0",
+            $params,
+            '',
+            'id, completionexpected'
         );
+        foreach ($rows as $row) {
+            $new = $plan->shift((int) $row->completionexpected);
+            if (shift_plan::in_range($new) && $new !== (int) $row->completionexpected) {
+                $DB->set_field('course_modules', 'completionexpected', $new, ['id' => $row->id]);
+            }
+        }
     }
 }

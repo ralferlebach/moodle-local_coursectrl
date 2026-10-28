@@ -33,7 +33,6 @@ namespace local_coursectrl\local\dto;
 final class shift_target_test extends \advanced_testcase {
     /**
      * Adapter fields return SOURCE_ADAPTER.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_resolve_source_adapter_fields(): void {
@@ -44,7 +43,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * completionexpected resolves to SOURCE_CM.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_resolve_source_cm(): void {
@@ -53,7 +51,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * Fields prefixed availability_ resolve to SOURCE_AVAILABILITY.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_resolve_source_availability(): void {
@@ -63,7 +60,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * from_array with explicit source honours the supplied value.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_from_array_explicit_source(): void {
@@ -76,7 +72,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * from_array without source infers it from the field name.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_from_array_infers_source(): void {
@@ -92,7 +87,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * from_json_array parses valid JSON into shift_target instances.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_from_json_array_valid(): void {
@@ -108,7 +102,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * from_json_array silently skips entries missing cmid or field.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_from_json_array_skips_invalid(): void {
@@ -125,7 +118,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * from_json_array returns empty array on malformed JSON.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_from_json_array_malformed(): void {
@@ -136,7 +128,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * to_array round-trips exactly {cmid, source, field, timestamp}.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_to_array_round_trip(): void {
@@ -146,7 +137,6 @@ final class shift_target_test extends \advanced_testcase {
 
     /**
      * Multiple targets survive encode→from_json_array round-trip.
-     * @covers \local_coursectrl\local\dto\shift_target
      * @return void
      */
     public function test_json_round_trip(): void {

@@ -36,6 +36,18 @@ $capabilities = [
         ],
     ],
 
+    // Read one's own progress and next-step recommendation (learner service, Learn Tip).
+    'local/coursectrl:viewownrecommendations' => [
+        'captype'      => 'read',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes'   => [
+            'student'        => CAP_ALLOW,
+            'teacher'        => CAP_ALLOW,
+            'editingteacher' => CAP_ALLOW,
+            'manager'        => CAP_ALLOW,
+        ],
+    ],
+
     // Perform bulk actions (shift dates, set visibility, etc.).
     'local/coursectrl:bulkaction' => [
         'riskbitmask'  => RISK_DATALOSS,

@@ -41,6 +41,7 @@ $deltaminutes = optional_param('delta_minutes', 0, PARAM_INT);
 $fieldsraw   = optional_param('fields', '', PARAM_TEXT);
 $targetsraw  = optional_param('targets', '', PARAM_TEXT);
 $scantext   = optional_param('scan_text', 0, PARAM_INT);
+$expectedraw = optional_param('expected', '', PARAM_RAW);
 $formatjson = optional_param('format', '', PARAM_ALPHA) === 'json';
 
 $resolved = \local_coursectrl\local\page\course_context_resolver::resolve($courseid);
@@ -105,6 +106,11 @@ if ($actiontype === 'shift_dates') {
         $payload['targets'] = array_map(function ($t) {
             return $t->to_array();
         }, $initialtargets);
+    }
+    // Values the preview showed: the adapters refuse to write over dates changed since (#42).
+    $expected = $expectedraw !== '' ? json_decode($expectedraw, true) : null;
+    if (is_array($expected) && !empty($expected)) {
+        $payload['expected'] = $expected;
     }
     $hasvaliddelta = $payload['delta'] !== 0;
     $nothingtodo = empty($cmids) || !$hasvaliddelta;
@@ -191,10 +197,14 @@ $batch = new \local_coursectrl\local\persistent\batch($batchid);
 $items = \local_coursectrl\local\persistent\batch_item::get_records(['batchid' => $batchid]);
 
 $summary = ['total' => count($items), 'success' => 0, 'fieldcount' => 0, 'noop' => 0, 'skipped' => 0, 'error' => 0];
+$errorcodes = [];
 foreach ($items as $item) {
     $status = $item->get('status');
     $resultraw = $item->get('resultjson');
     $result = $resultraw ? json_decode($resultraw, true) : [];
+    if (!empty($result['code'])) {
+        $errorcodes[(string) $result['code']] = true;
+    }
     // Distinguish noop (stored as STATUS_SUCCESS but changed=[]) from real changes.
     $changed = $result['changed'] ?? null;
     if ($status === \local_coursectrl\local\persistent\batch_item::STATUS_SUCCESS) {
@@ -237,9 +247,17 @@ if ($formatjson) {
         }
     }
 
+    $errormessage = '';
+    foreach (['stale_preview', 'date_order_violation', 'date_out_of_range'] as $code) {
+        if (isset($errorcodes[$code])) {
+            $errormessage = get_string('shift_error_' . $code, 'local_coursectrl');
+            break;
+        }
+    }
     header('Content-Type: application/json');
     echo json_encode([
         'success' => $summary['error'] === 0,
+        'error'   => $errormessage,
         'batchid' => $batchid,
         'summary' => $summary,
         'conflicts' => $shiftconflicts,

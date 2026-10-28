@@ -25,6 +25,14 @@
 defined('MOODLE_INTERNAL') || die();
 
 $functions = [
+    'local_coursectrl_get_my_recommendations' => [
+        'classname'    => 'local_coursectrl\\external\\get_my_recommendations',
+        'methodname'   => 'execute',
+        'description'  => 'Returns the current user\'s own progress and next-step recommendation for a course.',
+        'type'         => 'read',
+        'ajax'         => true,
+        'capabilities' => 'local/coursectrl:viewownrecommendations',
+    ],
     'local_coursectrl_get_inventory' => [
         'classname'    => 'local_coursectrl\\external\\get_inventory',
         'methodname'   => 'execute',

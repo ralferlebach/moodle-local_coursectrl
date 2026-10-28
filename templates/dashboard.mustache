@@ -315,7 +315,7 @@
         {{#hasname}}<span class="text-muted ms-2">{{name}}</span>{{/hasname}}
       </span>
       <span>
-        {{^visible}}<span class="badge bg-secondary me-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
+        {{^visible}}<span class="badge cc-badge-secondary me-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
         <span class="badge bg-light border text-muted">{{cmcount}}</span>
       </span>
     </div>
@@ -328,14 +328,14 @@
             {{#haswarnings}}{{#warnings}}<span title="{{message}}">{{icon}}</span> {{/warnings}}{{/haswarnings}}
             {{#pix}}monologo, mod_{{modname}}, {{modname}}{{/pix}}
             <a href="{{activityurl}}" class="fw-semibold">{{name}}</a>
-            {{^visible}}<span class="badge bg-secondary ms-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
+            {{^visible}}<span class="badge cc-badge-secondary ms-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
           </div>
           <a href="{{editurl}}" class="btn btn-outline-secondary btn-sm py-0 px-1"
              title="{{#str}}edit{{/str}}">{{#pix}}t/edit, core{{/pix}}</a>
         </div>
         <div class="small text-muted">
           {{#hasdates}}{{#dates}}<span class="me-2{{#ispast}} text-decoration-line-through{{/ispast}}"><strong>{{field}}</strong> {{formatted}}</span>{{/dates}}{{/hasdates}}
-          {{#hascompletion}}<span class="badge bg-info me-1">{{completionlabel}}</span>{{/hascompletion}}
+          {{#hascompletion}}<span class="badge cc-badge-info me-1">{{completionlabel}}</span>{{/hascompletion}}
           {{#hasprerequisites}}<span class="me-1">{{#str}}dashboard_requires, local_coursectrl{{/str}}</span>{{#prerequisites}}<a href="{{anchor}}" class="badge bg-light border text-dark me-1">⬆ {{name}}</a>{{/prerequisites}}{{/hasprerequisites}}
           {{#hasdependents}}<span class="me-1">{{#str}}dashboard_unlocks, local_coursectrl{{/str}}</span>{{#dependents}}<a href="{{anchor}}" class="badge bg-light border text-dark me-1">⬇ {{name}}</a>{{/dependents}}{{/hasdependents}}
         </div>

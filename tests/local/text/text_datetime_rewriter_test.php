@@ -62,7 +62,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * ISO date must be shifted in place.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_rewrite_iso_date(): void {
@@ -78,7 +77,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * German named date must preserve formatting style.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_rewrite_de_named(): void {
@@ -93,7 +91,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * German numeric date must preserve formatting style.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_rewrite_de_numeric(): void {
@@ -107,7 +104,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * English named date must preserve formatting style.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_rewrite_en_named(): void {
@@ -121,7 +117,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * US numeric date must preserve formatting style.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_rewrite_us_numeric(): void {
@@ -135,7 +130,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * Multiple hits in one text must all be replaced.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_rewrite_multiple_hits(): void {
@@ -154,7 +148,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * Hit without normalised value must be skipped.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_skip_no_normalized(): void {
@@ -175,7 +168,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * Hit with mismatched offset must be skipped safely.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_skip_offset_mismatch(): void {
@@ -192,7 +184,6 @@ final class text_datetime_rewriter_test extends \basic_testcase {
 
     /**
      * Zero delta must produce no-change replacements.
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
      * @return void
      */
     public function test_rewrite_zero_delta(): void {

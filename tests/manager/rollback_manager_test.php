@@ -84,7 +84,6 @@ final class rollback_manager_test extends \advanced_testcase {
 
     /**
      * get_course_batches returns empty array when no batches exist.
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_get_course_batches_empty(): void {
         $this->resetAfterTest();
@@ -94,7 +93,6 @@ final class rollback_manager_test extends \advanced_testcase {
 
     /**
      * get_course_batches returns batches for the course newest-first.
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_get_course_batches_returns_newest_first(): void {
         $this->resetAfterTest();
@@ -114,7 +112,6 @@ final class rollback_manager_test extends \advanced_testcase {
 
     /**
      * can_rollback is true only for executed batches that have snapshots.
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_can_rollback_flag(): void {
         $this->resetAfterTest();
@@ -131,7 +128,6 @@ final class rollback_manager_test extends \advanced_testcase {
 
     /**
      * can_rollback is false for a batch without snapshots.
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_no_snapshots_cannot_rollback(): void {
         $this->resetAfterTest();
@@ -147,7 +143,6 @@ final class rollback_manager_test extends \advanced_testcase {
 
     /**
      * rollback_batch returns error result for non-existent batch.
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_rollback_nonexistent_batch_returns_error(): void {
         $this->resetAfterTest();
@@ -159,7 +154,6 @@ final class rollback_manager_test extends \advanced_testcase {
 
     /**
      * rollback_batch rejects batches not in 'executed' status.
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_rollback_non_executed_batch_rejected(): void {
         $this->resetAfterTest();
@@ -172,7 +166,6 @@ final class rollback_manager_test extends \advanced_testcase {
 
     /**
      * rollback_batch returns error when no snapshots exist for the batch.
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_rollback_with_no_snapshots_returns_error(): void {
         $this->resetAfterTest();
@@ -184,30 +177,321 @@ final class rollback_manager_test extends \advanced_testcase {
     }
 
     /**
-     * rollback_batch returns error-item when no adapter is registered for a component.
-     * @covers \local_coursectrl\manager\rollback_manager
+     * A snapshot whose course module is not in the course is refused.
+     */
+    public function test_rollback_foreign_cm_is_refused(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $other = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $other->id]);
+        $batchid = $this->create_batch((int) $course->id);
+        $this->create_snapshot(
+            $batchid,
+            (int) $assign->cmid,
+            'mod_assign',
+            ['component' => 'mod_assign', 'cmid' => (int) $assign->cmid, 'fields' => ['duedate' => 1]]
+        );
+
+        $result = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('rollback_incomplete', $result['error']);
+        $this->assertSame(0, $result['restored']);
+        $this->assertSame(1, $result['failed']);
+        $this->assertSame('failed', $result['items'][0]['status']);
+        $this->assertSame('cm_not_in_course', $result['items'][0]['message']);
+        $this->assert_batch_status($batchid, batch::STATUS_EXECUTED);
+    }
+
+    /**
+     * A snapshot for a module type without adapter is a failure, not a success.
      */
     public function test_rollback_missing_adapter_recorded_as_error(): void {
         $this->resetAfterTest();
-        $batchid = $this->create_batch(1, batch::STATUS_EXECUTED);
-        $this->create_snapshot($batchid, 10, 'mod_nonexistent', ['foo' => 1]);
+        $course = $this->getDataGenerator()->create_course();
+        $label = $this->getDataGenerator()->create_module('label', ['course' => $course->id]);
+        $batchid = $this->create_batch((int) $course->id);
+        $this->create_snapshot($batchid, (int) $label->cmid, 'mod_label', ['cmid' => (int) $label->cmid]);
 
-        $manager = new rollback_manager();
-        $result = $manager->rollback_batch(1, $batchid, 2);
+        $result = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
 
-        // Failed because no adapter exists.
         $this->assertFalse($result['success']);
         $this->assertSame(0, $result['restored']);
         $this->assertSame(1, $result['failed']);
-        $this->assertSame('error', $result['items'][0]['status']);
+        $this->assertSame('failed', $result['items'][0]['status']);
         $this->assertSame('no_adapter', $result['items'][0]['message']);
+        $this->assert_batch_status($batchid, batch::STATUS_EXECUTED);
+    }
+
+    /**
+     * Adapter results that are not a verified success are never counted as restored.
+     *
+     * @dataProvider failing_adapter_results
+     * @param array|null $adapterresult Result the fake adapter returns; null = throw.
+     * @param string     $code          Expected failure code.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('failing_adapter_results')]
+    public function test_rollback_failing_adapter_changes_nothing(?array $adapterresult, string $code): void {
+        global $DB;
+        $this->resetAfterTest();
+        // Real transactions: the test must observe the database rollback itself.
+        $this->preventResetByRollback();
+        $sink = $this->redirectEvents();
+        [$course, $assign, $batchid, $shifted, $original] = $this->mixed_batch();
+
+        $registry = $this->fake_registry($adapterresult);
+        $result = (new rollback_manager($registry))->rollback_batch((int) $course->id, $batchid, 2);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('rollback_incomplete', $result['error']);
+        $this->assertSame(0, $result['restored']);
+        $this->assertSame(1, $result['failed']);
+        $statuses = array_column($result['items'], 'status', 'component');
+        $this->assertSame('not_applied', $statuses['core_coursemodule']);
+        $this->assertSame('failed', $statuses['mod_assign']);
+        $messages = array_column($result['items'], 'message', 'component');
+        $this->assertSame($code, $messages['mod_assign']);
+
+        // All-or-nothing: the restorable core_coursemodule entry was not written either.
+        $this->assertSame($shifted, (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $assign->cmid]));
+        $this->assertNotSame($original, $shifted);
+        $this->assert_batch_status($batchid, batch::STATUS_EXECUTED);
+        foreach ($sink->get_events() as $event) {
+            $this->assertNotInstanceOf(\local_coursectrl\event\batch_rolled_back::class, $event);
+        }
+    }
+
+    /**
+     * Failing adapter results and their expected codes.
+     *
+     * @return array
+     */
+    public static function failing_adapter_results(): array {
+        return [
+            'explicit failed' => [['status' => 'failed', 'code' => 'invalid_snapshot'], 'invalid_snapshot'],
+            'failed without code' => [['status' => 'failed'], 'restore_failed'],
+            'legacy error' => [['status' => 'error', 'code' => 'cmid_unresolved'], 'cmid_unresolved'],
+            'empty result' => [[], 'restore_not_supported'],
+            'unknown status' => [['status' => 'partially'], 'unknown_restore_status'],
+            'missing status' => [['cmid' => 1], 'unknown_restore_status'],
+            'exception' => [null, 'restore_exception'],
+            'claims restored but value differs' => [['status' => 'restored', 'restored' => ['duedate' => 1]], 'verify_mismatch'],
+        ];
+    }
+
+    /**
+     * A real shift and its rollback: all values come back, events and status follow.
+     */
+    public function test_rollback_after_real_shift_restores_everything_once(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $due = mktime(12, 0, 0, 6, 1, 2026);
+        $expected = mktime(12, 0, 0, 6, 2, 2026);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id,
+            'duedate' => $due, 'completion' => COMPLETION_TRACKING_MANUAL, 'completionexpected' => $expected]);
+
+        $batchid = (new batch_manager())->execute(
+            (int) $course->id,
+            'shift_dates',
+            ['delta' => 7 * DAYSECS],
+            [(int) $assign->cmid],
+            2
+        );
+        $this->assertSame($due + 7 * DAYSECS, (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]));
+        $this->assertSame(
+            $expected + 7 * DAYSECS,
+            (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $assign->cmid])
+        );
+        $this->assertSame($expected + 7 * DAYSECS, $this->completion_event_time((int) $assign->id));
+
+        $sink = $this->redirectEvents();
+        $result = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+
+        $this->assertTrue($result['success'], json_encode($result));
+        $this->assertSame(0, $result['failed']);
+        $this->assertGreaterThanOrEqual(2, $result['restored']);
+        $this->assertSame($due, (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]));
+        $this->assertSame($expected, (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $assign->cmid]));
+        $this->assertSame($due, (int) $DB->get_field(
+            'event',
+            'timestart',
+            ['modulename' => 'assign', 'instance' => $assign->id, 'eventtype' => 'due']
+        ));
+        $this->assertSame($expected, $this->completion_event_time((int) $assign->id));
+        $this->assert_batch_status($batchid, batch::STATUS_ROLLED_BACK);
+        $events = array_filter(
+            $sink->get_events(),
+            fn ($e) => $e instanceof \local_coursectrl\event\batch_rolled_back
+        );
+        $this->assertCount(1, $events);
+
+        // A second rollback of the same batch is refused and changes nothing.
+        $again = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+        $this->assertFalse($again['success']);
+        $this->assertSame('batch_not_rollbackable', $again['error']);
+    }
+
+    /**
+     * A core_coursemodule snapshot that already matches is a no-op, not a failure.
+     */
+    public function test_rollback_core_coursemodule_already_matching_is_noop(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $batchid = $this->create_batch((int) $course->id);
+        $this->create_snapshot(
+            $batchid,
+            (int) $assign->cmid,
+            'core_coursemodule',
+            ['completionexpected' => 0, 'availability' => '']
+        );
+
+        $result = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(0, $result['restored']);
+        $this->assertSame('noop', $result['items'][0]['status']);
+        $this->assert_batch_status($batchid, batch::STATUS_ROLLED_BACK);
+    }
+
+    /**
+     * A core_coursemodule snapshot with malformed values is refused.
+     */
+    public function test_rollback_core_coursemodule_rejects_malformed_values(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $batchid = $this->create_batch((int) $course->id);
+        $this->create_snapshot(
+            $batchid,
+            (int) $assign->cmid,
+            'core_coursemodule',
+            ['completionexpected' => '1e200', 'availability' => '{broken']
+        );
+
+        $result = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('invalid_snapshot', $result['items'][0]['message']);
+        $this->assertSame(0, (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $assign->cmid]));
+    }
+
+    /**
+     * Course, assignment, batch with a restorable core entry and an assign entry.
+     *
+     * @return array [course, assign, batchid, shifted completionexpected, original completionexpected]
+     */
+    private function mixed_batch(): array {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id,
+            'duedate' => mktime(12, 0, 0, 6, 1, 2026)]);
+        $original = mktime(9, 0, 0, 6, 1, 2026);
+        $shifted = $original + DAYSECS;
+        $DB->set_field('course_modules', 'completionexpected', $shifted, ['id' => $assign->cmid]);
+        $batchid = $this->create_batch((int) $course->id);
+        $this->create_snapshot(
+            $batchid,
+            (int) $assign->cmid,
+            'core_coursemodule',
+            ['completionexpected' => $original, 'availability' => '']
+        );
+        $this->create_snapshot($batchid, (int) $assign->cmid, 'mod_assign', [
+            'component' => 'mod_assign', 'cmid' => (int) $assign->cmid, 'instanceid' => (int) $assign->id,
+            'fields' => ['duedate' => 1], 'version' => 1,
+        ]);
+        return [$course, $assign, $batchid, $shifted, $original];
+    }
+
+    /**
+     * Registry whose mod_assign adapter returns a fixed result (or throws).
+     *
+     * @param array|null $adapterresult Result to return; null throws.
+     * @return registry
+     */
+    private function fake_registry(?array $adapterresult): registry {
+        $adapter = new class ($adapterresult) extends \coursectrlmod_assign\adapter {
+            /** @var array|null */
+            private ?array $fixed;
+
+            /**
+             * Constructor.
+             *
+             * @param array|null $fixed Result to return; null throws.
+             */
+            public function __construct(?array $fixed) {
+                $this->fixed = $fixed;
+            }
+
+            /**
+             * Return the fixed result without writing.
+             *
+             * @param array $state Snapshot.
+             * @return array
+             */
+            public function restore_state(array $state): array {
+                if ($this->fixed === null) {
+                    throw new \coding_exception('injected failure');
+                }
+                return $this->fixed;
+            }
+        };
+        return new class ($adapter) extends registry {
+            /** @var \local_coursectrl\local\contract\activity_adapter */
+            private $adapter;
+
+            /**
+             * Constructor.
+             *
+             * @param \local_coursectrl\local\contract\activity_adapter $adapter Adapter.
+             */
+            public function __construct($adapter) {
+                parent::__construct([]);
+                $this->adapter = $adapter;
+            }
+
+            /**
+             * Return the injected adapter for mod_assign.
+             *
+             * @param string $component Component.
+             * @return \local_coursectrl\local\contract\activity_adapter|null
+             */
+            public function get_for_component(string $component): ?\local_coursectrl\local\contract\activity_adapter {
+                return $component === 'mod_assign' ? $this->adapter : null;
+            }
+        };
+    }
+
+    /**
+     * Assert the stored batch status.
+     *
+     * @param int    $batchid Batch id.
+     * @param string $status  Expected status.
+     */
+    private function assert_batch_status(int $batchid, string $status): void {
+        global $DB;
+        $this->assertSame($status, $DB->get_field('local_coursectrl_batch', 'status', ['id' => $batchid]));
+    }
+
+    /**
+     * Start time of the "expected completion" calendar event of an assignment.
+     *
+     * @param int $instanceid Assignment id.
+     * @return int 0 when no event exists.
+     */
+    private function completion_event_time(int $instanceid): int {
+        global $DB;
+        return (int) $DB->get_field('event', 'timestart', ['modulename' => 'assign', 'instance' => $instanceid,
+            'eventtype' => \core_completion\api::COMPLETION_EVENT_TYPE_DATE_COMPLETION_EXPECTED]);
     }
 
     /**
      * rollback_batch restores core_coursemodule snapshot without an adapter.
      * Verifies P0 fix: completionexpected and availability are written back
      * directly to course_modules; no adapter is required.
-     * @covers \local_coursectrl\manager\rollback_manager
      */
     public function test_rollback_core_coursemodule_restores_fields(): void {
         global $DB;

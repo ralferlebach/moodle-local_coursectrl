@@ -58,14 +58,14 @@
       <a class="nav-link{{#tab_consistency}} active{{/tab_consistency}}"
          href="{{checksurl}}&amp;tab=consistency">
         {{#str}} tab_consistency, local_coursectrl {{/str}}
-        {{#consistency}}{{#totalcount}}<span class="badge bg-secondary ms-1">{{totalcount}}</span>{{/totalcount}}{{/consistency}}
+        {{#consistency}}{{#totalcount}}<span class="badge cc-badge-secondary ms-1">{{totalcount}}</span>{{/totalcount}}{{/consistency}}
       </a>
     </li>
     <li class="nav-item">
       <a class="nav-link{{#tab_risks}} active{{/tab_risks}}"
          href="{{checksurl}}&amp;tab=risks">
         {{#str}} tab_risks, local_coursectrl {{/str}}
-        {{#risks}}{{#totalcount}}<span class="badge bg-secondary ms-1">{{totalcount}}</span>{{/totalcount}}{{/risks}}
+        {{#risks}}{{#totalcount}}<span class="badge cc-badge-secondary ms-1">{{totalcount}}</span>{{/totalcount}}{{/risks}}
       </a>
     </li>
     <li class="nav-item">
@@ -139,11 +139,55 @@
       </a>
     </div>
     {{#hasresults}}
-    <div class="d-flex gap-2 mb-3 flex-wrap">
-      {{#errorcount}}<span class="badge cc-badge-danger py-2 px-3">❗ {{errorcount}} {{#str}} checks_badge_error, local_coursectrl {{/str}}</span>{{/errorcount}}
-      {{#warningcount}}<span class="badge cc-badge-warning py-2 px-3">⚠️ {{warningcount}} {{#str}} checks_badge_warning, local_coursectrl {{/str}}</span>{{/warningcount}}
-      {{#noticecount}}<span class="badge cc-badge-info py-2 px-3">ℹ️ {{noticecount}} {{#str}} checks_badge_notice, local_coursectrl {{/str}}</span>{{/noticecount}}
+    <div class="d-flex gap-2 mb-2 flex-wrap" data-region="local_coursectrl-riskoverview">
+      <span class="badge cc-badge-danger py-2 px-3">{{overview_critical}} {{#str}} risk_overview_critical, local_coursectrl {{/str}}</span>
+      <span class="badge cc-badge-warning py-2 px-3">{{overview_worth}} {{#str}} risk_overview_worth, local_coursectrl {{/str}}</span>
+      <span class="badge cc-badge-secondary py-2 px-3">{{overview_unclear}} {{#str}} risk_overview_unclear, local_coursectrl {{/str}}</span>
+      {{#overview_info}}<span class="badge cc-badge-info py-2 px-3">{{overview_info}} {{#str}} risk_overview_info, local_coursectrl {{/str}}</span>{{/overview_info}}
+      <a href="{{exporturl}}" class="btn btn-sm btn-outline-secondary ms-auto" data-action="local_coursectrl-riskexport">
+        <i class="fa fa-download fa-fw" aria-hidden="true"></i>{{#str}} risk_export_json, local_coursectrl {{/str}}
+      </a>
     </div>
+    {{#hascoverage}}
+    <p class="small {{#coverage_truncated}}text-warning{{/coverage_truncated}}{{^coverage_truncated}}text-muted{{/coverage_truncated}} mb-2" data-region="local_coursectrl-riskcoverage">{{coverage_text}}</p>
+    {{/hascoverage}}
+    {{#haslegacy}}
+    <div class="alert alert-info py-2 small">{{#str}} risk_legacy_notice, local_coursectrl {{/str}}</div>
+    {{/haslegacy}}
+    {{#hasfilters}}
+    <div class="d-flex flex-wrap gap-2 mb-3 small" data-region="local_coursectrl-riskfilters">
+      <label class="d-flex align-items-center gap-1">{{#str}} risk_filter_status, local_coursectrl {{/str}}
+        <select class="form-select form-select-sm w-auto" data-filter="status">
+          <option value="">{{#str}} all {{/str}}</option>
+          {{#filter_statuses}}<option value="{{value}}">{{label}}</option>{{/filter_statuses}}
+        </select>
+      </label>
+      <label class="d-flex align-items-center gap-1">{{#str}} risk_filter_case, local_coursectrl {{/str}}
+        <select class="form-select form-select-sm w-auto" data-filter="case">
+          <option value="">{{#str}} all {{/str}}</option>
+          {{#filter_cases}}<option value="{{value}}">{{label}}</option>{{/filter_cases}}
+        </select>
+      </label>
+      <label class="d-flex align-items-center gap-1">{{#str}} risk_filter_section, local_coursectrl {{/str}}
+        <select class="form-select form-select-sm w-auto" data-filter="section">
+          <option value="">{{#str}} all {{/str}}</option>
+          {{#filter_sections}}<option value="{{value}}">{{label}}</option>{{/filter_sections}}
+        </select>
+      </label>
+      {{#hasprofilefilter}}
+      <label class="d-flex align-items-center gap-1">{{#str}} risk_filter_profile, local_coursectrl {{/str}}
+        <select class="form-select form-select-sm w-auto" data-filter="profile">
+          <option value="">{{#str}} all {{/str}}</option>
+          {{#filter_profiles}}<option value="{{value}}">{{label}}</option>{{/filter_profiles}}
+        </select>
+      </label>
+      {{/hasprofilefilter}}
+      <label class="d-flex align-items-center gap-1">
+        <input type="checkbox" class="form-check-input" data-filter="criterion" value="1">
+        {{#str}} risk_filter_criterion, local_coursectrl {{/str}}
+      </label>
+    </div>
+    {{/hasfilters}}
     {{/hasresults}}
     {{^hasresults}}
     {{#haslastrun}}
@@ -156,14 +200,18 @@
     {{#hasrows}}
     <div class="vstack gap-2">
       {{#rows}}
-      <div class="card border-{{severity}}">
+      <div class="card border-{{severity}}" data-region="local_coursectrl-riskrow" data-status="{{status}}"
+           data-case="{{case_class}}" data-section="{{filter_section}}" data-profile="{{profile_label}}"
+           data-criterion="{{filter_criterion}}">
         <div class="card-header py-2 d-flex align-items-center gap-2 bg-transparent flex-wrap">
           <span class="flex-shrink-0">{{icon}}</span>
           {{#modname}}{{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}}{{/modname}}
           <a href="{{cmurl}}" class="fw-semibold text-decoration-none" target="_blank" rel="noopener">{{cmname}}</a>
           <span class="text-muted small ms-1">— {{typelabel}}</span>
-          {{#hasgrademode}}<span class="badge bg-secondary ms-1 small">{{grademode_label}}</span>{{/hasgrademode}}
-          <span class="badge bg-light border text-muted ms-auto small">{{#str}} checks_score, local_coursectrl {{/str}} {{score}}</span>
+          {{#hasgrademode}}<span class="badge cc-badge-secondary ms-1 small">{{grademode_label}}</span>{{/hasgrademode}}
+          <span class="badge {{status_badge}} ms-auto small" data-region="local_coursectrl-riskstatus">{{status_label}}</span>
+          <span class="badge bg-light border text-muted small">{{case_label}}</span>
+          {{#sources_label}}<span class="small text-muted w-100" data-region="local_coursectrl-risksources">{{#str}} risk_sources, local_coursectrl {{/str}}: {{sources_label}}</span>{{/sources_label}}
         </div>
         <div class="card-body py-2">
           {{#hasproblem}}<p class="mb-1">{{problem}}</p>{{/hasproblem}}
@@ -174,6 +222,24 @@
           </p>
           {{/hasrelated}}
           {{#hasaction}}<p class="mb-0 text-success small"><i class="fa fa-wrench fa-fw me-1"></i>{{action}}</p>{{/hasaction}}
+          {{#has_evidence_actions}}
+          <ul class="list-unstyled small mb-0 mt-1" data-region="local_coursectrl-riskactions">
+            {{#evidence_actions}}<li><span class="text-muted">{{kind_label}}:</span> <a href="{{url}}">{{label}}</a></li>{{/evidence_actions}}
+          </ul>
+          {{/has_evidence_actions}}
+          {{#has_questions}}
+          <details class="mt-2" data-region="local_coursectrl-riskevidence">
+            <summary class="small text-muted" style="cursor:pointer">{{#str}} risk_evidence_details, local_coursectrl {{/str}}</summary>
+            <dl class="row small mb-1 mt-1">
+              {{#questions}}<dt class="col-sm-4">{{label}}</dt><dd class="col-sm-8">{{answer}}</dd>{{/questions}}
+            </dl>
+            {{#has_blocking}}
+            <p class="small mb-1 fw-semibold">{{#str}} risk_blocking_conditions, local_coursectrl {{/str}}</p>
+            <ul class="small mb-1 ps-3">{{#blocking}}<li>{{label}} <span class="text-muted">({{future}})</span></li>{{/blocking}}</ul>
+            {{/has_blocking}}
+            <p class="small text-muted mb-0">{{profiles_text}}{{#has_profile}} · {{#str}} risk_profile, local_coursectrl {{/str}}: {{profile_label}}{{/has_profile}} · <code>{{evidence_code}}</code></p>
+          </details>
+          {{/has_questions}}
           <div class="mt-2 d-flex flex-wrap gap-2">
             {{#has_section_edit}}
             <a href="{{section_edit_url}}" class="btn btn-sm btn-outline-warning cc-fix-btn">
@@ -264,6 +330,31 @@
   </div>
   {{/risks}}
   {{/tab_risks}}
+  {{#js}}
+  (function() {
+      var root = document.querySelector('[data-region="local_coursectrl-riskfilters"]');
+      if (!root) {
+          return;
+      }
+      var apply = function() {
+          var values = {};
+          root.querySelectorAll('[data-filter]').forEach(function(el) {
+              var value = el.value;
+              if (el.type === 'checkbox') {
+                  value = el.checked ? '1' : '';
+              }
+              values[el.getAttribute('data-filter')] = value;
+          });
+          document.querySelectorAll('[data-region="local_coursectrl-riskrow"]').forEach(function(row) {
+              var show = Object.keys(values).every(function(key) {
+                  return values[key] === '' || row.getAttribute('data-' + key) === values[key];
+              });
+              row.hidden = !show;
+          });
+      };
+      root.addEventListener('change', apply);
+  })();
+  {{/js}}
 
   {{! ═══ Simulation ══ }}
   {{#tab_simulation}}

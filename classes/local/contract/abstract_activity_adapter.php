@@ -105,7 +105,7 @@ abstract class abstract_activity_adapter implements activity_adapter {
      *
      * Default implementation delegates to describe_instance() per cmid. The
      * shift_dates_executor trait overrides this with a single-query bulk read.
-     * Entries that fail to describe are silently omitted.
+     * Entries that fail to describe are omitted and reported via debugging().
      *
      * @param int[] $cmids course module ids.
      * @return array<int, array> descriptions keyed by cmid.
@@ -117,6 +117,11 @@ abstract class abstract_activity_adapter implements activity_adapter {
             try {
                 $description = $this->describe_instance($cmid);
             } catch (\Throwable $e) {
+                debugging(
+                    'local_coursectrl ' . static::component() . ': describe_instance(' . $cmid . ') failed: '
+                        . \local_coursectrl\local\error_policy::describe($e),
+                    DEBUG_DEVELOPER
+                );
                 continue;
             }
             if (!empty($description)) {

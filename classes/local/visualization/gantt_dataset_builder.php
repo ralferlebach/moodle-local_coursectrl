@@ -35,6 +35,7 @@
  */
 
 namespace local_coursectrl\local\visualization;
+
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\analysis\availability_parser;
 use local_coursectrl\local\analysis\date_collector;

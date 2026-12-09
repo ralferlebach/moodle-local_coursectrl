@@ -1,0 +1,3 @@
+# Files removed in earlier releases. They must not exist in the repository or an installation.
+.github/workflows/moodle-ci.yml
+.github/workflows/moodle-release.yml

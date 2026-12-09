@@ -2,6 +2,34 @@
 
 All notable changes to `local_coursectrl` are documented here.
 
+## [1.4.1] – Re-audit follow-up (2026120901)
+
+### Fixed
+- Rollback refuses with `changed_since_batch` when a date the batch wrote was changed afterwards;
+  every snapshot now records the state the batch left behind, and the check runs for all
+  snapshots before the first write. Batches executed before this release carry no such record
+  and are restored as before (#41).
+- The dashboard builds each section (problems, upcoming dates, dates in texts, calendar,
+  inventory) in isolation: a failing section is shown empty with a notice instead of breaking
+  the page; missing activity types or calendars are named. Login, permission, course and write
+  errors are not hidden as empty sections. Diagnostics carry stage, error class and code only
+  (#73).
+- Text scan states unscanned / empty / hits / stale / failed. Only unscanned or changed courses
+  are scanned in the background, a failed scan is retried after ten minutes at the earliest, one
+  scan per course runs at a time, a failing scan keeps the previous hits (transaction) and the
+  dashboard says so instead of showing "no dates". `local_coursectrl_get_text_hits` returns
+  `scanstatus` (ok, failed, busy, cached, not_scanned) and `scanstate` (#74).
+- The calendar shows at most 24 months around today; the lookahead setting is a choice of 1-24
+  months; holiday look-ups cover only the shown months and never more than 60 months (#75).
+- Failing calendar providers and activity adapters are reported with component, error class
+  and period, without messages, URLs or paths, and exposed to the dashboard instead of being
+  skipped silently; disabled providers make no network attempt (#76).
+
+### Changed
+- CI: sibling plugins come from the pinned family state in `.github/coursectrl-family.json`;
+  PHP 8.1 is no longer part of the matrix; MariaDB service without `mysqladmin`; actionlint,
+  npm audit, PHPStan report, Coveralls upload, CodeQL and Scorecard workflows added.
+
 ## [1.4.0] – Re-audit fixes and learner service (2026102100)
 
 ### Added

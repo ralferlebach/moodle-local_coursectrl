@@ -33,6 +33,21 @@ namespace local_coursectrl\local\analysis;
  * Stateless builder: date entries → calendar grid.
  */
 class calendar_grid_builder {
+    /** @var int Most months one grid shows; longer ranges are cut to a window around today (Local #75). */
+    public const MAX_MONTHS = 24;
+
+    /** @var bool Whether the last build() cut the range to MAX_MONTHS. */
+    private bool $truncated = false;
+
+    /**
+     * Whether the last build() showed only part of the requested range.
+     *
+     * @return bool
+     */
+    public function was_truncated(): bool {
+        return $this->truncated;
+    }
+
     /**
      * Build a calendar grid from date entries.
      *
@@ -90,7 +105,8 @@ class calendar_grid_builder {
                 }
             }
             // Read the admin-configurable lookahead (default 3 months).
-            $lookahead = max(1, (int) get_config('local_coursectrl', 'calendar_lookahead_months'));
+            // Validated and capped: an invalid or huge value cannot widen the range (Local #75).
+            $lookahead = min(self::MAX_MONTHS, max(1, (int) get_config('local_coursectrl', 'calendar_lookahead_months')));
             $threemonths = strtotime('+' . $lookahead . ' months', $now);
             if ($latestentry > 0) {
                 // End of the month two months after the month of the last entry.
@@ -124,22 +140,71 @@ class calendar_grid_builder {
             $byday[$daykey][] = $entry;
         }
 
-        // Load holiday data when a calendar manager is provided.
+        // Bound the range: a course running for decades, or one far-future date, must not
+        // build hundreds of months and query every calendar provider for each (Local #75).
+        [$cursor, $end] = $this->bound_range(
+            strtotime(date('Y-m-01', $startdate)),
+            strtotime(date('Y-m-01', $enddate)),
+            strtotime(date('Y-m-01', $now))
+        );
+
+        // Load holiday data when a calendar manager is provided (only for the shown months).
         $holidays = [];
         if ($calman !== null) {
-            $holidays = $calman->get_holidays_for_range($startdate, $enddate);
+            $holidays = $calman->get_holidays_for_range($cursor, strtotime('+1 month', $end) - 1);
         }
 
         $months = [];
-        $cursor = strtotime(date('Y-m-01', $startdate));
-        $end = strtotime(date('Y-m-01', $enddate));
-
         while ($cursor <= $end) {
             $months[] = $this->build_month($cursor, $byday, $now, $holidays);
             $cursor = strtotime('+1 month', $cursor);
         }
 
         return $months;
+    }
+
+    /**
+     * Cut a month range to at most MAX_MONTHS months.
+     *
+     * The window keeps the current month in view (with up to three months before it)
+     * when it lies inside the range; a range entirely in the past shows its last months,
+     * a range entirely in the future its first months.
+     *
+     * @param int $first First month of the range (first-of-month timestamp).
+     * @param int $last  Last month of the range (first-of-month timestamp).
+     * @param int $today Current month (first-of-month timestamp).
+     * @return int[] First and last month to show.
+     */
+    private function bound_range(int $first, int $last, int $today): array {
+        $this->truncated = false;
+        $span = self::month_index($last) - self::month_index($first) + 1;
+        if ($span <= self::MAX_MONTHS) {
+            return [$first, $last];
+        }
+        $this->truncated = true;
+        if ($today > $last) {
+            $start = $last;
+        } else if ($today > $first) {
+            $start = max($first, strtotime('-3 months', $today));
+        } else {
+            $start = $first;
+        }
+        $end = strtotime('+' . (self::MAX_MONTHS - 1) . ' months', $start);
+        if ($end > $last) {
+            $end = $last;
+            $start = strtotime('-' . (self::MAX_MONTHS - 1) . ' months', $last);
+        }
+        return [$start, $end];
+    }
+
+    /**
+     * Running month number of a timestamp (year * 12 + month).
+     *
+     * @param int $timestamp Timestamp.
+     * @return int
+     */
+    private static function month_index(int $timestamp): int {
+        return (int) date('Y', $timestamp) * 12 + (int) date('n', $timestamp);
     }
 
     /**

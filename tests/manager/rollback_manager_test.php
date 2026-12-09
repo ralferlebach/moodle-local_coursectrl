@@ -28,6 +28,7 @@ use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\snapshot;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\manager\rollback_manager::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\shift\entity_state::class)]
 /**
  * Unit tests for rollback_manager.
  *
@@ -35,6 +36,7 @@ use local_coursectrl\local\persistent\snapshot;
  * persistence stack without mocking Moodle's $DB.
  *
  * @covers \local_coursectrl\manager\rollback_manager
+ * @covers \local_coursectrl\local\shift\entity_state
  */
 final class rollback_manager_test extends \advanced_testcase {
     /**
@@ -529,6 +531,114 @@ final class rollback_manager_test extends \advanced_testcase {
         // No no_adapter errors.
         foreach ($result['items'] as $item) {
             $this->assertNotSame('no_adapter', $item['message']);
+        }
+    }
+
+    /**
+     * Rollback refuses when a field the batch wrote was changed afterwards (Local #41).
+     *
+     * @dataProvider later_change_provider
+     * @param string $table Table changed after the batch: assign or course_modules.
+     * @param string $field Field changed after the batch.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('later_change_provider')]
+    public function test_rollback_refuses_after_later_change(string $table, string $field): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $due = mktime(12, 0, 0, 6, 1, 2026);
+        $expected = mktime(12, 0, 0, 6, 2, 2026);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id,
+            'duedate' => $due, 'completion' => COMPLETION_TRACKING_MANUAL, 'completionexpected' => $expected]);
+        $batchid = (new batch_manager())->execute(
+            (int) $course->id,
+            'shift_dates',
+            ['delta' => 7 * DAYSECS],
+            [(int) $assign->cmid],
+            2
+        );
+
+        // A teacher edits the date by hand after the shift.
+        $manual = mktime(9, 0, 0, 7, 1, 2026);
+        $id = $table === 'assign' ? (int) $assign->id : (int) $assign->cmid;
+        $DB->set_field($table, $field, $manual, ['id' => $id]);
+        $before = [
+            'duedate' => (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]),
+            'completionexpected' => (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $assign->cmid]),
+        ];
+
+        $sink = $this->redirectEvents();
+        $result = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('changed_since_batch', $result['error']);
+        $this->assertSame(0, $result['restored']);
+        $this->assertSame(1, $result['failed']);
+        $this->assertSame((int) $assign->cmid, $result['items'][0]['entityid']);
+        $this->assertSame([$field], $result['items'][0]['fields']);
+        // Nothing was written: the later change and the other shifted field stay.
+        $this->assertSame($before['duedate'], (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]));
+        $this->assertSame(
+            $before['completionexpected'],
+            (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $assign->cmid])
+        );
+        $this->assert_batch_status($batchid, batch::STATUS_EXECUTED);
+        $this->assertEmpty(array_filter(
+            $sink->get_events(),
+            fn ($e) => $e instanceof \local_coursectrl\event\batch_rolled_back
+        ));
+
+        // Once the hand edit is reverted to the batch result, the rollback works again.
+        $DB->set_field(
+            $table,
+            $field,
+            $table === 'assign' ? $due + 7 * DAYSECS : $expected + 7 * DAYSECS,
+            ['id' => $id]
+        );
+        $retry = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+        $this->assertTrue($retry['success'], json_encode($retry));
+        $this->assertSame($due, (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]));
+    }
+
+    /**
+     * Fields changed between batch and rollback.
+     *
+     * @return array
+     */
+    public static function later_change_provider(): array {
+        return [
+            'activity date' => ['assign', 'duedate'],
+            'course module date' => ['course_modules', 'completionexpected'],
+        ];
+    }
+
+    /**
+     * Every snapshot of an executed batch records the state the batch left behind.
+     */
+    public function test_batch_records_after_state(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $due = mktime(12, 0, 0, 6, 1, 2026);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id, 'duedate' => $due]);
+        $batchid = (new batch_manager())->execute(
+            (int) $course->id,
+            'shift_dates',
+            ['delta' => DAYSECS],
+            [(int) $assign->cmid],
+            2
+        );
+        $snaps = $DB->get_records('local_coursectrl_snapshot', ['batchid' => $batchid]);
+        $this->assertNotEmpty($snaps);
+        foreach ($snaps as $snap) {
+            $state = json_decode($snap->statejson, true);
+            $this->assertArrayHasKey(\local_coursectrl\local\shift\entity_state::AFTER_KEY, $state, $snap->component);
+            if ($snap->component === 'mod_assign') {
+                $this->assertSame($due + DAYSECS, $state['after']['duedate']);
+                $this->assertSame($due, (int) $state['duedate']);
+            }
         }
     }
 }

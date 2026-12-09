@@ -1,0 +1,8 @@
+{
+  "comment": "Family state the CI tests against: branch, tag or commit SHA per sibling plugin.",
+  "refs": {
+    "local_coursectrl": "development",
+    "block_coursectrldates": "development",
+    "block_coursectrllearntip": "main"
+  }
+}

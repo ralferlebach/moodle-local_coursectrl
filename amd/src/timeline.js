@@ -237,7 +237,8 @@ define(
         // Auto-scan on textreview tab when DB has no hits yet.
         // This ensures the first visit to the tab always shows current results.
         var trPanel = root.querySelector('[data-region="local_coursectrl-textreview-panel"]');
-        if (trPanel && trPanel.getAttribute('data-hasrows') !== '1') {
+        // Auto-scan only a course never scanned; a scan without hits is a valid result (Local #74).
+        if (trPanel && trPanel.getAttribute('data-hasrows') !== '1' && trPanel.getAttribute('data-scanned') !== '1') {
             var scanBtn = trPanel.querySelector('[data-action="rescan-text"]');
             if (scanBtn) {
                 scanBtn.setAttribute('data-autoscan', '1');

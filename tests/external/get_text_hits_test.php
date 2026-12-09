@@ -205,4 +205,110 @@ final class get_text_hits_test extends \advanced_testcase {
         $this->expectException(\required_capability_exception::class);
         get_text_hits::execute((int) $course->id, false);
     }
+
+    /**
+     * A failing scan is reported as failed, not as "no hits" (Local #74).
+     */
+    public function test_execute_reports_failed_scan(): void {
+        $this->resetAfterTest();
+        $course  = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        $this->insert_hit((int) $course->id, (int) $course->id);
+        // Make the inventory fail: the course disappears from under the scan.
+        $failing = new class extends \local_coursectrl\local\inventory\inventory_service {
+            /**
+             * Fail.
+             *
+             * @param int $courseid Course id.
+             * @return \local_coursectrl\local\inventory\inventory_snapshot Never returns.
+             */
+            public function build_for_course(int $courseid): \local_coursectrl\local\inventory\inventory_snapshot {
+                throw new \coding_exception('inventory broken');
+            }
+        };
+        $external = new class extends get_text_hits {
+            /** @var \local_coursectrl\local\inventory\inventory_service|null Inventory to use. */
+            public static $inventory = null;
+
+            /**
+             * Manager with the failing inventory.
+             *
+             * @return \local_coursectrl\manager\textreview_manager
+             */
+            protected static function create_manager(): \local_coursectrl\manager\textreview_manager {
+                return new \local_coursectrl\manager\textreview_manager(null, null, static::$inventory);
+            }
+        };
+        $external::$inventory = $failing;
+        $result = $external::execute((int) $course->id, true);
+        $result = \core_external\external_api::clean_returnvalue(get_text_hits::execute_returns(), $result);
+
+        $this->assertDebuggingCalled();
+        $this->assertSame(get_text_hits::SCAN_FAILED, $result['scanstatus']);
+        $this->assertSame([], $result['hits']);
+    }
+
+    /**
+     * The summary always matches the returned hits, and the status tells cached from fresh.
+     */
+    public function test_execute_summary_and_status(): void {
+        $this->resetAfterTest();
+        $course  = $this->getDataGenerator()->create_course(['summary' => '<p>Abgabe bis 01.06.2026.</p>']);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+
+        $none = get_text_hits::execute((int) $course->id, false);
+        $this->assertSame(get_text_hits::SCAN_NOT_SCANNED, $none['scanstatus']);
+
+        $fresh = get_text_hits::execute((int) $course->id, true);
+        $this->assertSame(get_text_hits::SCAN_OK, $fresh['scanstatus']);
+        $this->assertSame(count($fresh['hits']), $fresh['summary']['total']);
+        $this->assertGreaterThanOrEqual(1, $fresh['summary']['total']);
+
+        $cached = get_text_hits::execute((int) $course->id, false);
+        $this->assertSame(get_text_hits::SCAN_CACHED, $cached['scanstatus']);
+        $this->assertSame($fresh['summary'], $cached['summary']);
+        \core_external\external_api::clean_returnvalue(get_text_hits::execute_returns(), $cached);
+    }
+
+    /**
+     * A scan without hits is "ok" with zero hits and the course counts as scanned.
+     */
+    public function test_execute_zero_hits_is_a_result(): void {
+        $this->resetAfterTest();
+        $course  = $this->getDataGenerator()->create_course(['summary' => '<p>No dates.</p>']);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+
+        $result = get_text_hits::execute((int) $course->id, true);
+        $this->assertSame(get_text_hits::SCAN_OK, $result['scanstatus']);
+        $this->assertSame(0, $result['summary']['total']);
+
+        $again = get_text_hits::execute((int) $course->id, false);
+        $this->assertSame(get_text_hits::SCAN_CACHED, $again['scanstatus']);
+    }
+
+    /**
+     * A rescan while another scan of the course runs answers "busy" (Local #74, AK3).
+     */
+    public function test_execute_busy_while_scanning(): void {
+        $this->resetAfterTest();
+        $course  = $this->getDataGenerator()->create_course(['summary' => '<p>Abgabe bis 01.06.2026.</p>']);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        // Database lock rows are not re-entrant, so this process can play the other request.
+        set_config('lock_factory', '\\core\\lock\\db_record_lock_factory');
+        $lock = \core\lock\lock_config::get_lock_factory('local_coursectrl_textscan')
+            ->get_lock('course_' . $course->id, 0);
+        try {
+            $result = get_text_hits::execute((int) $course->id, true);
+        } finally {
+            $lock->release();
+        }
+        $result = \core_external\external_api::clean_returnvalue(get_text_hits::execute_returns(), $result);
+        $this->assertSame(get_text_hits::SCAN_BUSY, $result['scanstatus']);
+        $this->assertSame('unscanned', $result['scanstate']);
+        $this->assertSame([], $result['hits']);
+    }
 }

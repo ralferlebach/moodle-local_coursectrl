@@ -144,39 +144,51 @@ abstract class abstract_calendar_provider implements calendar_provider {
             'CURLOPT_HTTPHEADER' => ['Accept: application/json'],
         ]);
         $response = $curl->get($url);
-
-        // Fail on any cURL-level network error.
-        if ($curl->get_errno() !== 0) {
-            debugging(
-                'local_coursectrl calendar http_get cURL error ' . $curl->get_errno() .
-                ' for ' . $url,
-                DEBUG_DEVELOPER
-            );
-            return null;
-        }
-
-        // Fail on non-2xx HTTP status codes.
         $info = $curl->get_info();
-        $httpcode = (int) ($info['http_code'] ?? 0);
-        if ($httpcode < 200 || $httpcode >= 300) {
-            debugging(
-                'local_coursectrl calendar http_get HTTP ' . $httpcode .
-                ' for ' . $url,
-                DEBUG_DEVELOPER
-            );
+        return self::evaluate_response($response, $curl->get_errno(), (int) ($info['http_code'] ?? 0), $url);
+    }
+
+    /**
+     * Turn a provider HTTP answer into data, or null on any failure (Local #73, AK4).
+     *
+     * Network errors (including timeouts), non-2xx status codes and invalid JSON all give
+     * null. The debugging message names host and path only: query strings can carry keys.
+     *
+     * @param mixed  $response Response body.
+     * @param int    $errno    cURL error number (0 = none, 28 = timeout).
+     * @param int    $httpcode HTTP status code.
+     * @param string $url      Requested URL.
+     * @return array|null Decoded JSON array or null on failure.
+     */
+    public static function evaluate_response($response, int $errno, int $httpcode, string $url): ?array {
+        $where = self::url_without_query($url);
+        if ($errno !== 0) {
+            debugging('local_coursectrl calendar http_get cURL error ' . $errno . ' for ' . $where, DEBUG_DEVELOPER);
             return null;
         }
-
-        $decoded = json_decode($response, true);
+        if ($httpcode < 200 || $httpcode >= 300) {
+            debugging('local_coursectrl calendar http_get HTTP ' . $httpcode . ' for ' . $where, DEBUG_DEVELOPER);
+            return null;
+        }
+        $decoded = is_string($response) ? json_decode($response, true) : null;
         if (!is_array($decoded)) {
             debugging(
-                'local_coursectrl calendar http_get invalid JSON (HTTP ' . $httpcode .
-                ') for ' . $url,
+                'local_coursectrl calendar http_get invalid JSON (HTTP ' . $httpcode . ') for ' . $where,
                 DEBUG_DEVELOPER
             );
             return null;
         }
         return $decoded;
+    }
+
+    /**
+     * Scheme, host and path of a URL, without query string or fragment.
+     *
+     * @param string $url URL.
+     * @return string
+     */
+    private static function url_without_query(string $url): string {
+        return preg_replace('/[?#].*$/s', '', $url);
     }
 
     /**

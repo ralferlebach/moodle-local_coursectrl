@@ -178,12 +178,13 @@ if ($hassiteconfig) {
         get_string('settings_calendar_view_heading', 'local_coursectrl'),
         ''
     ));
-    $settings->add(new admin_setting_configtext(
+    // A fixed choice of 1 to 24 months: the calendar never shows more (Local #75).
+    $settings->add(new admin_setting_configselect(
         'local_coursectrl/calendar_lookahead_months',
         get_string('settings_calendar_lookahead_months', 'local_coursectrl'),
         get_string('settings_calendar_lookahead_months_desc', 'local_coursectrl'),
         '3',
-        PARAM_INT
+        array_combine(range(1, 24), range(1, 24))
     ));
 
     // Nager.Date calendar provider.

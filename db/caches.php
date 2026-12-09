@@ -31,6 +31,9 @@
  *            fetched from external calendar provider APIs. TTL 24 hours.
  *            Key format: {component}_{year}_{month}[_{region}][_{hash}]
  *
+ * textscan — Marker that a course's texts were scanned for dates, also when the
+ *            scan found nothing. Key: course id. Losing it only costs one rescan.
+ *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -44,5 +47,11 @@ $definitions = [
         'ttl' => 86400,
         'simplekeys' => true,
         'simpledata' => false,
+    ],
+    'textscan' => [
+        'mode' => cache_store::MODE_APPLICATION,
+        'simplekeys' => true,
+        'simpledata' => true,
+        'staticacceleration' => true,
     ],
 ];

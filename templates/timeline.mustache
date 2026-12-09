@@ -74,6 +74,9 @@
   <div class="card mb-3{{^showcalendar}} d-none{{/showcalendar}}"
        data-region="local_coursectrl-calwrapper">
     <div class="card-body p-2">
+      {{#calendartruncated}}
+      <p class="small text-muted mb-1">{{#str}}calendar_truncated, local_coursectrl, {{calendarmaxmonths}}{{/str}}</p>
+      {{/calendartruncated}}
       <div class="d-flex flex-nowrap overflow-auto gap-2 pb-1"
            data-region="local_coursectrl-calrow"
            style="-webkit-overflow-scrolling:touch">
@@ -451,7 +454,8 @@
   {{#tab_textreview}}
   <div id="tab-textreview" data-region="local_coursectrl-textreview-panel"
        data-courseid="{{courseid}}"
-       data-hasrows="{{#textreview_hasrows}}1{{/textreview_hasrows}}{{^textreview_hasrows}}0{{/textreview_hasrows}}">
+       data-hasrows="{{#textreview_hasrows}}1{{/textreview_hasrows}}{{^textreview_hasrows}}0{{/textreview_hasrows}}"
+       data-scanned="{{#textreview_scanned}}1{{/textreview_scanned}}{{^textreview_scanned}}0{{/textreview_scanned}}">
 
     {{! Workflow-Hinweis: Textprüfung ist Teil des Terminverschiebe-Workflows }}
     {{#textreview_from_shift}}

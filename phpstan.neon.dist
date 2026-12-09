@@ -1,0 +1,27 @@
+# PHPStan configuration for local_coursectrl (used by the "PHPStan" CI job).
+#
+# Analyses the plugin as installed into a Moodle tree. Moodle's classes come from its own
+# autoloader; its global functions are found by scanning the core directories below.
+# Level 0 to start; raise it once a real run has been reviewed. No ignoreErrors.
+parameters:
+    level: 0
+    paths:
+        - %env.PHPSTAN_PLUGIN_DIR%
+    excludePaths:
+        analyseAndScan:
+            - */tests/playwright/*
+            - */node_modules/*
+            - */amd/*
+    scanDirectories:
+        - %env.MOODLE_DIRROOT%/lib
+        - %env.MOODLE_DIRROOT%/course
+        - %env.MOODLE_DIRROOT%/mod
+        - %env.MOODLE_DIRROOT%/completion
+        - %env.MOODLE_DIRROOT%/grade
+        - %env.MOODLE_DIRROOT%/group
+        - %env.MOODLE_DIRROOT%/calendar
+        - %env.MOODLE_DIRROOT%/availability
+    scanFiles:
+        - %env.MOODLE_DIRROOT%/blocks/moodleblock.class.php
+    bootstrapFiles:
+        - tools/phpstan_bootstrap.php

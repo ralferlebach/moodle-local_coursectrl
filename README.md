@@ -11,7 +11,7 @@ Course Control Hub is a Moodle local plugin for teachers and course managers to 
 - **Moodle:** 4.5–5.3 (declared in `version.php`; verify CI before production release).
 - **PHP / database:** use the version-compatible requirements of the selected Moodle release; the project CI covers multiple PHP/database combinations.
 - **Install path:** `local/coursectrl`.
-- **Release:** `1.4.0` (`2026102100`), as declared in `version.php`. The published `main` branch can lag.
+- **Release:** `1.4.1` (`2026120901`), as declared in `version.php`. The published `main` branch can lag.
 - **CI and release ZIP:** the workflows live in `.github/workflows/` of the repository and are not part of the release ZIP (export-ignore). Each release ZIP carries `RELEASE-MANIFEST.json` with commit, family versions and the tested matrix.
 - Optional activity adapters live under [`mod/`](mod/README.md); optional calendar providers under `cal/`.
 

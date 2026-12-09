@@ -39,6 +39,21 @@ use local_coursectrl\manager\textreview_manager;
  * AJAX-callable wrapper for text-datetime scanning.
  */
 class get_text_hits extends external_api {
+    /** @var string The course was scanned in this request. */
+    public const SCAN_OK = 'ok';
+
+    /** @var string The scan failed; no hits are returned. */
+    public const SCAN_FAILED = 'failed';
+
+    /** @var string No rescan requested; the hits come from an earlier scan. */
+    public const SCAN_CACHED = 'cached';
+
+    /** @var string No rescan requested and the course was never scanned. */
+    public const SCAN_NOT_SCANNED = 'not_scanned';
+
+    /** @var string Rescan requested while another scan of the course runs; current hits returned. */
+    public const SCAN_BUSY = 'busy';
+
     /**
      * Declare the parameters accepted by execute().
      *
@@ -74,21 +89,36 @@ class get_text_hits extends external_api {
         self::validate_context($context);
         require_capability('local/coursectrl:view', $context);
 
-        $manager = new textreview_manager();
+        $manager = static::create_manager();
 
-        $summary = ['total' => 0, 'safe' => 0, 'ambiguous' => 0, 'informational' => 0];
         if ($params['rescan']) {
             try {
-                $summary = $manager->scan_course($params['courseid']);
+                // Null: another request is scanning this course right now (no second scan).
+                $scanstatus = $manager->scan_course($params['courseid']) === null ? self::SCAN_BUSY : self::SCAN_OK;
             } catch (\Throwable $e) {
+                if (\local_coursectrl\local\error_policy::is_critical($e)) {
+                    throw $e;
+                }
                 debugging(
-                    'local_coursectrl get_text_hits scan failed: ' . $e->getMessage(),
+                    'local_coursectrl get_text_hits scan failed: ' . \local_coursectrl\local\error_policy::describe($e),
                     DEBUG_DEVELOPER
                 );
+                // Report the failure: an empty list here would read as "no dates in texts" (Local #74).
+                return [
+                    'hits' => [],
+                    'summary' => ['total' => 0, 'safe' => 0, 'ambiguous' => 0, 'informational' => 0],
+                    'scanstatus' => self::SCAN_FAILED,
+                    'scanstate' => textreview_manager::STATE_FAILED,
+                ];
             }
+        } else {
+            $scanstatus = $manager->get_scan_state($params['courseid']) === textreview_manager::STATE_UNSCANNED
+                ? self::SCAN_NOT_SCANNED : self::SCAN_CACHED;
         }
 
         $rawhits = $manager->get_hits($params['courseid']);
+        // The summary always describes the hits returned, also when nothing was rescanned.
+        $summary = textreview_manager::summarise($rawhits);
 
         // Bulk-load CM info for all cm-type hits in a single JOIN query
         // to avoid N+1 get_coursemodule_from_id() calls.
@@ -198,7 +228,18 @@ class get_text_hits extends external_api {
         return [
             'hits' => $hits,
             'summary' => $summary,
+            'scanstatus' => $scanstatus,
+            'scanstate' => $manager->get_scan_state($params['courseid']),
         ];
+    }
+
+    /**
+     * The text review manager (overridable in tests).
+     *
+     * @return textreview_manager
+     */
+    protected static function create_manager(): textreview_manager {
+        return new textreview_manager();
     }
 
     /**
@@ -240,6 +281,15 @@ class get_text_hits extends external_api {
                 'ambiguous' => new external_value(PARAM_INT, 'Ambiguous hits'),
                 'informational' => new external_value(PARAM_INT, 'Informational hits'),
             ]),
+            'scanstatus' => new external_value(
+                PARAM_ALPHAEXT,
+                'Result of this request: ok (scanned now), failed (scan failed, no hits returned), '
+                    . 'busy (another scan runs), cached (earlier scan), not_scanned (never scanned)'
+            ),
+            'scanstate' => new external_value(
+                PARAM_ALPHA,
+                'State of the course: unscanned, empty, hits, stale (course changed since) or failed'
+            ),
         ]);
     }
 }

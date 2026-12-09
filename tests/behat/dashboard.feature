@@ -53,3 +53,42 @@ Feature: Course Control Hub dashboard cockpit layout
     When I am on the coursectrl dashboard for course "FXCOURSE"
     Then I should see "Show problem details"
     And I should see "Deep analysis"
+
+  @javascript
+  Scenario: The dashboard root and its four tiles render for an empty course
+    Given I log in as "teacher1"
+    When I am on the coursectrl dashboard for course "FXCOURSE"
+    Then the coursectrl dashboard root with its four tiles should be shown
+
+  @javascript
+  Scenario: The dashboard root and its four tiles render for a course with activities
+    Given the following "activities" exist:
+      | activity | course   | name  | duedate     |
+      | assign   | FXCOURSE | Essay | ##+3 days## |
+    And the following "activities" exist:
+      | activity | course   | name    |
+      | page     | FXCOURSE | Reading |
+    And I log in as "teacher1"
+    When I am on the coursectrl dashboard for course "FXCOURSE"
+    Then the coursectrl dashboard root with its four tiles should be shown
+    And I should see "Essay"
+
+  Scenario: The root check does not accept an error page
+    Given I log in as "teacher1"
+    When I visit "/local/coursectrl/index.php?courseid=999999"
+    Then the coursectrl dashboard root should not exist
+
+  @javascript
+  Scenario: A course running from 1970 to 2100 still shows the dashboard root and its tiles
+    Given the following "courses" exist:
+      | fullname    | shortname | startdate             | enddate              |
+      | Long Course | LONG      | ##2 January 1970##    | ##1 January 2100##   |
+    And the following "course enrolments" exist:
+      | user     | course | role           |
+      | teacher1 | LONG   | editingteacher |
+    And the following "activities" exist:
+      | activity | course | name         | duedate              |
+      | assign   | LONG   | Far away     | ##1 June 2099##      |
+    And I log in as "teacher1"
+    When I am on the coursectrl dashboard for course "LONG"
+    Then the coursectrl dashboard root with its four tiles should be shown

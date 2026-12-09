@@ -278,7 +278,13 @@ if (
     && $batch->get('status') === 'executed'
 ) {
     $textmanager = new \local_coursectrl\manager\textreview_manager();
-    $textmanager->scan_course($courseid);
+    try {
+        $textmanager->scan_course($courseid);
+    } catch (\Throwable $e) {
+        // The dates are already shifted; a failing text scan must not hide that result.
+        debugging('local_coursectrl text scan after shift failed: ' . get_class($e), DEBUG_DEVELOPER);
+        \core\notification::warning(get_string('shift_lbl_scan_failed', 'local_coursectrl'));
+    }
 
     // Build list of collision warnings from error/skipped batch items.
     $collisionnotices = [];

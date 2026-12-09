@@ -55,3 +55,15 @@
 /vendor                                export-ignore
 /vendor/**                             export-ignore
 /makefile                              export-ignore
+
+# ── Template distribution rules (moodle-plugintemplate) ──────────────────────
+# Developer tooling, CI plumbing and browser/load harnesses never ship; the
+# release-artefact gate in moodle-plugin-ci-main.yml checks this.
+/.gitattributes                        export-ignore
+/.gitignore                            export-ignore
+/phpcs.xml                             export-ignore
+/node_modules                          export-ignore
+/tests/load                            export-ignore
+/tests/playwright                      export-ignore
+/db/removed_files.txt                  export-ignore
+/phpstan.neon.dist export-ignore

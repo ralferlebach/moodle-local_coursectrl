@@ -46,6 +46,7 @@ use local_coursectrl\local\contract\restore_result;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
 use local_coursectrl\local\persistent\snapshot;
+use local_coursectrl\local\shift\entity_state;
 
 /**
  * Manages batch history retrieval and adapter-level state restoration.
@@ -180,6 +181,20 @@ class rollback_manager {
         }
         $cms = $this->load_course_modules($courseid, array_map(fn ($s) => (int) $s->entityid, $snapshots));
 
+        // Fail closed when anything the batch wrote was changed afterwards: restoring the
+        // snapshot would silently overwrite that later change (Local #41). Checked for all
+        // snapshots before the first write, so nothing is touched on a conflict.
+        $conflicts = $this->find_conflicts($snapshots, $cms);
+        if (!empty($conflicts)) {
+            return [
+                'success'  => false,
+                'error'    => 'changed_since_batch',
+                'restored' => 0,
+                'failed'   => count($conflicts),
+                'items'    => $conflicts,
+            ];
+        }
+
         $items = [];
         $restored = 0;
         $failed = 0;
@@ -261,6 +276,41 @@ class rollback_manager {
             'failed'   => 0,
             'items'    => $items,
         ];
+    }
+
+    /**
+     * Snapshots whose entity changed after the batch.
+     *
+     * Compares the post-batch state recorded with each snapshot with the current state.
+     * Snapshots of batches executed before this record existed carry no post-batch state
+     * and cannot be checked; they are restored as before.
+     *
+     * @param \stdClass[] $snapshots Snapshot rows of the batch.
+     * @param \stdClass[] $cms       Course modules of the course by cmid.
+     * @return array[] One item per conflicting snapshot (entityid, component, status, message, fields).
+     */
+    private function find_conflicts(array $snapshots, array $cms): array {
+        $conflicts = [];
+        foreach ($snapshots as $snap) {
+            $state = json_decode((string) $snap->statejson, true);
+            $after = is_array($state) ? ($state[entity_state::AFTER_KEY] ?? null) : null;
+            if (!is_array($after) || !isset($cms[(int) $snap->entityid])) {
+                // Unreadable or foreign snapshots fail later with their own reason.
+                continue;
+            }
+            $current = entity_state::read((string) $snap->component, (int) $snap->entityid, $this->registry);
+            $changed = $current === null ? array_keys($after) : entity_state::changed_fields($after, $current);
+            if (!empty($changed)) {
+                $conflicts[] = [
+                    'entityid'  => (int) $snap->entityid,
+                    'component' => (string) $snap->component,
+                    'status'    => restore_result::FAILED,
+                    'message'   => 'changed_since_batch',
+                    'fields'    => array_values(array_map('strval', $changed)),
+                ];
+            }
+        }
+        return $conflicts;
     }
 
     /**

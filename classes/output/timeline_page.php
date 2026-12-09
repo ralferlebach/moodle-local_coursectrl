@@ -28,6 +28,7 @@
  */
 
 namespace local_coursectrl\output;
+
 use local_coursectrl\local\dto\shift_target;
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\analysis\calendar_grid_builder;
@@ -203,6 +204,8 @@ class timeline_page implements renderable, templatable {
             'sesskey' => sesskey(),
             'months' => $months,
             'hascalendar' => count($months) > 0,
+            'calendartruncated' => $gridbuilder->was_truncated(),
+            'calendarmaxmonths' => calendar_grid_builder::MAX_MONTHS,
             'days' => $days,
             'hasdays' => count($days) > 0,
             'totalentries' => count($entries),
@@ -370,6 +373,8 @@ class timeline_page implements renderable, templatable {
         if (empty($hits)) {
             return [
                 'textreview_hasrows' => false,
+                // A zero-hit scan is a result: only auto-scan courses never scanned (Local #74).
+                'textreview_scanned' => !(new \local_coursectrl\manager\textreview_manager())->needs_autoscan($courseid),
                 'textreview_rows' => [],
                 'textreview_delta_days' => $deltadays,
                 'textreview_delta_hours' => $deltahours,
@@ -438,6 +443,7 @@ class timeline_page implements renderable, templatable {
         });
         return [
             'textreview_hasrows' => count($rows) > 0,
+            'textreview_scanned' => true,
             'textreview_rows' => $rows,
             'textreview_delta_days' => $deltadays,
             'textreview_delta_hours' => $deltahours,

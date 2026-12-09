@@ -83,15 +83,156 @@ class textreview_manager {
         $this->inventoryservice = $inventoryservice ?? new inventory_service();
     }
 
+    /** @var string Never scanned (or the marker was lost and no hits exist). */
+    public const STATE_UNSCANNED = 'unscanned';
+
+    /** @var string Scanned, no dates found. */
+    public const STATE_EMPTY = 'empty';
+
+    /** @var string Scanned, dates found. */
+    public const STATE_HITS = 'hits';
+
+    /** @var string Scanned, but the course changed since. */
+    public const STATE_STALE = 'stale';
+
+    /** @var string The last scan failed. */
+    public const STATE_FAILED = 'failed';
+
+    /** @var int Seconds before a failed scan is retried automatically (no retry loop). */
+    public const RETRY_AFTER = 600;
+
     /**
      * Scan a course for text-datetime hits and persist them.
      *
+     * Only one scan per course runs at a time; a request that finds a scan running does not
+     * start another and gets null (Local #74, AK3). A failing scan keeps the previous hits
+     * (transaction) and is remembered as failed.
+     *
      * @param int $courseid Course id.
+     * @return array|null Summary (total, safe, ambiguous, informational), or null when another
+     *     scan of this course is running.
+     */
+    public function scan_course(int $courseid): ?array {
+        global $DB;
+        $lock = \core\lock\lock_config::get_lock_factory('local_coursectrl_textscan')
+            ->get_lock('course_' . $courseid, 0);
+        if (!$lock) {
+            return null;
+        }
+        try {
+            $revision = self::course_revision($courseid);
+            try {
+                $snapshot = $this->inventoryservice->build_for_course($courseid);
+                $transaction = $DB->start_delegated_transaction();
+                try {
+                    $summary = $this->builder->scan_and_persist($courseid, $snapshot->texts);
+                    $transaction->allow_commit();
+                } catch (\Throwable $e) {
+                    // Rolls back and rethrows; the explicit throw keeps static analysis informed.
+                    $transaction->rollback($e);
+                    throw $e;
+                }
+            } catch (\Throwable $e) {
+                self::scan_cache()->set($courseid, ['state' => self::STATE_FAILED, 'time' => time(), 'revision' => $revision]);
+                throw $e;
+            }
+            // A scan with zero hits is a result too: remember it with the course revision, so
+            // the dashboard neither rescans on every visit nor misses later changes.
+            self::scan_cache()->set($courseid, ['state' => 'done', 'time' => time(), 'revision' => $revision,
+                'total' => (int) $summary['total']]);
+            return $summary;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Scan state of a course (Local #74, AK1).
+     *
+     * @param int $courseid Course id.
+     * @return string One of the STATE_* constants.
+     */
+    public function get_scan_state(int $courseid): string {
+        global $DB;
+        $marker = self::scan_cache()->get($courseid);
+        if (!is_array($marker)) {
+            // Marker lost (cache purged, upgraded site): persisted hits still prove a scan.
+            return $DB->record_exists('local_coursectrl_text_hit', ['courseid' => $courseid])
+                ? self::STATE_HITS : self::STATE_UNSCANNED;
+        }
+        if (($marker['state'] ?? '') === self::STATE_FAILED) {
+            return self::STATE_FAILED;
+        }
+        if (($marker['revision'] ?? '') !== self::course_revision($courseid)) {
+            return self::STATE_STALE;
+        }
+        return (int) ($marker['total'] ?? 0) > 0 ? self::STATE_HITS : self::STATE_EMPTY;
+    }
+
+    /**
+     * Whether a page may start a background scan now (Local #74, AK2).
+     *
+     * Only an unscanned or changed course is scanned automatically; a failed scan is retried
+     * after RETRY_AFTER seconds at the earliest. The explicit rescan is not affected.
+     *
+     * @param int $courseid Course id.
+     * @return bool
+     */
+    public function needs_autoscan(int $courseid): bool {
+        $state = $this->get_scan_state($courseid);
+        if ($state === self::STATE_FAILED) {
+            $marker = self::scan_cache()->get($courseid);
+            return time() - (int) ($marker['time'] ?? 0) >= self::RETRY_AFTER;
+        }
+        return in_array($state, [self::STATE_UNSCANNED, self::STATE_STALE], true);
+    }
+
+    /**
+     * Whether the course has a usable scan result (empty, with hits, or stale).
+     *
+     * @param int $courseid Course id.
+     * @return bool
+     */
+    public function has_been_scanned(int $courseid): bool {
+        return in_array($this->get_scan_state($courseid), [self::STATE_EMPTY, self::STATE_HITS, self::STATE_STALE], true);
+    }
+
+    /**
+     * Fingerprint of a course's content: changes when modules, sections or the course change.
+     *
+     * @param int $courseid Course id.
+     * @return string
+     */
+    private static function course_revision(int $courseid): string {
+        global $DB;
+        $course = $DB->get_record('course', ['id' => $courseid], 'id, cacherev, timemodified');
+        return $course ? $course->cacherev . '-' . $course->timemodified : '';
+    }
+
+    /**
+     * Count hits per confidence, in the same shape scan_course() returns.
+     *
+     * @param text_hit[] $hits Persisted hits.
      * @return array Summary: total, safe, ambiguous, informational.
      */
-    public function scan_course(int $courseid): array {
-        $snapshot = $this->inventoryservice->build_for_course($courseid);
-        return $this->builder->scan_and_persist($courseid, $snapshot->texts);
+    public static function summarise(array $hits): array {
+        $summary = ['total' => count($hits), 'safe' => 0, 'ambiguous' => 0, 'informational' => 0];
+        foreach ($hits as $hit) {
+            $confidence = (string) $hit->get('confidence');
+            if (isset($summary[$confidence]) && $confidence !== 'total') {
+                $summary[$confidence]++;
+            }
+        }
+        return $summary;
+    }
+
+    /**
+     * Cache holding the per-course scan marker.
+     *
+     * @return \cache
+     */
+    private static function scan_cache(): \cache {
+        return \cache::make('local_coursectrl', 'textscan');
     }
 
     /**
@@ -211,6 +352,7 @@ class textreview_manager {
     public function purge_hits(int $courseid): void {
         global $DB;
         $DB->delete_records('local_coursectrl_text_hit', ['courseid' => $courseid]);
+        self::scan_cache()->delete($courseid);
     }
 
     /**

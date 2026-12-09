@@ -1,0 +1,47 @@
+##############################################################################
+# CodeQL - local_coursectrl
+#
+# Static analysis of the JavaScript (AMD sources, Playwright tests) and of the workflows
+# themselves. CodeQL has no PHP extractor; PHP is covered by phpcs, phpdoc and PHPStan.
+# Event-driven only - no time-based runs.
+##############################################################################
+
+name: CodeQL
+
+on:
+  push:
+    branches:
+      - main
+      - development
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: "CodeQL / ${{ matrix.language }}"
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: |
+            paths-ignore:
+              - amd/build
+              - "**/node_modules"
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"

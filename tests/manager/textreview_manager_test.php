@@ -444,4 +444,170 @@ final class textreview_manager_test extends \advanced_testcase {
             );
         }
     }
+
+    /**
+     * A scan without hits marks the course as scanned (Local #74).
+     */
+    public function test_zero_hit_scan_marks_course_scanned(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '<p>No dates here.</p>']);
+        $manager = $this->manager();
+        $this->assertFalse($manager->has_been_scanned((int) $course->id));
+
+        $summary = $manager->scan_course((int) $course->id);
+
+        $this->assertSame(0, $summary['total']);
+        $this->assertTrue($manager->has_been_scanned((int) $course->id));
+
+        // Text changes purge the marker, so the next visit scans again.
+        $manager->purge_hits((int) $course->id);
+        $this->assertFalse($manager->has_been_scanned((int) $course->id));
+    }
+
+    /**
+     * Persisted hits count as scanned also without the cache marker (upgraded sites).
+     */
+    public function test_existing_hits_count_as_scanned(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->insert_hit((int) $course->id, (int) $course->id);
+        \cache::make('local_coursectrl', 'textscan')->purge();
+
+        $this->assertTrue($this->manager()->has_been_scanned((int) $course->id));
+    }
+
+    /**
+     * A failing scan keeps the previous hits and does not mark the course (Local #74).
+     */
+    public function test_failing_scan_keeps_previous_hits(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $course = $this->create_course_with_dated_summary();
+        $this->manager()->scan_course((int) $course->id);
+        $before = $DB->count_records('local_coursectrl_text_hit', ['courseid' => $course->id]);
+        $this->assertGreaterThanOrEqual(1, $before);
+        \cache::make('local_coursectrl', 'textscan')->purge();
+
+        $builder = new class extends \local_coursectrl\local\text\text_change_builder {
+            /**
+             * Purge like the real builder, then fail half-way.
+             *
+             * @param int $courseid Course id.
+             * @param array $textitems Text items.
+             * @return array Never returns.
+             */
+            public function scan_and_persist(int $courseid, array $textitems): array {
+                global $DB;
+                $DB->delete_records('local_coursectrl_text_hit', ['courseid' => $courseid]);
+                throw new \coding_exception('scan broken');
+            }
+        };
+        try {
+            (new textreview_manager($builder))->scan_course((int) $course->id);
+            $this->fail('The scan failure must be reported.');
+        } catch (\coding_exception $e) {
+            $this->assertStringContainsString('scan broken', $e->getMessage());
+        }
+
+        $this->assertSame($before, $DB->count_records('local_coursectrl_text_hit', ['courseid' => $course->id]));
+        // The failure is remembered: no automatic retry on the next visit, no loop.
+        $this->assertSame(textreview_manager::STATE_FAILED, $this->manager()->get_scan_state((int) $course->id));
+        $this->assertFalse($this->manager()->needs_autoscan((int) $course->id));
+    }
+
+    /**
+     * summarise() counts per confidence like scan_course().
+     */
+    public function test_summarise_counts_confidences(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->insert_hit((int) $course->id, 1, text_hit::CONFIDENCE_SAFE);
+        $this->insert_hit((int) $course->id, 2, text_hit::CONFIDENCE_SAFE);
+        $this->insert_hit((int) $course->id, 3, text_hit::CONFIDENCE_AMBIGUOUS);
+
+        $summary = textreview_manager::summarise($this->manager()->get_hits((int) $course->id));
+
+        $this->assertSame(['total' => 3, 'safe' => 2, 'ambiguous' => 1, 'informational' => 0], $summary);
+    }
+
+    /**
+     * Scan state transitions: unscanned, empty, stale, hits, failed, retry (Local #74, DoD1).
+     */
+    public function test_scan_state_transitions(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '<p>No dates here.</p>']);
+        $courseid = (int) $course->id;
+        $manager = $this->manager();
+
+        $this->assertSame(textreview_manager::STATE_UNSCANNED, $manager->get_scan_state($courseid));
+        $this->assertTrue($manager->needs_autoscan($courseid));
+
+        $this->assertSame(0, $manager->scan_course($courseid)['total']);
+        $this->assertSame(textreview_manager::STATE_EMPTY, $manager->get_scan_state($courseid));
+        $this->assertFalse($manager->needs_autoscan($courseid), 'no second scan for an empty course');
+
+        // Refresh: a page with a date makes the scan result stale.
+        $this->getDataGenerator()->create_module('page', ['course' => $courseid,
+            'intro' => '<p>Abgabe bis ' . self::DATE_STRING . '</p>', 'content' => '<p>' . self::DATE_STRING . '</p>']);
+        $this->assertSame(textreview_manager::STATE_STALE, $manager->get_scan_state($courseid));
+        $this->assertTrue($manager->needs_autoscan($courseid));
+
+        $this->assertGreaterThanOrEqual(1, $manager->scan_course($courseid)['total']);
+        $this->assertSame(textreview_manager::STATE_HITS, $manager->get_scan_state($courseid));
+        $this->assertFalse($manager->needs_autoscan($courseid));
+
+        // Invalidation: applying text changes purges hits and the marker.
+        $manager->purge_hits($courseid);
+        $this->assertSame(textreview_manager::STATE_UNSCANNED, $manager->get_scan_state($courseid));
+
+        // Failure, then automatic retry only after RETRY_AFTER.
+        $failing = new textreview_manager(new class extends \local_coursectrl\local\text\text_change_builder {
+            /**
+             * Fail.
+             *
+             * @param int $courseid Course id.
+             * @param array $textitems Text items.
+             * @return array Never returns.
+             */
+            public function scan_and_persist(int $courseid, array $textitems): array {
+                throw new \coding_exception('scan broken');
+            }
+        });
+        try {
+            $failing->scan_course($courseid);
+            $this->fail('The scan failure must be reported.');
+        } catch (\coding_exception $e) {
+            $this->assertSame(textreview_manager::STATE_FAILED, $manager->get_scan_state($courseid));
+        }
+        $this->assertFalse($manager->needs_autoscan($courseid));
+        $cache = \cache::make('local_coursectrl', 'textscan');
+        $marker = $cache->get($courseid);
+        $marker['time'] -= textreview_manager::RETRY_AFTER;
+        $cache->set($courseid, $marker);
+        $this->assertTrue($manager->needs_autoscan($courseid));
+        $DB->delete_records('local_coursectrl_text_hit', ['courseid' => $courseid]);
+    }
+
+    /**
+     * A second scan of the same course while one runs is not started (Local #74, AK3/DoD3).
+     */
+    public function test_concurrent_scan_is_not_started(): void {
+        $this->resetAfterTest();
+        $course = $this->create_course_with_dated_summary();
+        // Database lock rows are not re-entrant, so this process can play the other request.
+        set_config('lock_factory', '\\core\\lock\\db_record_lock_factory');
+        $lock = \core\lock\lock_config::get_lock_factory('local_coursectrl_textscan')
+            ->get_lock('course_' . $course->id, 0);
+        $this->assertNotFalse($lock);
+        try {
+            $this->assertNull($this->manager()->scan_course((int) $course->id));
+            $this->assertSame(textreview_manager::STATE_UNSCANNED, $this->manager()->get_scan_state((int) $course->id));
+        } finally {
+            $lock->release();
+        }
+        $this->assertNotNull($this->manager()->scan_course((int) $course->id));
+    }
 }

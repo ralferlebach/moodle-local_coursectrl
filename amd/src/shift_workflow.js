@@ -966,7 +966,11 @@ define(['core/templates'], function(Templates) {
                                 return null;
                             }
                             var deltaSec = opts.getDelta();
-                            var hitsHtml = renderHitsHtml(data.hits, deltaSec, false, lbl);
+                            // A failed scan is not "no dates in texts" (Local #74).
+                            var hitsHtml = data.scanstatus === 'failed'
+                                ? '<div class="alert alert-warning small mb-0" role="alert">' +
+                                    escHtml(lbl.lblScanFailed) + '</div>'
+                                : renderHitsHtml(data.hits, deltaSec, false, lbl);
                             if (step3) {
                                 var hitsBodyEl = step3.querySelector('[data-ccwf-hits-body]');
                                 var shiftResultEl = step3.querySelector('[data-ccwf-shift-result]');

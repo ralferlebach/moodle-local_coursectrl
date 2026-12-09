@@ -29,6 +29,7 @@
  */
 
 namespace local_coursectrl\output;
+
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\analysis\calendar_grid_builder;
 use local_coursectrl\local\analysis\consistency_runner;
@@ -47,6 +48,12 @@ use templatable;
 class dashboard_page implements renderable, templatable {
     /** @var inventory_snapshot The snapshot to render. */
     protected inventory_snapshot $snapshot;
+
+    /** @var string[] Dashboard sections that failed to build in this export (Local #73). */
+    private array $failedsections = [];
+
+    /** @var array<string, bool> Components and calendar providers whose data is missing. */
+    private array $datagaps = [];
 
     /**
      * Constructor.
@@ -84,20 +91,28 @@ class dashboard_page implements renderable, templatable {
         $showinventory = ($inventorysetting === 'show')
             || ($inventorysetting === 'admin_only' && $isadmin);
 
-        // Build analysis structures.
+        // Build analysis structures. Each dashboard section is isolated: one failing part
+        // shows as an empty section with a notice instead of breaking the page (Local #73).
+        $this->failedsections = [];
+        $this->datagaps = [];
         $depindex = new dependency_index($this->snapshot->cms);
         $datecollector = new date_collector();
-        $datesbycm = $datecollector->collect_grouped_by_cm($this->snapshot->cms);
-        $circular = $depindex->find_circular_deps();
-        $circularset = $this->build_circular_set($circular);
-        $runner = new consistency_runner();
-        $allwarnings = $runner->get_warnings(
-            $this->snapshot->cms,
-            $depindex,
-            $datesbycm,
-            null,
-            $course
-        );
+        $datesbycm = $this->guard('upcoming', function () use ($datecollector): array {
+            $result = $datecollector->collect_grouped_by_cm($this->snapshot->cms);
+            $this->note_gaps($datecollector->get_failures());
+            return $result;
+        }, []);
+        [$circularset, $allwarnings] = $this->guard('problems', function () use ($depindex, $datesbycm, $course): array {
+            $circularset = $this->build_circular_set($depindex->find_circular_deps());
+            $warnings = $this->create_consistency_runner()->get_warnings(
+                $this->snapshot->cms,
+                $depindex,
+                $datesbycm,
+                null,
+                $course
+            );
+            return [$circularset, $warnings];
+        }, [[], []]);
         $dateformat = get_string('strftimedaydatetime', 'core_langconfig');
 
         // Build URL helpers.
@@ -205,78 +220,85 @@ class dashboard_page implements renderable, templatable {
         $noticemore = max(0, $noticecount - count($noticerows));
 
         // Upcoming structured dates.
-        $upcomingdates = $this->build_upcoming_dates(
+        $upcomingdates = $this->guard('upcoming', fn (): array => $this->build_upcoming_dates(
             $datesbycm,
             $cmnames,
             $cmurls,
             $cmmodnames,
             $upcomingcount,
             $dateformat
-        );
+        ), []);
 
         // Text hits from DB.
         $courseurl = (new \moodle_url('/course/view.php', ['id' => $courseid]))->out(false);
-        $texthits = $this->build_text_hits(
-            $DB,
-            $courseid,
-            $effectivetextcount,
-            $cmnames,
-            $cmurls,
-            $cmmodnames,
-            $sectionnames,
-            $sectionurls,
-            format_string($course->fullname),
-            $courseurl
-        );
-        $texthitsscanned = $DB->record_exists(
-            'local_coursectrl_text_hit',
-            ['courseid' => $courseid]
-        );
+        [$texthits, $texthitsscanned, $texthitsstate] = $this->guard('texthits', fn (): array => [
+            $this->build_text_hits(
+                $DB,
+                $courseid,
+                $effectivetextcount,
+                $cmnames,
+                $cmurls,
+                $cmmodnames,
+                $sectionnames,
+                $sectionurls,
+                format_string($course->fullname),
+                $courseurl
+            ),
+            // Only an unscanned or changed course is scanned in the background; a scan without
+            // hits counts as a result and a failed one is not retried on every visit (Local #74).
+            !(new \local_coursectrl\manager\textreview_manager())->needs_autoscan($courseid),
+            (new \local_coursectrl\manager\textreview_manager())->get_scan_state($courseid),
+        // On failure report "scanned" so the page does not start a background rescan loop.
+        ], [[], true, '']);
 
         // Calendar.
         $calbuilder = new calendar_grid_builder();
-        $calman = new calendar_manager();
-        $allentries = $datecollector->collect($this->snapshot->cms);
-        $calmonths = $calbuilder->build(
-            (int)$course->startdate,
-            (int)($course->enddate ?: 0),
-            $allentries,
-            time(),
-            $calman
-        );
+        $calmonths = $this->guard('calendar', function () use ($datecollector, $calbuilder, $course): array {
+            $calman = $this->create_calendar_manager();
+            $allentries = $datecollector->collect($this->snapshot->cms);
+            $this->note_gaps($datecollector->get_failures());
+            $months = $calbuilder->build(
+                (int)$course->startdate,
+                (int)($course->enddate ?: 0),
+                $allentries,
+                time(),
+                $calman
+            );
+            $this->note_gaps($calman->get_failures());
+            return $months;
+        }, []);
 
         // Inventory (conditional).
         $sections = [];
         if ($showinventory) {
-            $cmsbysection = [];
-            foreach ($this->snapshot->cms as $cm) {
-                $cmdata = $this->build_cm_context(
-                    $cm,
-                    $depindex,
-                    $datesbycm[$cm->id] ?? [],
-                    $cmnames,
-                    $circularset,
-                    $allwarnings[$cm->id] ?? [],
-                    $dateformat
-                );
-                $cmsbysection[$cm->sectionid][] = $cmdata;
-            }
-            foreach ($this->snapshot->sections as $section) {
-                $sectioncms = $cmsbysection[$section->id] ?? [];
-                $sections[] = [
-                    'id' => $section->id,
-                    'sectionnum' => $section->sectionnum,
-                    'name' => $section->name ?? '',
-                    'hasname' => $section->name !== null && $section->name !== '',
-                    'visible' => $section->visible,
-                    'cms' => $sectioncms,
-                    'cmcount' => count($sectioncms),
-                    'hascms' => count($sectioncms) > 0,
-                ];
-            }
+            $sections = $this->guard('inventory', fn (): array => $this->build_inventory_sections(
+                $depindex,
+                $datesbycm,
+                $cmnames,
+                $circularset,
+                $allwarnings,
+                $dateformat
+            ), []);
         }
 
+        $sectionerrors = [];
+        foreach (array_unique($this->failedsections) as $section) {
+            $sectionerrors[] = ['label' => get_string('dashboard_section_' . $section, 'local_coursectrl')];
+        }
+        $datagaps = array_keys($this->datagaps);
+        sort($datagaps);
+
         return [
+            'sectionerrors' => $sectionerrors,
+            'hassectionerrors' => !empty($sectionerrors),
+            'hasdatagaps' => !empty($datagaps),
+            'datagapmessage' => empty($datagaps) ? '' : get_string(
+                'dashboard_data_incomplete',
+                'local_coursectrl',
+                implode(', ', $datagaps)
+            ),
+            'calendartruncated' => $calbuilder->was_truncated(),
+            'calendarmaxmonths' => calendar_grid_builder::MAX_MONTHS,
             'courseid' => $courseid,
             'coursefullname' => format_string($course->fullname),
             'courseshortname' => $course->shortname,
@@ -314,6 +336,11 @@ class dashboard_page implements renderable, templatable {
             'texthits' => $texthits,
             'hastexthits' => count($texthits) > 0,
             'texthitsscanned' => $texthitsscanned,
+            'texthitsstate' => $texthitsstate,
+            'texthitsunscanned' => $texthitsstate === \local_coursectrl\manager\textreview_manager::STATE_UNSCANNED,
+            'texthitsempty' => $texthitsstate === \local_coursectrl\manager\textreview_manager::STATE_EMPTY,
+            'texthitsstale' => $texthitsstate === \local_coursectrl\manager\textreview_manager::STATE_STALE,
+            'texthitsfailed' => $texthitsstate === \local_coursectrl\manager\textreview_manager::STATE_FAILED,
             'textreviewurl' => $textreviewurl,
             'timelineurl' => $timelineurl,
             'manageurl' => (new \moodle_url(
@@ -333,6 +360,124 @@ class dashboard_page implements renderable, templatable {
             'sections' => $sections,
             'hassections' => count($sections) > 0,
         ];
+    }
+
+    /**
+     * Calendar manager for the holiday markers (overridable in tests).
+     *
+     * @return calendar_manager
+     */
+    protected function create_calendar_manager(): calendar_manager {
+        return new calendar_manager();
+    }
+
+    /**
+     * Build one dashboard section; on failure record it and return the fallback.
+     *
+     * @param string $section Section key (language string dashboard_section_<key>).
+     * @param callable $build Builds the section.
+     * @param mixed $fallback Value used when the section fails.
+     * @return mixed
+     */
+    private function guard(string $section, callable $build, $fallback) {
+        try {
+            return $build();
+        } catch (\Throwable $e) {
+            // Login, permission, course and write errors are not optional data errors: they
+            // must reach the user as such, not as an empty section (Local #73, AK2).
+            if (self::is_critical_error($e)) {
+                throw $e;
+            }
+            // Class, stage and error code only: messages can carry SQL, URLs or data (AK3).
+            debugging(
+                'local_coursectrl dashboard: stage ' . $section . ' failed: ' . \local_coursectrl\local\error_policy::describe($e),
+                DEBUG_DEVELOPER
+            );
+            $this->failedsections[] = $section;
+            return $fallback;
+        }
+    }
+
+    /**
+     * Whether an error must propagate instead of emptying a dashboard section.
+     *
+     * @param \Throwable $e Error.
+     * @return bool
+     */
+    public static function is_critical_error(\Throwable $e): bool {
+        return \local_coursectrl\local\error_policy::is_critical($e);
+    }
+
+    /**
+     * Consistency runner for the problems section (overridable in tests).
+     *
+     * @return consistency_runner
+     */
+    protected function create_consistency_runner(): consistency_runner {
+        return new consistency_runner();
+    }
+
+    /**
+     * Remember components or providers whose data is missing.
+     *
+     * @param array $failures Error messages keyed by component or provider class.
+     */
+    private function note_gaps(array $failures): void {
+        foreach (array_keys($failures) as $name) {
+            // Provider classes are reported as "<component>\\provider": show the plugin name.
+            $component = explode('\\', ltrim((string) $name, '\\'))[0];
+            $label = \core_plugin_manager::instance()->plugin_name($component);
+            $this->datagaps[$label !== '' ? $label : $component] = true;
+        }
+    }
+
+    /**
+     * Build the inventory sections (course modules grouped by section).
+     *
+     * @param dependency_index $depindex Dependency index.
+     * @param array $datesbycm Date entries keyed by cmid.
+     * @param array $cmnames Lookup: cmid to name.
+     * @param array $circularset Cmids in circular dependencies.
+     * @param array $allwarnings Warnings keyed by cmid.
+     * @param string $dateformat Date format.
+     * @return array
+     */
+    protected function build_inventory_sections(
+        dependency_index $depindex,
+        array $datesbycm,
+        array $cmnames,
+        array $circularset,
+        array $allwarnings,
+        string $dateformat
+    ): array {
+        $sections = [];
+        $cmsbysection = [];
+        foreach ($this->snapshot->cms as $cm) {
+            $cmdata = $this->build_cm_context(
+                $cm,
+                $depindex,
+                $datesbycm[$cm->id] ?? [],
+                $cmnames,
+                $circularset,
+                $allwarnings[$cm->id] ?? [],
+                $dateformat
+            );
+            $cmsbysection[$cm->sectionid][] = $cmdata;
+        }
+        foreach ($this->snapshot->sections as $section) {
+            $sectioncms = $cmsbysection[$section->id] ?? [];
+            $sections[] = [
+                'id' => $section->id,
+                'sectionnum' => $section->sectionnum,
+                'name' => $section->name ?? '',
+                'hasname' => $section->name !== null && $section->name !== '',
+                'visible' => $section->visible,
+                'cms' => $sectioncms,
+                'cmcount' => count($sectioncms),
+                'hascms' => count($sectioncms) > 0,
+            ];
+        }
+        return $sections;
     }
 
     /**
@@ -407,7 +552,7 @@ class dashboard_page implements renderable, templatable {
      * @param string $dateformat Moodle date format string.
      * @return array
      */
-    private function build_upcoming_dates(
+    protected function build_upcoming_dates(
         array $datesbycm,
         array $cmnames,
         array $cmurls,
@@ -453,7 +598,7 @@ class dashboard_page implements renderable, templatable {
      * @param string $courseurl See function signature.
      * @return array
      */
-    private function build_text_hits(
+    protected function build_text_hits(
         \moodle_database $db,
         int $courseid,
         int $count,

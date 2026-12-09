@@ -93,6 +93,19 @@ define([], function() {
     };
 
     /**
+     * Say in the text-hits card that the background scan failed (Local #74).
+     *
+     * @param {HTMLElement} root Dashboard root element.
+     */
+    var showScanFailed = function(root) {
+        var region = root.querySelector('[data-region="local_coursectrl-texthits-status"]');
+        if (region) {
+            region.textContent = root.getAttribute('data-label-scanfailed') || '';
+            region.classList.add('text-warning', 'py-1');
+        }
+    };
+
+    /**
      * Trigger a text scan when the dashboard loads and no scan has been done yet.
      *
      * Reads data-texthitsscanned from the dashboard root element. When the value
@@ -114,12 +127,18 @@ define([], function() {
                 methodname: 'local_coursectrl_get_text_hits',
                 args: {courseid: courseid, rescan: true},
                 done: function(result) {
-                    if (result.hits && result.hits.length > 0) {
+                    if (result.scanstatus === 'failed') {
+                        showScanFailed(root);
+                        return;
+                    }
+                    // Reload once to show new hits; the next load does not scan again (Local #74).
+                    if (result.scanstatus === 'ok' && result.hits && result.hits.length > 0) {
                         window.location.reload();
                     }
                 },
                 fail: function() {
-                    // Silent fail — user can trigger scan via Textprüfung tab.
+                    // HTTP or service error: say so, keep the dashboard, no retry loop.
+                    showScanFailed(root);
                 },
             }]);
         });

@@ -35,6 +35,7 @@
  */
 
 namespace local_coursectrl\output;
+
 use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\field_label_resolver;
 use renderable;

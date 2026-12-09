@@ -378,6 +378,10 @@ class risk_assessment_runner {
                 }
             } catch (\Throwable $e) {
                 // Non-fatal: fall back to raw name or section number.
+                debugging(
+                    'local_coursectrl: section names unavailable: ' . \local_coursectrl\local\error_policy::describe($e),
+                    DEBUG_DEVELOPER
+                );
                 $sectionnamesbysid = [];
             }
         }

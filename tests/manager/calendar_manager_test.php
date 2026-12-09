@@ -155,4 +155,163 @@ final class calendar_manager_test extends \advanced_testcase {
         $this->assertArrayHasKey('2026-06-24', $result);
         $this->assertArrayHasKey('2026-07-04', $result);
     }
+
+    /**
+     * A failing provider is reported, the others still deliver (Local #76).
+     */
+    public function test_failing_provider_is_reported(): void {
+        $this->resetAfterTest();
+        $manager = new calendar_manager();
+        $broken = $this->createMock(calendar_provider::class);
+        $broken->method('get_day_info')->willThrowException(
+            new \coding_exception('provider down https://api.example.com/x?apikey=secret-key')
+        );
+        $good = $this->stub_provider(['2026-05-01' => [['name' => 'Labour Day', 'category' => 'public_holiday',
+            'source' => 'stub']]]);
+        $this->inject_providers($manager, [$broken, $good]);
+
+        $result = $manager->get_holidays_for_range(strtotime('2026-05-01'), strtotime('2026-06-30'));
+
+        $this->assertArrayHasKey('2026-05-01', $result);
+        $this->assertDebuggingCalled();
+        $failures = $manager->get_failures();
+        $this->assertCount(1, $failures);
+        $this->assertStringContainsString('coding_exception (codingerror)', reset($failures));
+        $this->assertStringNotContainsString('secret-key', reset($failures));
+    }
+
+    /**
+     * Ranges longer than MAX_RANGE_MONTHS are cut instead of walking every month (Local #75).
+     */
+    public function test_range_is_bounded(): void {
+        $this->resetAfterTest();
+        $manager = new calendar_manager();
+        $calls = 0;
+        $counting = $this->createMock(calendar_provider::class);
+        $counting->method('get_day_info')->willReturnCallback(function () use (&$calls) {
+            $calls++;
+            return [];
+        });
+        $this->inject_providers($manager, [$counting]);
+
+        $manager->get_holidays_for_range(strtotime('2026-01-01'), strtotime('2999-01-01'));
+
+        $this->assertDebuggingCalled();
+        $this->assertSame(calendar_manager::MAX_RANGE_MONTHS, $calls);
+    }
+
+    /**
+     * Provider diagnostics name component, error class and month, never the message (#76, AK1).
+     */
+    public function test_provider_diagnosis_is_sanitised(): void {
+        $this->resetAfterTest();
+        $manager = new calendar_manager();
+        $broken = $this->createMock(calendar_provider::class);
+        $broken->method('get_day_info')->willThrowException(
+            new \moodle_exception('cannotdownloadcomponents', 'error', '', null, 'GET https://x.test/?token=secret-key /var/www')
+        );
+        $this->inject_providers($manager, [$broken]);
+
+        $manager->get_holidays_for_range(strtotime('2026-05-01'), strtotime('2026-05-31'));
+
+        $messages = $this->getDebuggingMessages();
+        $this->resetDebugging();
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('2026-05', $messages[0]->message);
+        $this->assertStringContainsString('moodle_exception (cannotdownloadcomponents)', $messages[0]->message);
+        $this->assertStringContainsString('calendar provider ', $messages[0]->message);
+        $this->assertStringNotContainsString('secret-key', $messages[0]->message);
+        $this->assertStringNotContainsString('/var/www', $messages[0]->message);
+    }
+
+    /**
+     * Permission errors from a provider are not hidden as a calendar gap (#76, AK5).
+     */
+    public function test_critical_provider_error_propagates(): void {
+        $this->resetAfterTest();
+        $manager = new calendar_manager();
+        $broken = $this->createMock(calendar_provider::class);
+        $broken->method('get_day_info')->willThrowException(
+            new \required_capability_exception(\context_system::instance(), 'moodle/site:config', 'nopermissions', '')
+        );
+        $this->inject_providers($manager, [$broken]);
+
+        $this->expectException(\required_capability_exception::class);
+        $manager->get_holidays_for_range(strtotime('2026-05-01'), strtotime('2026-05-31'));
+    }
+
+    /**
+     * Remaining mocked HTTP responses (each consumed one is one network attempt).
+     *
+     * @return int
+     */
+    private function remaining_mock_responses(): int {
+        $property = new \ReflectionProperty(\curl::class, 'mockresponses');
+        return count($property->getValue());
+    }
+
+    /**
+     * Reset the mocked HTTP responses.
+     */
+    private function clear_mock_responses(): void {
+        $property = new \ReflectionProperty(\curl::class, 'mockresponses');
+        $property->setValue(null, []);
+    }
+
+    /**
+     * A disabled provider makes no network attempt and queues no warmer; an enabled one does
+     * (#76, AK3/DoD2: "Off = 0 Netzversuche").
+     */
+    public function test_disabled_provider_makes_no_network_attempt(): void {
+        global $DB, $CFG;
+        require_once($CFG->libdir . '/filelib.php');
+        $this->resetAfterTest();
+        set_config('calnager_countrycode', 'DE', 'local_coursectrl');
+        set_config('calopenholidays_enabled', 0, 'local_coursectrl');
+        set_config('calnager_enabled', 0, 'local_coursectrl');
+        $this->clear_mock_responses();
+        for ($i = 0; $i < 5; $i++) {
+            \curl::mock_response('[{"date":"2026-12-25","localName":"Weihnachten","name":"Christmas Day"}]');
+        }
+        $DB->delete_records('task_adhoc', ['classname' => '\\local_coursectrl\\task\\warm_calendar_cache_adhoc']);
+
+        // Off: page request and warmer make no network attempt and queue nothing.
+        $manager = new calendar_manager();
+        $this->assertSame([], $manager->get_holidays_for_range(strtotime('2026-12-01'), strtotime('2026-12-31')));
+        \local_coursectrl\task\warm_calendar_cache::do_warm();
+        $this->assertSame(5, $this->remaining_mock_responses());
+        $this->assertSame(0, $DB->count_records(
+            'task_adhoc',
+            ['classname' => '\\local_coursectrl\\task\\warm_calendar_cache_adhoc']
+        ));
+
+        // On: the warmer fetches.
+        set_config('calnager_enabled', 1, 'local_coursectrl');
+        \cache::make('local_coursectrl', 'caldata')->purge();
+        \local_coursectrl\task\warm_calendar_cache::do_warm();
+        $this->assertLessThan(5, $this->remaining_mock_responses());
+        $this->clear_mock_responses();
+    }
+
+    /**
+     * An invalid JSON answer of a real provider gives no data and no exception (#76, AK2).
+     */
+    public function test_provider_invalid_json_falls_back(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/filelib.php');
+        $this->resetAfterTest();
+        set_config('calnager_countrycode', 'DE', 'local_coursectrl');
+        set_config('calnager_enabled', 1, 'local_coursectrl');
+        $this->clear_mock_responses();
+        \curl::mock_response('<html>Bad Gateway</html>');
+        \local_coursectrl\local\contract\abstract_calendar_provider::set_allow_http(true);
+        try {
+            $result = (new \coursectrlcal_nager\provider())->get_day_info(2031, 12);
+        } finally {
+            \local_coursectrl\local\contract\abstract_calendar_provider::set_allow_http(false);
+            $this->clear_mock_responses();
+        }
+        $this->assertSame([], $result);
+        $this->assertDebuggingCalled();
+    }
 }

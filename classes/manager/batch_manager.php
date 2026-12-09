@@ -45,6 +45,7 @@ use local_coursectrl\local\contract\activity_adapter;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
 use local_coursectrl\local\persistent\snapshot;
+use local_coursectrl\local\shift\entity_state;
 use local_coursectrl\local\shift\shift_plan;
 
 /**
@@ -207,6 +208,7 @@ class batch_manager {
                     ];
                 }
             }
+            $this->record_after_states($batchid);
             $transaction->allow_commit();
         } catch (\Throwable $e) {
             try {
@@ -446,6 +448,37 @@ class batch_manager {
     }
 
     /**
+     * Record, next to each snapshot of the batch, the state the batch left behind.
+     *
+     * The rollback compares it with the state at restore time and refuses when someone
+     * changed the entity in between (Local #41). Runs inside the batch transaction.
+     *
+     * @param int $batchid Batch id.
+     * @return void
+     */
+    private function record_after_states(int $batchid): void {
+        global $DB;
+        $snapshots = $DB->get_records(
+            'local_coursectrl_snapshot',
+            ['batchid' => $batchid],
+            'id ASC',
+            'id, entityid, component, statejson'
+        );
+        foreach ($snapshots as $snap) {
+            $state = json_decode((string) $snap->statejson, true);
+            if (!is_array($state)) {
+                continue;
+            }
+            $after = entity_state::read((string) $snap->component, (int) $snap->entityid, $this->registry);
+            if ($after === null) {
+                continue;
+            }
+            $state[entity_state::AFTER_KEY] = $after;
+            $DB->set_field('local_coursectrl_snapshot', 'statejson', json_encode($state), ['id' => $snap->id]);
+        }
+    }
+
+    /**
      * Persist an executed batch_item row.
      *
      * @param int $batchid Parent batch id.
@@ -682,6 +715,7 @@ class batch_manager {
                 );
             }
 
+            $this->record_after_states($batchid);
             $transaction->allow_commit();
         } catch (\Throwable $e) {
             try {

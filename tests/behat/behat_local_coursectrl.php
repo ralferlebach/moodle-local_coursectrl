@@ -101,6 +101,42 @@ class behat_local_coursectrl extends behat_base {
     }
 
     /**
+     * The real dashboard root is on the page, with exactly its four stat tiles (Local #73, AK5).
+     *
+     * Fails on error pages, on a 404 and on the "no valid course" notice, because none of them
+     * carries the root marker.
+     *
+     * @Then the coursectrl dashboard root with its four tiles should be shown
+     * @return void
+     */
+    public function the_coursectrl_dashboard_root_with_its_four_tiles_should_be_shown(): void {
+        $page = $this->getSession()->getPage();
+        if ($page->find('css', "[data-rel='fatalerror']")) {
+            throw new ExpectationException('The page shows a fatal error.', $this->getSession());
+        }
+        $root = $page->find('css', "[data-region='local_coursectrl-dashboard']");
+        if (!$root) {
+            throw new ExpectationException('The dashboard root is missing.', $this->getSession());
+        }
+        $tiles = $root->findAll('css', "[data-region='local_coursectrl-dashboard-tile']");
+        if (count($tiles) !== 4) {
+            throw new ExpectationException('Expected 4 dashboard tiles, found ' . count($tiles) . '.', $this->getSession());
+        }
+    }
+
+    /**
+     * The dashboard root is not on the page.
+     *
+     * @Then the coursectrl dashboard root should not exist
+     * @return void
+     */
+    public function the_coursectrl_dashboard_root_should_not_exist(): void {
+        if ($this->getSession()->getPage()->find('css', "[data-region='local_coursectrl-dashboard']")) {
+            throw new ExpectationException('The dashboard root is present.', $this->getSession());
+        }
+    }
+
+    /**
      * Navigate to the timeline page for a course.
      *
      * @Given I am on the timeline page for course :shortname
@@ -594,7 +630,8 @@ class behat_local_coursectrl extends behat_base {
         $assign = $DB->get_record('assign', ['course' => $course->id, 'name' => $name], 'id, duedate', MUST_EXIST);
         $expected = $originalts + ($days * DAYSECS);
         $actual   = (int) $assign->duedate;
-        if (abs($actual - $expected) > 60) { // 60 s tolerance for DST edge cases.
+        // 60 s tolerance for DST edge cases.
+        if (abs($actual - $expected) > 60) {
             throw new ExpectationException(
                 "Expected duedate ~{$expected}, got {$actual} (diff " . ($actual - $expected) . ' s)',
                 $this->getSession()

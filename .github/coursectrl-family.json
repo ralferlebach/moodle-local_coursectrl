@@ -1,8 +1,5 @@
 {
-  "comment": "Family state the CI tests against: branch, tag or commit SHA per sibling plugin.",
-  "refs": {
-    "local_coursectrl": "development",
-    "block_coursectrldates": "development",
-    "block_coursectrllearntip": "main"
-  }
+  "comment": "Family state this plugin is tested against: exact sibling commits (no branches) and what the plugin requires of them. verify_family.php checks it after install.",
+  "component": "local_coursectrl",
+  "siblings": {}
 }

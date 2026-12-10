@@ -566,6 +566,26 @@ final class dashboard_page_test extends \advanced_testcase {
             }
 
             /**
+             * Dependency index.
+             *
+             * @return \local_coursectrl\local\analysis\dependency_index
+             */
+            protected function create_dependency_index(): \local_coursectrl\local\analysis\dependency_index {
+                $this->maybe_fail('dependencies');
+                return parent::create_dependency_index();
+            }
+
+            /**
+             * Date collector.
+             *
+             * @return \local_coursectrl\local\analysis\date_collector
+             */
+            protected function create_date_collector(): \local_coursectrl\local\analysis\date_collector {
+                $this->maybe_fail('collector');
+                return parent::create_date_collector();
+            }
+
+            /**
              * Calendar manager.
              *
              * @return \local_coursectrl\manager\calendar_manager
@@ -728,6 +748,58 @@ final class dashboard_page_test extends \advanced_testcase {
         $this->assertSame(4, substr_count($html, 'data-region="local_coursectrl-dashboard-tile"'));
         $this->assertStringContainsString('data-region="local_coursectrl-dashboard"', $html);
         $this->assertStringNotContainsString('secret-token-123', $html);
+    }
+
+    /**
+     * Shared builders that fail.
+     *
+     * @return array
+     */
+    public static function builder_fault_provider(): array {
+        return [
+            'dependency index' => ['dependencies', ['problems', 'inventory']],
+            'date collector' => ['collector', ['upcoming', 'calendar']],
+        ];
+    }
+
+    /**
+     * A failing dependency index or date collector only fails the sections that use it; the base
+     * context (course data, four tiles, root) stays (Local #73, AK1/AK2).
+     *
+     * @dataProvider builder_fault_provider
+     * @param string $builder Failing builder.
+     * @param string[] $sections Sections that need it.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('builder_fault_provider')]
+    public function test_shared_builder_fault_is_isolated(string $builder, array $sections): void {
+        $this->resetAfterTest();
+        global $PAGE;
+        set_config('dashboard_inventory', 'show', 'local_coursectrl');
+
+        $data = $this->failing_dashboard($builder, new \RuntimeException('secret-token-123'))
+            ->export_for_template($PAGE->get_renderer('core'));
+
+        $messages = $this->getDebuggingMessages();
+        $this->resetDebugging();
+        $this->assertCount(count($sections), $messages);
+        $labels = array_map(fn ($s) => ['label' => get_string('dashboard_section_' . $s, 'local_coursectrl')], $sections);
+        $this->assertEqualsCanonicalizing($labels, $data['sectionerrors']);
+        $this->assertSame(3, $data['cmcount']);
+        $html = $PAGE->get_renderer('core')->render_from_template('local_coursectrl/dashboard', $data);
+        $this->assertSame(4, substr_count($html, 'data-region="local_coursectrl-dashboard-tile"'));
+        $this->assertStringContainsString('data-region="local_coursectrl-dashboard"', $html);
+        $this->assertStringNotContainsString('secret-token-123', $html);
+    }
+
+    /**
+     * A permission error while building the dependency index propagates as such (Local #73, AK2).
+     */
+    public function test_critical_builder_error_propagates(): void {
+        $this->resetAfterTest();
+        global $PAGE;
+        $error = new \require_login_exception('x');
+        $this->expectException(\require_login_exception::class);
+        $this->failing_dashboard('dependencies', $error)->export_for_template($PAGE->get_renderer('core'));
     }
 
     /**

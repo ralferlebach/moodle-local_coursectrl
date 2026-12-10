@@ -55,6 +55,18 @@ class dashboard_page implements renderable, templatable {
     /** @var array<string, bool> Components and calendar providers whose data is missing. */
     private array $datagaps = [];
 
+    /** @var dependency_index|null Dependency index, built on first use. */
+    private ?dependency_index $depindex = null;
+
+    /** @var \Throwable|null Error of a failed dependency index build. */
+    private ?\Throwable $depindexerror = null;
+
+    /** @var date_collector|null Date collector, built on first use. */
+    private ?date_collector $collector = null;
+
+    /** @var \Throwable|null Error of a failed date collector build. */
+    private ?\Throwable $collectorerror = null;
+
     /**
      * Constructor.
      *
@@ -95,14 +107,18 @@ class dashboard_page implements renderable, templatable {
         // shows as an empty section with a notice instead of breaking the page (Local #73).
         $this->failedsections = [];
         $this->datagaps = [];
-        $depindex = new dependency_index($this->snapshot->cms);
-        $datecollector = new date_collector();
-        $datesbycm = $this->guard('upcoming', function () use ($datecollector): array {
+        $this->depindex = $this->collector = null;
+        $this->depindexerror = $this->collectorerror = null;
+        // The dependency index and the date collector are built inside the guards that use them:
+        // if one cannot be built, only those sections fail, never the base context (Local #73).
+        $datesbycm = $this->guard('upcoming', function (): array {
+            $datecollector = $this->date_collector();
             $result = $datecollector->collect_grouped_by_cm($this->snapshot->cms);
             $this->note_gaps($datecollector->get_failures());
             return $result;
         }, []);
-        [$circularset, $allwarnings] = $this->guard('problems', function () use ($depindex, $datesbycm, $course): array {
+        [$circularset, $allwarnings] = $this->guard('problems', function () use ($datesbycm, $course): array {
+            $depindex = $this->dependency_index();
             $circularset = $this->build_circular_set($depindex->find_circular_deps());
             $warnings = $this->create_consistency_runner()->get_warnings(
                 $this->snapshot->cms,
@@ -253,7 +269,8 @@ class dashboard_page implements renderable, templatable {
 
         // Calendar.
         $calbuilder = new calendar_grid_builder();
-        $calmonths = $this->guard('calendar', function () use ($datecollector, $calbuilder, $course): array {
+        $calmonths = $this->guard('calendar', function () use ($calbuilder, $course): array {
+            $datecollector = $this->date_collector();
             $calman = $this->create_calendar_manager();
             $allentries = $datecollector->collect($this->snapshot->cms);
             $this->note_gaps($datecollector->get_failures());
@@ -272,7 +289,7 @@ class dashboard_page implements renderable, templatable {
         $sections = [];
         if ($showinventory) {
             $sections = $this->guard('inventory', fn (): array => $this->build_inventory_sections(
-                $depindex,
+                $this->dependency_index(),
                 $datesbycm,
                 $cmnames,
                 $circularset,
@@ -360,6 +377,67 @@ class dashboard_page implements renderable, templatable {
             'sections' => $sections,
             'hassections' => count($sections) > 0,
         ];
+    }
+
+    /**
+     * Dependency index of the snapshot, built once on first use inside a guard.
+     *
+     * A failed build is remembered and rethrown, so every section that needs the index fails
+     * the same way without building it again.
+     *
+     * @return dependency_index
+     */
+    private function dependency_index(): dependency_index {
+        if ($this->depindexerror !== null) {
+            throw $this->depindexerror;
+        }
+        if ($this->depindex === null) {
+            try {
+                $this->depindex = $this->create_dependency_index();
+            } catch (\Throwable $e) {
+                $this->depindexerror = $e;
+                throw $e;
+            }
+        }
+        return $this->depindex;
+    }
+
+    /**
+     * Date collector, built once on first use inside a guard (failure remembered as above).
+     *
+     * @return date_collector
+     */
+    private function date_collector(): date_collector {
+        if ($this->collectorerror !== null) {
+            throw $this->collectorerror;
+        }
+        if ($this->collector === null) {
+            try {
+                $this->collector = $this->create_date_collector();
+            } catch (\Throwable $e) {
+                $this->collectorerror = $e;
+                throw $e;
+            }
+        }
+        return $this->collector;
+    }
+
+    /**
+     * Dependency index (overridable in tests).
+     *
+     * @return dependency_index
+     */
+    protected function create_dependency_index(): dependency_index {
+        return new dependency_index($this->snapshot->cms);
+    }
+
+    /**
+     * Date collector (overridable in tests).
+     *
+     * @return date_collector
+     */
+    protected function create_date_collector(): date_collector {
+        return new date_collector();
     }
 
     /**

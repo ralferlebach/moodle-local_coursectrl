@@ -306,12 +306,50 @@ final class calendar_manager_test extends \advanced_testcase {
         \curl::mock_response('<html>Bad Gateway</html>');
         \local_coursectrl\local\contract\abstract_calendar_provider::set_allow_http(true);
         try {
-            $result = (new \coursectrlcal_nager\provider())->get_day_info(2031, 12);
+            $provider = new \coursectrlcal_nager\provider();
+            $result = $provider->get_day_info(2031, 12);
         } finally {
             \local_coursectrl\local\contract\abstract_calendar_provider::set_allow_http(false);
             $this->clear_mock_responses();
         }
         $this->assertSame([], $result);
-        $this->assertDebuggingCalled();
+        $failure = $provider->take_failure();
+        $this->assertInstanceOf(\local_coursectrl\local\contract\provider_response_exception::class, $failure);
+        $this->assertNull($provider->take_failure(), 'A failure is reported once');
+    }
+
+    /**
+     * An unusable HTTP answer that the provider does not throw is still diagnosed by the manager
+     * with provider component, error class and period - without URL or query (Local #76, AK1).
+     */
+    public function test_unthrown_http_failure_is_diagnosed(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/filelib.php');
+        $this->resetAfterTest();
+        set_config('calnager_countrycode', 'DE', 'local_coursectrl');
+        set_config('calnager_enabled', 1, 'local_coursectrl');
+        $this->clear_mock_responses();
+        \curl::mock_response('<html>429 Too Many Requests apikey=secret-key</html>');
+        $manager = new calendar_manager();
+        $this->inject_providers($manager, [new \coursectrlcal_nager\provider()]);
+        \local_coursectrl\local\contract\abstract_calendar_provider::set_allow_http(true);
+        try {
+            $manager->get_holidays_for_range(strtotime('2031-12-01'), strtotime('2031-12-31'));
+        } finally {
+            \local_coursectrl\local\contract\abstract_calendar_provider::set_allow_http(false);
+            $this->clear_mock_responses();
+        }
+        $messages = $this->getDebuggingMessages();
+        $this->resetDebugging();
+        $this->assertCount(1, $messages);
+        $message = $messages[0]->message;
+        $this->assertStringContainsString('coursectrlcal_nager', $message);
+        $this->assertStringContainsString('provider_response_exception (calendarprovider_', $message);
+        $this->assertStringContainsString('2031-12', $message);
+        $this->assertStringNotContainsString('secret-key', $message);
+        $this->assertStringNotContainsString('date.nager.at', $message);
+        $failures = $manager->get_failures();
+        $this->assertArrayHasKey(\coursectrlcal_nager\provider::class, $failures);
+        $this->assertStringContainsString('calendarprovider_', $failures[\coursectrlcal_nager\provider::class]);
     }
 }

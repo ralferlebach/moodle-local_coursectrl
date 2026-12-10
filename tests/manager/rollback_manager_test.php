@@ -26,6 +26,7 @@ namespace local_coursectrl\manager;
 
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\snapshot;
+use local_coursectrl\local\shift\entity_state;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\manager\rollback_manager::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\shift\entity_state::class)]
@@ -66,14 +67,23 @@ final class rollback_manager_test extends \advanced_testcase {
      * @param int    $entityid  Entity (cmid) id.
      * @param string $component Frankenstyle component.
      * @param array  $state     State to serialise.
+     * @param bool   $recordafter Record the current state as post-batch state (false = batch before 1.4.1).
      */
     private function create_snapshot(
         int $batchid,
         int $entityid,
         string $component,
-        array $state = []
+        array $state = [],
+        bool $recordafter = true
     ): void {
         global $DB;
+        // Like batch_manager::record_after_states(): the state right after the batch.
+        if ($recordafter && !array_key_exists(entity_state::AFTER_KEY, $state)) {
+            $after = entity_state::read($component, $entityid, new \local_coursectrl\manager\registry());
+            if ($after !== null) {
+                $state[entity_state::AFTER_KEY] = $after;
+            }
+        }
         $DB->insert_record('local_coursectrl_snapshot', (object)[
             'batchid' => $batchid,
             'entitytype' => 'cm',
@@ -640,5 +650,103 @@ final class rollback_manager_test extends \advanced_testcase {
                 $this->assertSame($due, (int) $state['duedate']);
             }
         }
+    }
+    /**
+     * A snapshot without recorded post-batch state is not restored blindly (Local #41, AK3).
+     */
+    public function test_rollback_refuses_unverifiable_snapshot(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $cmid = (int) $assign->cmid;
+        $shifted = mktime(9, 0, 0, 6, 2, 2026);
+        $DB->set_field('course_modules', 'completionexpected', $shifted, ['id' => $cmid]);
+        $batchid = $this->create_batch((int) $course->id);
+        // A batch from before 1.4.1: no post-batch state.
+        $this->create_snapshot(
+            $batchid,
+            $cmid,
+            'core_coursemodule',
+            ['completionexpected' => $shifted - 86400, 'availability' => ''],
+            false
+        );
+
+        $result = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('snapshot_unverifiable', $result['error']);
+        $this->assertSame(0, $result['restored']);
+        $this->assertSame('snapshot_unverifiable', $result['items'][0]['message']);
+        $this->assertSame($shifted, (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $cmid]));
+        $this->assert_batch_status($batchid, batch::STATUS_EXECUTED);
+    }
+
+    /**
+     * While another change or undo holds the course, a rollback is refused and writes nothing;
+     * once the course is free it succeeds exactly once (Local #41, AK3/DoD3: concurrent rollback).
+     */
+    public function test_concurrent_rollback_is_refused(): void {
+        global $DB, $CFG;
+        $this->resetAfterTest();
+        // PostgreSQL advisory locks are re-entrant within one connection; the record lock
+        // factory behaves like a second process holding the lock.
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $cmid = (int) $assign->cmid;
+        $old = mktime(9, 0, 0, 6, 1, 2026);
+        $DB->set_field('course_modules', 'completionexpected', $old + 86400, ['id' => $cmid]);
+        $batchid = $this->create_batch((int) $course->id);
+        $this->create_snapshot($batchid, $cmid, 'core_coursemodule', ['completionexpected' => $old, 'availability' => '']);
+
+        $held = \local_coursectrl\local\shift\course_change_lock::acquire((int) $course->id);
+        $this->assertNotNull($held);
+        try {
+            $result = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+        } finally {
+            $held->release();
+        }
+        $this->assertFalse($result['success']);
+        $this->assertSame('course_change_running', $result['error']);
+        $this->assertSame($old + 86400, (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $cmid]));
+        $this->assert_batch_status($batchid, batch::STATUS_EXECUTED);
+
+        $first = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+        $second = (new rollback_manager())->rollback_batch((int) $course->id, $batchid, 2);
+        $this->assertTrue($first['success']);
+        $this->assertFalse($second['success']);
+        $this->assertSame('batch_not_rollbackable', $second['error']);
+        $this->assertSame($old, (int) $DB->get_field('course_modules', 'completionexpected', ['id' => $cmid]));
+    }
+
+    /**
+     * A new batch on a course whose undo is running is refused before anything is written.
+     */
+    public function test_batch_refused_while_course_change_runs(): void {
+        global $DB, $CFG;
+        $this->resetAfterTest();
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id,
+            'duedate' => mktime(9, 0, 0, 6, 1, 2026)]);
+        $batches = $DB->count_records('local_coursectrl_batch');
+        $held = \local_coursectrl\local\shift\course_change_lock::acquire((int) $course->id);
+        try {
+            (new \local_coursectrl\manager\batch_manager())->execute(
+                (int) $course->id,
+                'shift_dates',
+                ['delta' => 86400],
+                [(int) $assign->cmid],
+                2
+            );
+            $this->fail('A batch must not start while the course is locked');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('course_change_running', $e->errorcode);
+        } finally {
+            $held->release();
+        }
+        $this->assertSame($batches, $DB->count_records('local_coursectrl_batch'));
+        $this->assertSame(mktime(9, 0, 0, 6, 1, 2026), (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]));
     }
 }

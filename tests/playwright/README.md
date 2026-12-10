@@ -2,7 +2,7 @@
 
 End-to-end user stories against a **live Moodle site** (they cannot run in the static
 moodle-plugin-ci pipeline). GitHub runs them on demand and on pushes to `main` and
-`development` (`.github/workflows/playwright.yml`) — never on a schedule.
+`development` (`.github/workflows/ci.yml`, job "Playwright") — never on a schedule.
 
 | Spec | User story |
 |---|---|

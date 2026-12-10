@@ -2,6 +2,25 @@
 
 All notable changes to `local_coursectrl` are documented here.
 
+## [1.4.2] – Consolidated CI and re-audit corrections (2026120902)
+
+### Fixed
+- Batch execution and rollback hold one lock per course; concurrent undo or a new batch on the same
+  course is refused with "course_change_running" instead of interleaving (#41).
+- Snapshots without a recorded after-state are no longer restored blindly ("snapshot_unverifiable", #41).
+- Calendar providers report HTTP, timeout and JSON failures as typed failures with component, error
+  class and period; no URL query, secret or raw body in diagnostics (#76).
+- The dashboard builds the dependency index and the date collector inside the stage guards (#73).
+
+### Added
+- Real concurrency check `tools/concurrency/rollback_race.php` (development tooling, #41).
+- Regression tests: invalid deltas through the AJAX entry point (#43), hard-coded UI text scan (#39).
+
+### Changed
+- One canonical CI workflow (`ci.yml`, profiles dev/full) replaces the dev, main and Playwright
+  copies; exact sibling and third-party commits, dependency check before tests, pipefail in every
+  step, actions pinned by commit (#72, #77). `RELEASE-MANIFEST.json` removed.
+
 ## [1.4.1] – Re-audit follow-up (2026120901)
 
 ### Fixed

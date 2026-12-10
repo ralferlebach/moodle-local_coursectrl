@@ -30,7 +30,9 @@
 namespace local_coursectrl\manager;
 
 use local_coursectrl\local\error_policy;
+use local_coursectrl\local\contract\abstract_calendar_provider;
 use local_coursectrl\local\contract\calendar_provider;
+use local_coursectrl\local\contract\provider_response_exception;
 
 /**
  * Orchestrates calendar provider discovery and holiday data aggregation.
@@ -186,6 +188,11 @@ class calendar_manager {
         foreach ($this->providers as $provider) {
             try {
                 $data = $provider->get_day_info($year, $month);
+                // An unusable HTTP answer is not thrown; the provider keeps it as a typed failure.
+                $failure = $provider instanceof abstract_calendar_provider ? $provider->take_failure() : null;
+                if ($failure !== null) {
+                    $this->record_failure(get_class($provider), $failure, sprintf('%04d-%02d', $year, $month));
+                }
                 foreach ($data as $datekey => $events) {
                     if (!isset($merged[$datekey])) {
                         $merged[$datekey] = [];
@@ -266,10 +273,13 @@ class calendar_manager {
         if (!isset($this->failures[$class])) {
             debugging(
                 'local_coursectrl calendar provider ' . $component . ' failed for ' . $period . ': '
-                    . error_policy::describe($e),
+                    . error_policy::describe($e) . ($e instanceof provider_response_exception ? ' ' . $e->detail : ''),
                 DEBUG_DEVELOPER
             );
         }
         $this->failures[$class] = error_policy::describe($e);
+        if ($e instanceof provider_response_exception) {
+            $this->failures[$class] .= ' ' . $e->detail;
+        }
     }
 }

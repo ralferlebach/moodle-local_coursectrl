@@ -15,9 +15,11 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * PHPStan bootstrap: Moodle configuration and class autoloader, without a database.
+ * PHPStan bootstrap: Moodle configuration plus the class autoloaders, without a database.
  *
- * Used by phpstan.neon.dist in CI only; not part of the release.
+ * Moodle's autoloader resolves plugin classes and the renamed legacy classes (context_course
+ * and friends); Composer's autoloader provides PHPUnit and Behat for the test classes. CI
+ * tooling only; not part of the release.
  *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach
@@ -25,6 +27,28 @@
  */
 
 // phpcs:disable moodle.Files.RequireLogin.Missing
+// phpcs:disable moodle.Files.MoodleInternal.MoodleInternalGlobalState
 define('CLI_SCRIPT', true);
 define('ABORT_AFTER_CONFIG', true);
-require(__DIR__ . '/../../../config.php');
+$dirroot = getenv('MOODLE_DIRROOT');
+$config = is_file($dirroot . '/../config.php') && !is_file($dirroot . '/config.php')
+    ? $dirroot . '/../config.php' : $dirroot . '/config.php';
+require($config);
+global $CFG;
+require_once($CFG->libdir . '/classes/component.php');
+spl_autoload_register([\core_component::class, 'classloader']);
+$root = $CFG->root ?? $CFG->dirroot;
+$composer = $root . '/vendor/autoload.php';
+if (is_file($composer)) {
+    require_once($composer);
+}
+// Legacy context class names (context_course, ...) are class_alias() calls in accesslib.php.
+require_once($CFG->libdir . '/accesslib.php');
+// Moodle's autoloader may load core test helpers (privacy provider_testcase and others) that extend
+// the non-autoloadable PHPUnit base classes, so these come first. Everything else that is not
+// autoloadable (lib/behat, blocks/moodleblock.class.php, ...) is found via scanDirectories.
+foreach (['base_testcase.php', 'advanced_testcase.php', 'basic_testcase.php', 'database_driver_testcase.php'] as $file) {
+    if (class_exists(\PHPUnit\Framework\TestCase::class) && is_file($CFG->libdir . '/phpunit/classes/' . $file)) {
+        require_once($CFG->libdir . '/phpunit/classes/' . $file);
+    }
+}

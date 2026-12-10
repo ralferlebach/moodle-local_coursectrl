@@ -45,6 +45,7 @@ use local_coursectrl\local\contract\activity_adapter;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
 use local_coursectrl\local\persistent\snapshot;
+use local_coursectrl\local\shift\course_change_lock;
 use local_coursectrl\local\shift\entity_state;
 use local_coursectrl\local\shift\shift_plan;
 
@@ -95,6 +96,36 @@ class batch_manager {
      * @return int batch id of the persisted batch row.
      */
     public function execute(
+        int $courseid,
+        string $action,
+        array $payload,
+        array $cmids,
+        int $userid
+    ): int {
+        // One date change or undo per course at a time (Local #41): a rollback's conflict check
+        // must not be overtaken by a batch on the same course.
+        $lock = course_change_lock::acquire($courseid);
+        if ($lock === null) {
+            throw new \moodle_exception('course_change_running', 'local_coursectrl');
+        }
+        try {
+            return $this->execute_locked($courseid, $action, $payload, $cmids, $userid);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Execute a batch while holding the course lock (see execute()).
+     *
+     * @param int    $courseid target course id.
+     * @param string $action   canonical action identifier.
+     * @param array  $payload  action-specific parameters.
+     * @param int[]  $cmids    target course module ids; empty means "all".
+     * @param int    $userid   acting user id.
+     * @return int batch id.
+     */
+    private function execute_locked(
         int $courseid,
         string $action,
         array $payload,

@@ -58,6 +58,12 @@ if (!empty($result['success'])) {
 if (($result['error'] ?? '') === 'changed_since_batch') {
     // Fail closed: the course changed after the batch; nothing was restored.
     $message = get_string('rollback_changed_since_batch', 'local_coursectrl', (int) $result['failed']);
+} else if (($result['error'] ?? '') === 'snapshot_unverifiable') {
+    // Fail closed: the batch has no recorded post-batch state, so later changes cannot be ruled out.
+    $message = get_string('rollback_snapshot_unverifiable', 'local_coursectrl', (int) $result['failed']);
+} else if (($result['error'] ?? '') === 'course_change_running') {
+    // Another change or undo runs on this course right now; nothing was done.
+    $message = get_string('course_change_running', 'local_coursectrl');
 } else if (($result['error'] ?? '') === 'rollback_incomplete') {
     // All-or-nothing: nothing was changed, the batch can be retried.
     $message = get_string('rollback_incomplete', 'local_coursectrl', (int) $result['failed']);

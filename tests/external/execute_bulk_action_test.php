@@ -190,4 +190,93 @@ final class execute_bulk_action_test extends \advanced_testcase {
             [(int) $assign2->cmid]
         );
     }
+
+    /**
+     * Invalid deltas sent through the AJAX entry point are refused before anything is written (#43, AK4/DoD5/DoD6).
+     *
+     * @dataProvider invalid_ajax_delta_provider
+     * @param mixed $delta Delta as the client sends it.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalid_ajax_delta_provider')]
+    public function test_invalid_delta_via_ajax_writes_nothing($delta): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+            'course' => $course->id, 'name' => 'A1', 'duedate' => self::BASE_TIME,
+        ]);
+        $this->setUser($teacher);
+        try {
+            execute_bulk_action::execute((int) $course->id, 'shift_dates', json_encode(['delta' => $delta]), [(int) $assign->cmid]);
+            $this->fail('An invalid delta must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('invalid_delta', $e->errorcode);
+        }
+        $this->assertSame(self::BASE_TIME, (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]));
+        $this->assertSame(0, $DB->count_records('local_coursectrl_batch', ['courseid' => $course->id]));
+        $this->assertSame(0, $DB->count_records('local_coursectrl_snapshot'));
+    }
+
+    /**
+     * Deltas the AJAX client could send that must be refused.
+     *
+     * @return array
+     */
+    public static function invalid_ajax_delta_provider(): array {
+        return [
+            'exponent' => ['1e200'],
+            'fraction string' => ['1.5'],
+            'fraction' => [1.5],
+            'above maximum' => [\local_coursectrl\local\shift\shift_plan::MAX_DELTA + 1],
+            'below minimum' => [-\local_coursectrl\local\shift\shift_plan::MAX_DELTA - 1],
+            'missing' => [null],
+        ];
+    }
+
+    /**
+     * The extreme allowed delta passes validation; a duplicated CMID is processed once (#43, DoD5/DoD7).
+     */
+    public function test_limit_delta_and_duplicate_cmids(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+            'course' => $course->id, 'name' => 'A1', 'duedate' => self::BASE_TIME,
+        ]);
+        $this->setUser($teacher);
+        $cmid = (int) $assign->cmid;
+        $result = execute_bulk_action::execute(
+            (int) $course->id,
+            'shift_dates',
+            json_encode(['delta' => self::ONE_DAY, 'shiftmode' => 'seconds']),
+            [$cmid, $cmid, $cmid]
+        );
+        $result = external_api::clean_returnvalue(execute_bulk_action::execute_returns(), $result);
+        $this->assertSame(1, $result['summary']['total']);
+        $this->assertSame(self::BASE_TIME + self::ONE_DAY, (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]));
+
+        // The largest allowed shift is accepted by the validation; the resulting date beyond the
+        // supported range is then refused per item without a write.
+        $max = \local_coursectrl\local\shift\shift_plan::MAX_DELTA;
+        $result = execute_bulk_action::execute(
+            (int) $course->id,
+            'shift_dates',
+            json_encode(['delta' => $max, 'shiftmode' => 'seconds']),
+            [$cmid]
+        );
+        $result = external_api::clean_returnvalue(execute_bulk_action::execute_returns(), $result);
+        $this->assertSame(1, $result['summary']['total']);
+        $expected = self::BASE_TIME + self::ONE_DAY + $max;
+        $actual = (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]);
+        if (\local_coursectrl\local\shift\shift_plan::in_range($expected)) {
+            $this->assertSame($expected, $actual);
+        } else {
+            $this->assertSame(self::BASE_TIME + self::ONE_DAY, $actual);
+            $this->assertSame(0, $result['summary']['success']);
+        }
+    }
 }

@@ -46,6 +46,7 @@ use local_coursectrl\local\contract\restore_result;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
 use local_coursectrl\local\persistent\snapshot;
+use local_coursectrl\local\shift\course_change_lock;
 use local_coursectrl\local\shift\entity_state;
 
 /**
@@ -157,6 +158,28 @@ class rollback_manager {
      * }
      */
     public function rollback_batch(int $courseid, int $batchid, int $userid): array {
+        // Concurrent rollbacks or a batch running on the same course must not interleave with
+        // the conflict check below (Local #41, AK3/DoD3).
+        $lock = course_change_lock::acquire($courseid);
+        if ($lock === null) {
+            return $this->error_result('course_change_running');
+        }
+        try {
+            return $this->rollback_locked($courseid, $batchid, $userid);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Roll back a batch while holding the course lock.
+     *
+     * @param int $courseid Course id.
+     * @param int $batchid Batch id.
+     * @param int $userid Acting user.
+     * @return array See rollback_batch().
+     */
+    private function rollback_locked(int $courseid, int $batchid, int $userid): array {
         global $DB;
 
         // Load and validate the batch.
@@ -186,9 +209,10 @@ class rollback_manager {
         // snapshots before the first write, so nothing is touched on a conflict.
         $conflicts = $this->find_conflicts($snapshots, $cms);
         if (!empty($conflicts)) {
+            $changed = array_filter($conflicts, fn ($c) => $c['message'] === 'changed_since_batch');
             return [
                 'success'  => false,
-                'error'    => 'changed_since_batch',
+                'error'    => $changed ? 'changed_since_batch' : 'snapshot_unverifiable',
                 'restored' => 0,
                 'failed'   => count($conflicts),
                 'items'    => $conflicts,
@@ -282,8 +306,8 @@ class rollback_manager {
      * Snapshots whose entity changed after the batch.
      *
      * Compares the post-batch state recorded with each snapshot with the current state.
-     * Snapshots of batches executed before this record existed carry no post-batch state
-     * and cannot be checked; they are restored as before.
+     * Snapshots without a recorded post-batch state cannot be checked and count as a
+     * conflict ("snapshot_unverifiable"): restoring them could overwrite a later change.
      *
      * @param \stdClass[] $snapshots Snapshot rows of the batch.
      * @param \stdClass[] $cms       Course modules of the course by cmid.
@@ -294,8 +318,25 @@ class rollback_manager {
         foreach ($snapshots as $snap) {
             $state = json_decode((string) $snap->statejson, true);
             $after = is_array($state) ? ($state[entity_state::AFTER_KEY] ?? null) : null;
-            if (!is_array($after) || !isset($cms[(int) $snap->entityid])) {
-                // Unreadable or foreign snapshots fail later with their own reason.
+            $component = (string) $snap->component;
+            if (
+                !is_array($state) || !isset($cms[(int) $snap->entityid])
+                || ($component !== 'core_coursemodule' && $this->registry->get_for_component($component) === null)
+            ) {
+                // Unreadable or foreign snapshots and missing adapters fail later with their own reason.
+                continue;
+            }
+            if (!is_array($after)) {
+                // No recorded post-batch state (batches before 1.4.1, or an entity that could not
+                // be read after the batch): a later change cannot be ruled out, so the snapshot is
+                // not restored blindly (fail closed).
+                $conflicts[] = [
+                    'entityid'  => (int) $snap->entityid,
+                    'component' => (string) $snap->component,
+                    'status'    => restore_result::FAILED,
+                    'message'   => 'snapshot_unverifiable',
+                    'fields'    => [],
+                ];
                 continue;
             }
             $current = entity_state::read((string) $snap->component, (int) $snap->entityid, $this->registry);

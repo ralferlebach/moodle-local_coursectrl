@@ -66,16 +66,32 @@ async function fillStable(field, value) {
  * @returns {Promise<void>}
  */
 async function loginAs(page, username, password) {
-  await page.goto('/login/index.php');
-  // Let the page's JavaScript settle first, otherwise a component that initialises afterwards can
-  // still discard what was typed.
-  await page.waitForLoadState('domcontentloaded');
-  const form = page.locator('form[action*="login/index.php"]').first();
-  const user = form.locator('input[name="username"]');
-  const pass = form.locator('input[name="password"]');
-  await fillStable(user, username);
-  await fillStable(pass, password);
-  await form.locator('#loginbtn, button[type="submit"], input[type="submit"]').first().click();
+  // A login can be refused once with "Invalid login" although the credentials are right: the form's
+  // login token belongs to the session the page was loaded in, and a parallel request (the PHP built-in
+  // server under load) may already have rotated it. The second attempt loads a fresh form and token;
+  // wrong credentials still fail on both attempts.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await page.goto('/login/index.php');
+    // Let the page's JavaScript settle first, otherwise a component that initialises afterwards can
+    // still discard what was typed.
+    await page.waitForLoadState('domcontentloaded');
+    const form = page.locator('form[action*="login/index.php"]').first();
+    await fillStable(form.locator('input[name="username"]'), username);
+    await fillStable(form.locator('input[name="password"]'), password);
+    // Wait until the POST has been answered: a page.goto() issued while it is still in flight cancels
+    // it, and the test would then run as a guest.
+    const answered = page.waitForResponse(
+      (response) => response.request().method() === 'POST' && response.url().includes('/login/index.php'),
+      {timeout: 60000});
+    await form.locator('#loginbtn, button[type="submit"], input[type="submit"]').first().click();
+    await answered;
+    // A successful login redirects away from the login page; a refused one stays there.
+    await page.waitForURL((url) => !url.pathname.endsWith('/login/index.php'), {timeout: 15000}).catch(() => null);
+    if (!new URL(page.url()).pathname.endsWith('/login/index.php')) {
+      return;
+    }
+  }
+  throw new Error(`Login as ${username} failed twice (still on the login page).`);
 }
 
 /**

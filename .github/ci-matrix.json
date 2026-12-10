@@ -233,42 +233,42 @@
   "thirdparty": {
     "mod_questionnaire": {
       "repository": "https://github.com/PoetOS/moodle-mod_questionnaire.git",
-      "sha": {
-        "MOODLE_405_STABLE": "355d2e08f6d236319b93ac41fb3abb7dead4fec2",
-        "MOODLE_500_STABLE": "58343d7f913b9f2254f925b5f45b0bb742078b0a",
-        "MOODLE_501_STABLE": "58343d7f913b9f2254f925b5f45b0bb742078b0a",
-        "MOODLE_502_STABLE": "58343d7f913b9f2254f925b5f45b0bb742078b0a",
-        "MOODLE_503_STABLE": "2087590fe14d6e1787b181fe3a2705ee8fb97dec"
+      "branch": {
+        "MOODLE_405_STABLE": "MOODLE_404_STABLE",
+        "MOODLE_500_STABLE": "MOODLE_503_STABLE",
+        "MOODLE_501_STABLE": "MOODLE_503_STABLE",
+        "MOODLE_502_STABLE": "MOODLE_503_STABLE",
+        "MOODLE_503_STABLE": "MOODLE_503_STABLE"
       }
     },
     "mod_studentquiz": {
       "repository": "https://github.com/studentquiz/moodle-mod_studentquiz.git",
-      "sha": {
-        "MOODLE_405_STABLE": "a65c498086f79a9319becb60c736b1f8a23720e1",
-        "MOODLE_500_STABLE": "a65c498086f79a9319becb60c736b1f8a23720e1",
-        "MOODLE_501_STABLE": "a65c498086f79a9319becb60c736b1f8a23720e1",
-        "MOODLE_502_STABLE": "a65c498086f79a9319becb60c736b1f8a23720e1",
-        "MOODLE_503_STABLE": "a65c498086f79a9319becb60c736b1f8a23720e1"
+      "branch": {
+        "MOODLE_405_STABLE": "main",
+        "MOODLE_500_STABLE": "main",
+        "MOODLE_501_STABLE": "main",
+        "MOODLE_502_STABLE": "main",
+        "MOODLE_503_STABLE": "main"
       }
     },
     "mod_choicegroup": {
       "repository": "https://github.com/ndunand/moodle-mod_choicegroup.git",
-      "sha": {
-        "MOODLE_405_STABLE": "c1a44df9bb8ecb5b514e0c3fef35ba43a5513998",
-        "MOODLE_500_STABLE": "c1a44df9bb8ecb5b514e0c3fef35ba43a5513998",
-        "MOODLE_501_STABLE": "c1a44df9bb8ecb5b514e0c3fef35ba43a5513998",
-        "MOODLE_502_STABLE": "c1a44df9bb8ecb5b514e0c3fef35ba43a5513998",
-        "MOODLE_503_STABLE": "c1a44df9bb8ecb5b514e0c3fef35ba43a5513998"
+      "branch": {
+        "MOODLE_405_STABLE": "master",
+        "MOODLE_500_STABLE": "master",
+        "MOODLE_501_STABLE": "master",
+        "MOODLE_502_STABLE": "master",
+        "MOODLE_503_STABLE": "master"
       }
     },
     "mod_capquiz": {
       "repository": "https://github.com/KQMATH/moodle-mod_capquiz.git",
-      "sha": {
-        "MOODLE_405_STABLE": "39fb08229c8e555b641f7bc25aafaec791c2dee4",
+      "branch": {
+        "MOODLE_405_STABLE": "MOODLE_405_STABLE",
         "MOODLE_500_STABLE": null,
-        "MOODLE_501_STABLE": "826c42374074d05f5cc3e196fd51ea9450ee4ecf",
-        "MOODLE_502_STABLE": "df6a6d9a00e7c29caca20b8d9a17f9758ac019d7",
-        "MOODLE_503_STABLE": "df6a6d9a00e7c29caca20b8d9a17f9758ac019d7"
+        "MOODLE_501_STABLE": "MOODLE_501_STABLE",
+        "MOODLE_502_STABLE": "MOODLE_502_STABLE",
+        "MOODLE_503_STABLE": "MOODLE_502_STABLE"
       }
     }
   }

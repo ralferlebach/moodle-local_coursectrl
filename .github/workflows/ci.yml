@@ -3,8 +3,9 @@
 #
 # One workflow for every purpose of this repository: profile "dev" for development and pull
 # requests into it, profile "full" for main, release tags and pull requests into main. The
-# Moodle/PHP/DB cells live in .github/ci-matrix.json, the exact sibling and third-party
-# commits in .github/coursectrl-family.json and the matrix file. Feature branches are tested
+# Moodle/PHP/DB cells live in .github/ci-matrix.json. Siblings are fetched from development
+# (else main), third-party modules from a branch per Moodle release; no commit pins. Moodle
+# checks the declared dependencies at install. Feature branches are tested
 # through their pull request, so no commit runs twice in the same context. No schedules.
 ##############################################################################
 
@@ -38,7 +39,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Plan (profile and pins)
+    name: Plan (profile)
     runs-on: ubuntu-24.04
     outputs:
       profile: ${{ steps.plan.outputs.profile }}
@@ -52,7 +53,7 @@ jobs:
     steps:
       - name: Check out plugin
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-      - name: Validate matrix and pins, choose the profile
+      - name: Validate the matrix, choose the profile
         id: plan
         run: python3 .github/scripts/ci_plan.py . "$EVENT" "$REF" "$BASE" "$REQUESTED"
         env:
@@ -168,7 +169,7 @@ jobs:
             if [[ -e "plugin/$path" ]]; then echo "::error::stale file still present: $path"; rc=1; fi
           done < plugin/db/removed_files.txt
           exit "$rc"
-      - name: Fetch pinned siblings
+      - name: Fetch siblings (development, else main)
         id: fetch
         if: ${{ always() }}
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins" --siblings-only
@@ -278,7 +279,7 @@ jobs:
           (cd ci/vendor/bin && pwd) >> "$GITHUB_PATH"
           sudo locale-gen en_AU.UTF-8
           echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
-      - name: Fetch pinned dependencies
+      - name: Fetch dependencies (siblings from development or main)
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
@@ -362,7 +363,7 @@ jobs:
           (cd ci/vendor/bin && pwd) >> "$GITHUB_PATH"
           sudo locale-gen en_AU.UTF-8
           echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
-      - name: Fetch pinned dependencies
+      - name: Fetch dependencies (siblings from development or main)
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
@@ -371,19 +372,15 @@ jobs:
         env:
           DB: ${{ matrix.database }}
           MOODLE_BRANCH: ${{ matrix.moodle }}
-      - name: Verify installed dependencies (setup error, not a test failure)
-        run: |
-          php plugin/.github/scripts/verify_family.php moodle/config.php plugin/.github/coursectrl-family.json \
-            plugin/.github/ci-matrix.json "$MOODLE_BRANCH" 2>&1 | tee ci-logs/dependencies.log
-        env:
-          MOODLE_BRANCH: ${{ matrix.moodle }}
       - name: PHPUnit (plugin and every subplugin suite)
         run: bash plugin/.github/scripts/run_phpunit.sh "$COMPONENT" ${{ matrix.coverage && '--coverage' || '' }}
       - name: Coverage floor
         if: ${{ matrix.coverage }}
         run: |
-          report=$(find . -name 'coverage.xml' -o -name 'clover.xml' | head -1)
-          if [[ -z "$report" ]]; then echo "::error::no Clover report"; exit 1; fi
+          # moodle-plugin-ci writes the Clover report to the working directory; a search would also
+          # find the test fixtures of tool packages (pdepend ships clover.xml files).
+          report="$GITHUB_WORKSPACE/coverage.xml"
+          if [[ ! -s "$report" ]]; then echo "::error::no Clover report at $report"; exit 1; fi
           php plugin/tools/coverage_gate.php "$report" 50 | tee ci-logs/coverage.log
           echo "COVERAGE_REPORT=$report" >> "$GITHUB_ENV"
       - name: Upload coverage to Coveralls (report; needs the repository enabled on coveralls.io)
@@ -464,7 +461,7 @@ jobs:
           (cd ci/vendor/bin && pwd) >> "$GITHUB_PATH"
           sudo locale-gen en_AU.UTF-8
           echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
-      - name: Fetch pinned dependencies
+      - name: Fetch dependencies (siblings from development or main)
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
@@ -472,12 +469,6 @@ jobs:
         run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins"
         env:
           DB: ${{ matrix.database }}
-          MOODLE_BRANCH: ${{ matrix.moodle }}
-      - name: Verify installed dependencies (setup error, not a test failure)
-        run: |
-          php plugin/.github/scripts/verify_family.php moodle/config.php plugin/.github/coursectrl-family.json \
-            plugin/.github/ci-matrix.json "$MOODLE_BRANCH" 2>&1 | tee ci-logs/dependencies.log
-        env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
       - name: Behat (Chrome)
         run: set -o pipefail; moodle-plugin-ci behat --profile chrome --tags "@$COMPONENT&&~@broken" --dump 2>&1 | tee ci-logs/behat.log
@@ -533,7 +524,7 @@ jobs:
           node-version: '22'
       - name: Check out Moodle
         run: git clone --depth 1 --branch "$MOODLE_BRANCH" https://github.com/moodle/moodle.git moodle
-      - name: Fetch pinned siblings
+      - name: Fetch siblings (development, else main)
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" extra-plugins --siblings-only
       - name: Copy plugin and siblings into Moodle
         run: |
@@ -550,8 +541,6 @@ jobs:
             --dbtype=pgsql --dbhost=127.0.0.1 --dbport=5432 --dbname=moodle --dbuser=moodle --dbpass=moodle \
             --wwwroot="$MOODLE_WWWROOT" --dataroot=/tmp/moodledata --fullname=CI --shortname=CI \
             --adminpass='Admin!23' --adminemail=ci@example.invalid
-      - name: Verify installed dependencies (setup error, not a test failure)
-        run: php plugin/.github/scripts/verify_family.php moodle/config.php plugin/.github/coursectrl-family.json
       - name: Seed the user-story fixture
         run: |
           php "$MOODLE_ROOT/local/coursectrl/tests/playwright/seed.php" > /tmp/seed.env
@@ -619,14 +608,12 @@ jobs:
           own=$(version_of version.php)
           echo "local_coursectrl: $own"
           rc=0
-          while IFS=$'\t' read -r name sha url; do
-            git init --quiet "/tmp/$name"
-            git -C "/tmp/$name" fetch --quiet --depth 1 "$url" "$sha"
-            git -C "/tmp/$name" checkout --quiet FETCH_HEAD
+          while IFS=$'\t' read -r name url; do
+            git clone --quiet --depth 1 --branch main "$url" "/tmp/$name"
             v=$(version_of "/tmp/$name/version.php")
-            echo "$name@$sha: $v"
+            echo "$name@main $(git -C "/tmp/$name" rev-parse HEAD): $v"
             if [[ "$v" != "$own" ]]; then rc=1; fi
-          done < <(jq -r '.siblings | to_entries[] | [.key, .value.sha, .value.repository] | @tsv' .github/coursectrl-family.json)
+          done < <(jq -r '.siblings | to_entries[] | [.key, .value.repository] | @tsv' .github/coursectrl-family.json)
           if [[ $rc -ne 0 && "$GITHUB_REF_TYPE" == "tag" ]]; then echo "::error::family versions differ on a release tag"; exit 1; fi
           if [[ $rc -ne 0 ]]; then echo "::warning::family versions differ (allowed outside tags)"; fi
 

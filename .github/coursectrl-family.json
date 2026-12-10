@@ -1,5 +1,5 @@
 {
-  "comment": "Family state this plugin is tested against: exact sibling commits (no branches), their full git tree for verification, and what the plugin requires of them. fetch_family.sh verifies the tree; verify_family.php checks requirements after install.",
+  "comment": "Siblings this plugin is tested with: the newest commit of the first existing branch (no pins). Moodle checks $plugin->dependencies of version.php when the sibling is installed; an unmet dependency fails the install step.",
   "component": "local_coursectrl",
   "siblings": {}
 }

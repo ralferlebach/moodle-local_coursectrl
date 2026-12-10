@@ -69,16 +69,57 @@ final class subplugin_contract_matrix_test extends \advanced_testcase {
     }
 
     /**
-     * Activity adapters listed in the manifest.
+     * Moodle branch of this site in version.php notation (405, 500, 503).
+     *
+     * @return string
+     */
+    private static function moodle_branch(): string {
+        [$major, $minor] = array_map('intval', explode('.', moodle_major_version()));
+        return sprintf('%d%02d', $major, $minor);
+    }
+
+    /**
+     * Whether the manifest declares the adapter's module as having no release for this Moodle branch.
+     *
+     * @param array $spec Manifest entry of the adapter.
+     * @return bool
+     */
+    private static function module_missing_here(array $spec): bool {
+        return in_array(self::moodle_branch(), $spec['module_missing_on'] ?? [], true);
+    }
+
+    /**
+     * Activity adapters listed in the manifest whose module has a release for this Moodle branch.
      *
      * @return array
      */
     public static function adapter_provider(): array {
         $out = [];
-        foreach (array_keys(self::manifest()['coursectrlmod']) as $name) {
-            $out[$name] = [$name];
+        foreach (self::manifest()['coursectrlmod'] as $name => $spec) {
+            if (!self::module_missing_here($spec)) {
+                $out[$name] = [$name];
+            }
         }
         return $out;
+    }
+
+    /**
+     * A module is absent exactly where the manifest declares it has no release.
+     *
+     * Every other adapter's module must be installed; a declared gap whose module is installed
+     * after all must be removed from the manifest so the adapter is tested again.
+     */
+    public function test_module_gaps_are_declared_exactly(): void {
+        foreach (self::manifest()['coursectrlmod'] as $name => $spec) {
+            $installed = \core_component::get_component_directory('mod_' . $name) !== null;
+            if (self::module_missing_here($spec)) {
+                $this->assertFalse($installed, "mod_$name is installed on " . self::moodle_branch() .
+                    ': remove the branch from module_missing_on so its adapter is tested');
+                $this->assertNotEmpty($spec['reason'] ?? '', "mod_$name: a declared gap needs a reason");
+            } else {
+                $this->assertTrue($installed, "mod_$name must be installed for its adapter contract");
+            }
+        }
     }
 
     /**

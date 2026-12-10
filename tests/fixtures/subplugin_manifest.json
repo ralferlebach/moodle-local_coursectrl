@@ -1,11 +1,15 @@
 {
-  "comment": "Required contract coverage of every CourseCtrl subplugin (Local #45). subplugin_contract_matrix_test fails when an installed subplugin is missing here or a listed one is not installed.",
+  "comment": "Required contract coverage of every CourseCtrl subplugin (Local #45). subplugin_contract_matrix_test fails when an installed subplugin is missing here or a listed one is not installed. \"module_missing_on\" names the Moodle branches for which the adapter's third-party module has no release; there the module must be absent and the adapter's instance tests do not run, everywhere else the module is required.",
   "coursectrlmod": {
     "assign": {
       "contract": "activity_adapter"
     },
     "capquiz": {
-      "contract": "activity_adapter"
+      "contract": "activity_adapter",
+      "module_missing_on": [
+        "500"
+      ],
+      "reason": "mod_capquiz has no release for Moodle 5.0 (branches MOODLE_405_STABLE, then MOODLE_501_STABLE)"
     },
     "choice": {
       "contract": "activity_adapter"

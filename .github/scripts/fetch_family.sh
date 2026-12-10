@@ -1,19 +1,15 @@
 #!/usr/bin/env bash
-# Fetch the pinned sibling plugins and third-party modules for one Moodle branch.
+# Fetch the sibling plugins and third-party modules for one Moodle branch.
 #
 # Usage: fetch_family.sh <repo-dir> <moodle-branch> <target-dir> [--thirdparty-only|--siblings-only]
 #
-# Each plugin lands in <target-dir>/<name> at the exact commit pinned in .github/
-# (coursectrl-family.json for siblings, ci-matrix.json for third-party modules), without .git.
-# moodle-plugin-ci install must then get "--extra-plugins <target-dir>"; a plain clone into a
-# directory is not installed by itself. The resolved commits are appended to
-# ci-logs/family.txt. A pin that cannot be fetched is an error, never a silent skip.
-#
-# Siblings may also carry "tree" (full git tree id of the frozen sibling, modes included) and
-# "source_ref". The fetched commit must have exactly that tree. If the pinned commit is not
-# (yet) on the remote - a hand-over before the owner publishes it - the script may resolve a
-# concrete commit on source_ref whose tree is identical, verifies it and logs its SHA. This
-# is a hand-over aid, not a replacement for the exact SHA pin; there is no branch-tip fallback.
+# Nothing is pinned. A sibling (.github/coursectrl-family.json) comes from the newest commit of
+# the first of its branches that exists (development, then main). A third-party module
+# (.github/ci-matrix.json) comes from the branch named for the Moodle release; null means the
+# module has no release for that Moodle version and is not installed. Whether the fetched
+# sibling satisfies this plugin is checked by Moodle itself ($plugin->dependencies) when
+# moodle-plugin-ci installs it with "--extra-plugins <target-dir>". The resolved commits are
+# appended to ci-logs/family.txt. A fetch that fails is an error, never a silent skip.
 set -euo pipefail
 
 repo="$1"
@@ -22,75 +18,45 @@ target="$3"
 mode="${4:-all}"
 mkdir -p "$target" ci-logs
 
-fetch() {
-  local url="$1" sha="$2" dest="$3"
-  rm -rf "${dest:?}"
-  git init --quiet "$dest"
-  git -C "$dest" fetch --quiet --depth 1 "$url" "$sha"
-  git -C "$dest" checkout --quiet FETCH_HEAD
-  local got
-  got=$(git -C "$dest" rev-parse HEAD)
-  if [[ "$got" != "$sha" ]]; then
-    echo "::error::$url resolved to $got instead of $sha"
-    exit 1
-  fi
-  rm -rf "${dest:?}/.git"
-}
-
-fetch_sibling() {
-  local name="$1" sha="$2" tree="$3" ref="$4" url="$5" dest="$6"
-  rm -rf "${dest:?}"
-  git init --quiet "$dest"
-  local got=""
-  if git -C "$dest" fetch --quiet --depth 1 "$url" "$sha" 2>/dev/null; then
-    got=$(git -C "$dest" rev-parse FETCH_HEAD)
-    if [[ "$got" != "$sha" ]]; then
-      echo "::error::$url resolved to $got instead of $sha"
-      exit 1
+# clone_branch <url> <dest> <branch>...: newest commit of the first branch that exists.
+clone_branch() {
+  local url="$1" dest="$2"
+  shift 2
+  local ref
+  for ref in "$@"; do
+    rm -rf "${dest:?}"
+    if git clone --quiet --depth 1 --branch "$ref" "$url" "$dest" 2>/dev/null; then
+      echo "$ref $(git -C "$dest" rev-parse HEAD)"
+      rm -rf "${dest:?}/.git"
+      return 0
     fi
-    echo "sibling $name $sha (pinned commit)" | tee -a ci-logs/family.txt
-  elif [[ "$tree" != "-" ]]; then
-    echo "::warning::pinned $name commit $sha is not on $url; resolving by tree $tree on $ref"
-    git -C "$dest" fetch --quiet --depth 200 "$url" "refs/heads/$ref"
-    local c
-    for c in $(git -C "$dest" rev-list FETCH_HEAD); do
-      if [[ "$(git -C "$dest" rev-parse "$c^{tree}")" == "$tree" ]]; then
-        got="$c"
-        break
-      fi
-    done
-    if [[ -z "$got" ]]; then
-      echo "::error::no commit on $ref of $url has tree $tree; the frozen $name state is not published"
-      exit 1
-    fi
-    echo "sibling $name $got (resolved by tree $tree; pinned $sha not published)" | tee -a ci-logs/family.txt
-  else
-    echo "::error::$url has no commit $sha and no tree pin to verify a substitute"
-    exit 1
-  fi
-  git -C "$dest" checkout --quiet "$got"
-  if [[ "$tree" != "-" && "$(git -C "$dest" rev-parse "HEAD^{tree}")" != "$tree" ]]; then
-    echo "::error::$name commit $got has tree $(git -C "$dest" rev-parse "HEAD^{tree}"), expected $tree"
-    exit 1
-  fi
-  rm -rf "${dest:?}/.git"
+  done
+  return 1
 }
 
 if [[ "$mode" != "--thirdparty-only" ]]; then
-  while IFS=$'\t' read -r name sha tree ref url; do
-    fetch_sibling "$name" "$sha" "$tree" "$ref" "$url" "$target/$name"
-  done < <(jq -r '.siblings | to_entries[] | [.key, .value.sha, (.value.tree // "-"), (.value.source_ref // "development"), .value.repository] | @tsv' \
+  while IFS=$'\t' read -r name url refs; do
+    # shellcheck disable=SC2086 # refs is a space-separated branch list
+    if ! got=$(clone_branch "$url" "$target/$name" $refs); then
+      echo "::error::$url has none of the branches: $refs"
+      exit 1
+    fi
+    echo "sibling $name $got" | tee -a ci-logs/family.txt
+  done < <(jq -r '.siblings | to_entries[] | [.key, .value.repository, (.value.branches | join(" "))] | @tsv' \
     "$repo/.github/coursectrl-family.json")
 fi
 
 if [[ "$mode" != "--siblings-only" ]]; then
-  while IFS=$'\t' read -r name sha url; do
-    if [[ "$sha" == "-" ]]; then
-      echo "thirdparty $name not used on $branch" | tee -a ci-logs/family.txt
+  while IFS=$'\t' read -r name ref url; do
+    if [[ "$ref" == "-" ]]; then
+      echo "thirdparty $name not available for $branch" | tee -a ci-logs/family.txt
       continue
     fi
-    fetch "$url" "$sha" "$target/$name"
-    echo "thirdparty $name $sha ($branch)" | tee -a ci-logs/family.txt
-  done < <(jq -r --arg b "$branch" '(.thirdparty // {}) | to_entries[] | [.key, (.value.sha[$b] // "-"), .value.repository] | @tsv' \
+    if ! got=$(clone_branch "$url" "$target/$name" "$ref"); then
+      echo "::error::$url has no branch $ref"
+      exit 1
+    fi
+    echo "thirdparty $name $got ($branch)" | tee -a ci-logs/family.txt
+  done < <(jq -r --arg b "$branch" '(.thirdparty // {}) | to_entries[] | [.key, (.value.branch[$b] // "-"), .value.repository] | @tsv' \
     "$repo/.github/ci-matrix.json")
 fi

@@ -2,7 +2,7 @@
 """Plan one CI run of a CourseCtrl plugin from the versioned files in .github/.
 
 Reads .github/ci-matrix.json (compatibility matrix and profiles) and
-.github/coursectrl-family.json (exact sibling SHAs, third-party SHAs), picks the profile for
+.github/coursectrl-family.json (sibling repositories and branches), picks the profile for
 the triggering event and writes the job plan as GitHub step outputs (or prints it locally).
 
 Usage: ci_plan.py <repo-dir> <event> <ref> <base-ref> [<requested-profile>]
@@ -11,14 +11,14 @@ Usage: ci_plan.py <repo-dir> <event> <ref> <base-ref> [<requested-profile>]
   base:   target branch of a pull request, otherwise empty
   requested-profile: auto | dev | full (workflow_dispatch input)
 
-Every SHA must be a full 40-character commit id: a branch name is no pin and fails the plan.
+Nothing is pinned: siblings come from the newest commit of their first existing branch
+(development, then main), third-party modules from a branch per Moodle release. Whether a
+sibling satisfies the plugin is checked by Moodle itself ($plugin->dependencies) at install.
 """
 import json
 import os
-import re
 import sys
 
-SHA = re.compile(r'^[0-9a-f]{40}$')
 JOBS = ('phplint', 'static', 'phpstan', 'phpunit', 'behat', 'playwright', 'release')
 
 
@@ -63,18 +63,17 @@ def main():
     if len(coverage) > 1:
         fail('more than one PHPUnit cell collects coverage')
 
-    # Family and third-party pins must be exact commits.
+    # Siblings name a repository and the branches to try; third-party modules a branch per
+    # Moodle release (null: the module has no release for that Moodle version).
     component = family['component']
-    siblings = {}
-    for name, pin in family['siblings'].items():
-        if not SHA.match(pin['sha']):
-            fail(f'{name}: pin "{pin["sha"]}" is not a 40-character commit SHA')
-        siblings[name] = pin
-    thirdparty = matrix.get('thirdparty', {})
-    for name, spec in thirdparty.items():
-        for branch, sha in spec['sha'].items():
-            if sha is not None and not SHA.match(sha):
-                fail(f'{name} on {branch}: pin "{sha}" is not a 40-character commit SHA')
+    siblings = family['siblings']
+    for name, spec in siblings.items():
+        if not spec.get('repository') or not spec.get('branches'):
+            fail(f'{name}: sibling needs "repository" and "branches"')
+    for name, spec in matrix.get('thirdparty', {}).items():
+        unknown = set(spec['branch']) - set(versions)
+        if unknown:
+            fail(f'{name}: branch map names unknown Moodle releases {sorted(unknown)}')
 
     expected = [job for job in JOBS if plan.get(job)]
     if profile == 'full':
@@ -98,7 +97,7 @@ def main():
     summary = [f'Profile: {profile} (event {event}, ref {ref}, base {base or "-"})',
                f'Expected jobs: {", ".join(sorted(set(expected)))}']
     for name, pin in siblings.items():
-        summary.append(f'Sibling {name}: {pin["sha"]} (requires {pin["requires"]["version"]})')
+        summary.append(f'Sibling {name}: newest commit of {" or ".join(pin["branches"])}')
     for kind in ('phpunit', 'behat'):
         for cell in plan.get(kind, []):
             extra = ' [coverage]' if cell.get('coverage') else ''

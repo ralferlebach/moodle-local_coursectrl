@@ -2,6 +2,18 @@
 
 All notable changes to `local_coursectrl` are documented here.
 
+## [1.3.0] – CI without pins (2026121000)
+
+### Changed
+- CI: third-party test modules come from a branch per Moodle release instead of commit pins
+  (`.github/ci-matrix.json`); `mod_capquiz` has no release for Moodle 5.0 and is not installed there.
+- The subplugin contract test declares that gap in `tests/fixtures/subplugin_manifest.json`
+  (`module_missing_on`): the module must be absent exactly there and is required everywhere else.
+
+### Removed
+- `classes/local/analysis/completion_reachability_checker.php` (replaced by the completion model in
+  2026121000; listed in `db/removed_files.txt`).
+
 ## [1.4.2] – Consolidated CI and re-audit corrections (2026120902)
 
 ### Fixed

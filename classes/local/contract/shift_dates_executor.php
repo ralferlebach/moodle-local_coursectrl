@@ -545,6 +545,10 @@ trait shift_dates_executor {
                 $changed[] = $field;
                 if (!$doupdate) {
                     $fields[$field] = $this->preview_changed_field($field, $oldvalue, $newvalue, $action);
+                    if (!empty($decision['dstgap'])) {
+                        // The wall-clock time does not exist on the target day (#44, E9).
+                        $fields[$field]['dstgap'] = true;
+                    }
                 }
             }
             if ($itemcheck !== null && !empty($changed)) {
@@ -649,7 +653,8 @@ trait shift_dates_executor {
      * @return array
      */
     private function plan_payload(shift_plan $plan): array {
-        $payload = ['delta' => $plan->get_delta(), 'shiftmode' => $plan->get_mode()];
+        $payload = ['delta' => $plan->get_delta(), 'shiftmode' => $plan->get_mode(),
+            'timezone' => $plan->get_timezone_name()];
         if ($plan->get_fields() !== null) {
             $payload['fields'] = $plan->get_fields();
         }
@@ -671,7 +676,7 @@ trait shift_dates_executor {
             if ($new === $old) {
                 return ['skip' => true];
             }
-            return ['new' => $new];
+            return ['new' => $new, 'dstgap' => $plan->hits_dst_gap($old)];
         };
     }
 

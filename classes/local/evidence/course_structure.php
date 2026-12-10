@@ -50,6 +50,9 @@ final class course_structure {
     /** @var int[] cmids that are course completion criteria. */
     public readonly array $criteriacmids;
 
+    /** @var completion_model|null Full completion criteria and aggregation (#46); null in hand-built fixtures. */
+    public readonly ?completion_model $completion;
+
     /** @var string Structure revision. */
     public readonly string $revision;
 
@@ -64,6 +67,7 @@ final class course_structure {
      * @param array $groupinggroups Grouping id => group ids.
      * @param int[] $criteriacmids Course completion criteria cmids.
      * @param string $revision Structure revision.
+     * @param completion_model|null $completion Completion criteria and aggregation.
      */
     public function __construct(
         int $courseid,
@@ -72,8 +76,10 @@ final class course_structure {
         course_meta $meta,
         array $groupinggroups,
         array $criteriacmids,
-        string $revision
+        string $revision,
+        ?completion_model $completion = null
     ) {
+        $this->completion = $completion;
         $this->courseid = $courseid;
         $this->cms = $cms;
         $this->sections = $sections;
@@ -102,7 +108,7 @@ final class course_structure {
                 'name' => (string) $cm->name,
                 'modname' => (string) $cm->modname,
                 'instance' => (int) $cm->instance,
-                'sectionid' => (int) $cm->section,
+                'sectionid' => (int) $cm->sectionid,
                 'visible' => (bool) $cm->visible,
                 'availability' => $cm->availability ?: null,
                 'completion' => (int) $cm->completion,
@@ -114,7 +120,7 @@ final class course_structure {
         foreach ($modinfo->get_section_info_all() as $section) {
             $sections[(int) $section->id] = [
                 'id' => (int) $section->id,
-                'sectionnum' => (int) $section->section,
+                'sectionnum' => (int) $section->sectionnum,
                 'name' => (string) ($section->name ?? ''),
                 'visible' => (bool) $section->visible,
                 'availability' => $section->availability ?: null,
@@ -214,14 +220,19 @@ final class course_structure {
         foreach ($rows as $row) {
             $groupinggroups[(int) $row->groupingid][] = (int) $row->groupid;
         }
-        $criteria = $DB->get_fieldset_select(
-            'course_completion_criteria',
-            'moduleinstance',
-            'course = :course AND criteriatype = :type',
-            ['course' => $courseid, 'type' => 4]
-        );
+        // All criteria types and their aggregation through core's completion API (#46).
+        $completion = completion_model::load($courseid);
         $meta = course_meta::load($courseid);
-        return new self($courseid, $cms, $sections, $meta, $groupinggroups, $criteria, $meta->revision);
+        return new self(
+            $courseid,
+            $cms,
+            $sections,
+            $meta,
+            $groupinggroups,
+            $completion->activity_cmids(),
+            $meta->revision,
+            $completion
+        );
     }
 
     /**

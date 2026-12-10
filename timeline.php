@@ -36,6 +36,9 @@ require_once(__DIR__ . '/../../config.php');
 
 use local_coursectrl\local\navigation\navigation_builder;
 
+// Globals set up by config.php, declared for static analysis.
+global $OUTPUT, $PAGE;
+
 $courseid     = required_param('courseid', PARAM_INT);
 $showpastparam = optional_param('showpast', null, PARAM_INT);
 $onlywithdeps = optional_param('onlywithdeps', 0, PARAM_INT);

@@ -37,6 +37,9 @@ class entity_state {
     /** @var string Key of the recorded post-batch state inside the snapshot JSON. */
     public const AFTER_KEY = 'after';
 
+    /** @var string Snapshot component of a course module's visibility (one-click fix, #50). */
+    public const CM_VISIBILITY = 'core_cmvisibility';
+
     /**
      * Read the current state of a snapshot's entity.
      *
@@ -56,6 +59,10 @@ class entity_state {
                 'completionexpected' => (int) $cm->completionexpected,
                 'availability'       => (string) ($cm->availability ?? ''),
             ];
+        }
+        if ($component === self::CM_VISIBILITY) {
+            $visible = $DB->get_field('course_modules', 'visible', ['id' => $cmid]);
+            return $visible === false ? null : ['visible' => (int) $visible];
         }
         $adapter = $registry->get_for_component($component);
         if ($adapter === null) {

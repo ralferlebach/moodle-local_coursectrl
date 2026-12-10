@@ -38,7 +38,7 @@ namespace coursectrlmod_assign;
 /**
  * Static field descriptor source for mod_assign.
  */
-final class field_map {
+final class field_map extends \local_coursectrl\local\contract\abstract_field_map {
     /**
      * Return the date field descriptors handled by this adapter.
      *
@@ -48,50 +48,11 @@ final class field_map {
      */
     public static function get_date_fields(): array {
         return [
-            'duedate' => [
-                'name'          => 'duedate',
-                'label_key'     => 'field_duedate',
-                'sql_column'    => 'duedate',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'allowsubmissionsfromdate' => [
-                'name'          => 'allowsubmissionsfromdate',
-                'label_key'     => 'field_allowsubmissionsfromdate',
-                'sql_column'    => 'allowsubmissionsfromdate',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'cutoffdate' => [
-                'name'          => 'cutoffdate',
-                'label_key'     => 'field_cutoffdate',
-                'sql_column'    => 'cutoffdate',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'gradingduedate' => [
-                'name'          => 'gradingduedate',
-                'label_key'     => 'field_gradingduedate',
-                'sql_column'    => 'gradingduedate',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
+            'duedate' => self::date_field('duedate'),
+            'allowsubmissionsfromdate' => self::date_field('allowsubmissionsfromdate'),
+            'cutoffdate' => self::date_field('cutoffdate'),
+            'gradingduedate' => self::date_field('gradingduedate'),
         ];
-    }
-
-    /**
-     * Return only the names of fields that participate in shift_dates.
-     *
-     * @return string[]
-     */
-    public static function get_shiftable_field_names(): array {
-        $result = [];
-        foreach (self::get_date_fields() as $name => $descriptor) {
-            if (!empty($descriptor['shiftable'])) {
-                $result[] = $name;
-            }
-        }
-        return $result;
     }
 
     /**

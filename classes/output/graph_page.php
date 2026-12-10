@@ -116,7 +116,7 @@ class graph_page implements renderable, templatable {
 
         // Graph dataset — use group-filtered forward deps if a group is active.
         $graphbuilder = new graph_dataset_builder();
-        if ($filterbygroup && !empty($groupids)) {
+        if ($filterbygroup) {
             // Use unlock-only forward deps (e=1) to avoid false-positive
             // circular dependency arrows from gate-closing (e=0) conditions.
             $forwardmap = $depindex->get_unlock_forward_for_groups($groupids);

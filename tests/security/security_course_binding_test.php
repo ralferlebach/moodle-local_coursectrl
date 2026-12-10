@@ -63,12 +63,12 @@ final class security_course_binding_test extends \advanced_testcase {
         $gen = $this->getDataGenerator();
         $c1  = $gen->create_course();
         $c2  = $gen->create_course();
-        $a1  = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $a1  = $gen->create_module('assign', [
             'course'  => $c1->id,
             'name'    => 'A1',
             'duedate' => mktime(0, 0, 0, 6, 1, 2026),
         ]);
-        $a2  = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $a2  = $gen->create_module('assign', [
             'course'  => $c2->id,
             'name'    => 'A2',
             'duedate' => mktime(0, 0, 0, 6, 1, 2026),

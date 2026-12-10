@@ -53,8 +53,7 @@ final class adapter_test extends \advanced_testcase {
      */
     private function create_quiz_with_dates(): array {
         $course = $this->getDataGenerator()->create_course();
-        $generator = $this->getDataGenerator()->get_plugin_generator('mod_quiz');
-        $instance = $generator->create_instance([
+        $instance = $this->getDataGenerator()->create_module('quiz', [
             'course'    => $course->id,
             'name'      => 'Patch-021 Quiz',
             'timeopen'  => self::BASE_TIME,
@@ -202,8 +201,7 @@ final class adapter_test extends \advanced_testcase {
     public function test_preview_skips_unset_zero_dates(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $generator = $this->getDataGenerator()->get_plugin_generator('mod_quiz');
-        $instance = $generator->create_instance([
+        $instance = $this->getDataGenerator()->create_module('quiz', [
             'course'    => $course->id,
             'name'      => 'Sparse Quiz',
             'timeopen'  => self::BASE_TIME,
@@ -291,8 +289,7 @@ final class adapter_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $generator = $this->getDataGenerator()->get_plugin_generator('mod_quiz');
-        $instance = $generator->create_instance([
+        $instance = $this->getDataGenerator()->create_module('quiz', [
             'course'    => $course->id,
             'name'      => 'Sparse Quiz',
             'timeopen'  => self::BASE_TIME,

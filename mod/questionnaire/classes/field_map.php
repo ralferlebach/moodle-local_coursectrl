@@ -27,7 +27,7 @@ namespace coursectrlmod_questionnaire;
 /**
  * Static field descriptor source for mod_questionnaire.
  */
-final class field_map {
+final class field_map extends \local_coursectrl\local\contract\abstract_field_map {
     /**
      * Return the date field descriptors handled by this adapter.
      *
@@ -35,36 +35,9 @@ final class field_map {
      */
     public static function get_date_fields(): array {
         return [
-            'opendate' => [
-                'name'          => 'opendate',
-                'label_key'     => 'field_opendate',
-                'sql_column'    => 'opendate',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'closedate' => [
-                'name'          => 'closedate',
-                'label_key'     => 'field_closedate',
-                'sql_column'    => 'closedate',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
+            'opendate' => self::date_field('opendate'),
+            'closedate' => self::date_field('closedate'),
         ];
-    }
-
-    /**
-     * Return only the names of fields that participate in shift_dates.
-     *
-     * @return string[]
-     */
-    public static function get_shiftable_field_names(): array {
-        $result = [];
-        foreach (self::get_date_fields() as $name => $descriptor) {
-            if (!empty($descriptor['shiftable'])) {
-                $result[] = $name;
-            }
-        }
-        return $result;
     }
 
     /**

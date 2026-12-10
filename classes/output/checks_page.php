@@ -499,6 +499,7 @@ class checks_page implements renderable, templatable {
         array $cmobjects = [],
         array $sections = []
     ): array {
+        $runner = null;
         if ($this->freshrun) {
             $runner = new risk_assessment_runner();
             $items = $runner->run($cms, $depindex, $datesbycm, $courseid, $sections);
@@ -518,7 +519,7 @@ class checks_page implements renderable, templatable {
         $unclear = count(array_filter($items, fn ($i) => ($i['status'] ?? '') === 'unknown'));
         $info = count(array_filter($items, fn ($i) => ($i['status'] ?? '') === 'not_applicable'));
         $worth = count($items) - $critical - $unclear - $info;
-        $coverage = $this->freshrun && isset($runner) ? $runner->get_last_coverage()
+        $coverage = $runner !== null ? $runner->get_last_coverage()
             : risk_assessment_runner::coverage_of($items);
         $legacy = (bool) array_filter($items, fn ($i) => !empty($i['legacy']));
 
@@ -1149,6 +1150,21 @@ class checks_page implements renderable, templatable {
             return [
                 get_string('risk_completion_unreachable', 'local_coursectrl', $a),
                 get_string('consistency_action_r1_not_accessible', 'local_coursectrl'),
+            ];
+        }
+
+        if ($type === 'completion_unknown') {
+            // Criteria that are not examined are not reported as reachable (#46).
+            $a = new \stdClass();
+            $a->unknown = $item['message_params']['unknown'] ?? 0;
+            $a->total = $item['message_params']['total'] ?? 1;
+            $a->types = implode(', ', array_map(
+                fn ($t) => get_string('completion_criteriatype_' . (int) $t, 'local_coursectrl'),
+                (array) ($item['message_params']['types'] ?? [])
+            )) ?: get_string('completion_criteriatype_6', 'local_coursectrl');
+            return [
+                get_string('risk_completion_unknown', 'local_coursectrl', $a),
+                get_string('risk_completion_unknown_action', 'local_coursectrl'),
             ];
         }
 

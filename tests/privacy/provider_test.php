@@ -200,7 +200,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $contextlist = $this->make_contextlist($user, $context);
         provider::export_user_data($contextlist);
 
-        $data = writer::with_context($context)->get_data(
+        $data = $this->test_writer($context)->get_data(
             [get_string('privacy:path:batches', 'local_coursectrl')]
         );
         $this->assertNotEmpty($data->batches);
@@ -222,7 +222,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $contextlist = $this->make_contextlist($user, $context);
         provider::export_user_data($contextlist);
 
-        $systemwriter = writer::with_context(\context_system::instance());
+        $systemwriter = $this->test_writer(\context_system::instance());
         $prefs = $systemwriter->get_user_preferences('local_coursectrl');
         $this->assertNotEmpty($prefs);
         $this->assertObjectHasProperty('local_coursectrl_showcalendar', $prefs);
@@ -506,10 +506,24 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         // Exporting a user that has no batch records must produce no export data.
         // text_hit data is course-level and must not appear in the user export.
         $context = \context_course::instance($course->id);
-        $writer  = writer::with_context($context);
+        $writer  = $this->test_writer($context);
         $this->assertFalse(
             $writer->has_any_data(),
             'No user-specific data should be exported for text_hit/risk tables'
         );
+    }
+
+    /**
+     * The privacy test content writer for a context (the test API provides get_data() etc.).
+     *
+     * @param \context $context Context.
+     * @return \core_privacy\tests\request\content_writer
+     */
+    private function test_writer(\context $context): \core_privacy\tests\request\content_writer {
+        $writer = writer::with_context($context);
+        if (!$writer instanceof \core_privacy\tests\request\content_writer) {
+            throw new \coding_exception('privacy tests require the test content writer');
+        }
+        return $writer;
     }
 }

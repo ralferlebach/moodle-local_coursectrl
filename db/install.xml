@@ -20,6 +20,7 @@
                COMMENT="pending | previewed | executed | rolled_back | failed"/>
         <FIELD NAME="timecreated"  TYPE="int"  LENGTH="10" NOTNULL="true"/>
         <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="sideeffectsjson" TYPE="text" NOTNULL="false" COMMENT="Side effects that did not complete (calendar refresh failures and their retry state)"/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>

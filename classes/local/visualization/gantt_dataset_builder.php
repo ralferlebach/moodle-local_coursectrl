@@ -115,8 +115,7 @@ class gantt_dataset_builder {
                         ? (string) $entry['fieldlabel']
                         : $this->localised_field_label(
                             (string) $entry['field'],
-                            (string) ($entry['modname'] ?? ''),
-                            'cm'
+                            (string) ($entry['modname'] ?? '')
                         ),
                     'timestamp' => $ts,
                     'formatted' => userdate($ts, $datetimefmt),
@@ -267,8 +266,7 @@ class gantt_dataset_builder {
                         ? (string) $entry['fieldlabel']
                         : $this->localised_field_label(
                             (string) $entry['field'],
-                            (string) ($entry['modname'] ?? ''),
-                            'cm'
+                            (string) ($entry['modname'] ?? '')
                         ),
                     'timestamp'  => $ts,
                     'formatted'  => userdate($ts, $datetimefmt),
@@ -456,8 +454,7 @@ class gantt_dataset_builder {
                                 ? (string) $entry['fieldlabel']
                                 : $this->localised_field_label(
                                     (string) $entry['field'],
-                                    (string) ($entry['modname'] ?? ''),
-                                    'cm'
+                                    (string) ($entry['modname'] ?? '')
                                 ),
                             'timestamp'  => $sts,
                             'formatted'  => userdate($sts, $datetimefmt),

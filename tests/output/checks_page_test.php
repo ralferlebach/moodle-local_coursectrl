@@ -286,7 +286,7 @@ final class checks_page_test extends \advanced_testcase {
 
         // Create an activity with a past duedate + completion so the runner.
         // Produces at least one risk item that gets persisted.
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'duedate' => mktime(0, 0, 0, 1, 1, 2020),
             'completion' => 2,

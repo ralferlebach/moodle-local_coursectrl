@@ -237,7 +237,7 @@ final class shift_execution_test extends \advanced_testcase {
         (new batch_manager())->execute(
             (int) $course->id,
             'shift_dates',
-            ['delta' => 7 * DAYSECS],
+            ['delta' => 7 * DAYSECS, 'shiftmode' => 'calendar'],
             [(int) $assign->cmid],
             (int) $USER->id
         );

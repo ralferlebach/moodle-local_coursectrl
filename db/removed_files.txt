@@ -5,3 +5,4 @@
 .github/workflows/moodle-plugin-ci-main.yml
 .github/workflows/playwright.yml
 RELEASE-MANIFEST.json
+classes/local/analysis/completion_reachability_checker.php

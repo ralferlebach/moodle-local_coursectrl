@@ -45,6 +45,9 @@ use local_coursectrl\local\simulation\scenario_store;
 use local_coursectrl\local\simulation\simulation_controller;
 use local_coursectrl\output\checks_page;
 
+// Globals set up by config.php, declared for static analysis.
+global $OUTPUT, $PAGE;
+
 $courseid = required_param('courseid', PARAM_INT);
 $tab      = optional_param('tab', 'consistency', PARAM_ALPHANUMEXT);
 $run      = optional_param('run', 0, PARAM_INT);

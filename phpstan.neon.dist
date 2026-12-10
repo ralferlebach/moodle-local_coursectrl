@@ -3,9 +3,10 @@
 # Analyses the plugin as installed into a Moodle tree with its pinned siblings. Classes come
 # from Moodle's own autoloader (including renamed legacy classes such as context_course) and
 # Composer's autoloader (PHPUnit, Behat); global functions from the scanned core directories.
-# Level 0; no baseline and no ignoreErrors, so every finding is a real status.
+# Level 3 (measured 0-6 per plugin, session 026: the highest level whose findings are fixed);
+# no baseline and no ignoreErrors, so every finding is a real status.
 parameters:
-    level: 0
+    level: 3
     paths:
         - %env.PHPSTAN_PLUGIN_DIR%
     excludePaths:
@@ -13,6 +14,12 @@ parameters:
             - */tests/playwright/*
             - */node_modules/*
             - */amd/*
+        # Moodle fragments that core includes inside a function with pre-set locals
+        # ($plugin, $ADMIN, $hassiteconfig). They declare data, not logic; their contract is
+        # checked by moodle-plugin-ci validate/phpdoc. Excluded from analysis, not suppressed.
+        analyse:
+            - */version.php
+            - */settings.php
     scanDirectories:
         - %env.MOODLE_DIRROOT%/lib
         - %env.MOODLE_DIRROOT%/course

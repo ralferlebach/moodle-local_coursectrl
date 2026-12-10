@@ -38,44 +38,14 @@ use local_coursectrl\local\dto\preview_change;
  * @covers     \local_coursectrl\external\preview_bulk_action
  */
 final class preview_manager_test extends \advanced_testcase {
+    use \local_coursectrl\tests\mixed_course_trait;
+
     /** @var int Reference timestamp used by all date-bearing fixtures. */
     private const BASE_TIME = 1700000000;
 
     /** @var int One-day delta in seconds. */
     private const ONE_DAY = 86400;
 
-    /**
-     * Helper that creates a course with one assign, one quiz and one
-     * feedback instance, all with valid timeopen / due dates set.
-     *
-     * @return array{courseid: int, assign_cmid: int, quiz_cmid: int, feedback_cmid: int}
-     */
-    private function create_mixed_course(): array {
-        $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
-            'course'   => $course->id,
-            'name'     => 'A1',
-            'duedate'  => self::BASE_TIME,
-        ]);
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
-            'course'    => $course->id,
-            'name'      => 'Q1',
-            'timeopen'  => self::BASE_TIME,
-            'timeclose' => self::BASE_TIME + self::ONE_DAY,
-        ]);
-        $feedback = $this->getDataGenerator()->get_plugin_generator('mod_feedback')->create_instance([
-            'course'    => $course->id,
-            'name'      => 'F1',
-            'timeopen'  => self::BASE_TIME,
-            'timeclose' => self::BASE_TIME + self::ONE_DAY,
-        ]);
-        return [
-            'courseid'      => (int)$course->id,
-            'assign_cmid'   => (int)$assign->cmid,
-            'quiz_cmid'     => (int)$quiz->cmid,
-            'feedback_cmid' => (int)$feedback->cmid,
-        ];
-    }
 
     /**
      * Single-adapter call: build with one assign cmid produces a single
@@ -277,7 +247,7 @@ final class preview_manager_test extends \advanced_testcase {
     }
 
     /**
-     * The preview result echoes back action and payload for downstream
+     * The preview result echoes back action and pinned payload for downstream
      * consumers (UI, batch_manager) that need to bind a preview to its
      * intended execute call.
      * @return void
@@ -293,7 +263,11 @@ final class preview_manager_test extends \advanced_testcase {
             [$fixture['assign_cmid']]
         );
         $this->assertSame('shift_dates', $result['action']);
-        $this->assertSame(['delta' => 12345], $result['payload']);
+        // The echoed payload is pinned: mode (default elapsed time) and the plan's zone (#44).
+        $this->assertSame(
+            ['delta' => 12345, 'shiftmode' => 'seconds', 'timezone' => \core_date::get_user_timezone()],
+            $result['payload']
+        );
     }
 
     // Target-based preview tests.
@@ -373,30 +347,7 @@ final class preview_manager_test extends \advanced_testcase {
      * @return void
      */
     public function test_target_preview_merged_adapter_and_cm_for_same_cmid(): void {
-        $this->resetAfterTest();
-        global $DB;
-        $fixture = $this->create_mixed_course();
-        $DB->set_field('course_modules', 'completionexpected', self::BASE_TIME, ['id' => $fixture['assign_cmid']]);
-
-        $manager = new preview_manager();
-        $payload = [
-            'delta'   => self::ONE_DAY,
-            'targets' => [
-                [
-                    'cmid' => $fixture['assign_cmid'],
-                    'source' => 'adapter',
-                    'field' => 'duedate',
-                    'timestamp' => self::BASE_TIME,
-                ],
-                [
-                    'cmid' => $fixture['assign_cmid'],
-                    'source' => 'cm',
-                    'field' => 'completionexpected',
-                    'timestamp' => self::BASE_TIME,
-                ],
-            ],
-        ];
-        $result = $manager->build($fixture['courseid'], 'shift_dates', $payload);
+        $result = $this->build_adapter_and_cm_targets_for_one_cmid();
 
         // Both fields must survive — no silent overwrite.
         $this->assertCount(1, $result['changes'], 'Single CMID must produce one merged preview change');
@@ -411,30 +362,7 @@ final class preview_manager_test extends \advanced_testcase {
      * @return void
      */
     public function test_target_preview_summary_total_equals_unique_cmids(): void {
-        $this->resetAfterTest();
-        global $DB;
-        $fixture = $this->create_mixed_course();
-        $DB->set_field('course_modules', 'completionexpected', self::BASE_TIME, ['id' => $fixture['assign_cmid']]);
-
-        $manager = new preview_manager();
-        $payload = [
-            'delta'   => self::ONE_DAY,
-            'targets' => [
-                [
-                    'cmid' => $fixture['assign_cmid'],
-                    'source' => 'adapter',
-                    'field' => 'duedate',
-                    'timestamp' => self::BASE_TIME,
-                ],
-                [
-                    'cmid' => $fixture['assign_cmid'],
-                    'source' => 'cm',
-                    'field' => 'completionexpected',
-                    'timestamp' => self::BASE_TIME,
-                ],
-            ],
-        ];
-        $result = $manager->build($fixture['courseid'], 'shift_dates', $payload);
+        $result = $this->build_adapter_and_cm_targets_for_one_cmid();
 
         // Two targets for the same CMID → total = 1 unique CMID.
         $this->assertSame(1, $result['summary']['total']);
@@ -457,12 +385,12 @@ final class preview_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'ActivityA',
             'duedate' => self::BASE_TIME,
         ]);
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $quiz = $this->getDataGenerator()->create_module('quiz', [
             'course'   => $course->id,
             'name'     => 'ActivityB',
             'timeopen' => self::BASE_TIME + self::ONE_DAY,
@@ -510,5 +438,26 @@ final class preview_manager_test extends \advanced_testcase {
             $previewcmids,
             'ActivityB (depends on A via completion) must appear in preview when followdeps is set'
         );
+    }
+
+    /**
+     * Preview one assign with an adapter target (duedate) and a CM target (completionexpected).
+     *
+     * @return array preview_manager::build() result.
+     */
+    private function build_adapter_and_cm_targets_for_one_cmid(): array {
+        global $DB;
+        $this->resetAfterTest();
+        $fixture = $this->create_mixed_course();
+        $DB->set_field('course_modules', 'completionexpected', self::BASE_TIME, ['id' => $fixture['assign_cmid']]);
+        $target = ['cmid' => $fixture['assign_cmid'], 'timestamp' => self::BASE_TIME];
+        $payload = [
+            'delta'   => self::ONE_DAY,
+            'targets' => [
+                $target + ['source' => 'adapter', 'field' => 'duedate'],
+                $target + ['source' => 'cm', 'field' => 'completionexpected'],
+            ],
+        ];
+        return (new preview_manager())->build($fixture['courseid'], 'shift_dates', $payload);
     }
 }

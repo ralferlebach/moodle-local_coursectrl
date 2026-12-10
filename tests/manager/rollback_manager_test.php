@@ -298,11 +298,7 @@ final class rollback_manager_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
-        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $due = mktime(12, 0, 0, 6, 1, 2026);
-        $expected = mktime(12, 0, 0, 6, 2, 2026);
-        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id,
-            'duedate' => $due, 'completion' => COMPLETION_TRACKING_MANUAL, 'completionexpected' => $expected]);
+        [$course, $assign, $due, $expected] = $this->create_assign_with_completion_date();
 
         $batchid = (new batch_manager())->execute(
             (int) $course->id,
@@ -556,11 +552,7 @@ final class rollback_manager_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
-        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $due = mktime(12, 0, 0, 6, 1, 2026);
-        $expected = mktime(12, 0, 0, 6, 2, 2026);
-        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id,
-            'duedate' => $due, 'completion' => COMPLETION_TRACKING_MANUAL, 'completionexpected' => $expected]);
+        [$course, $assign, $due, $expected] = $this->create_assign_with_completion_date();
         $batchid = (new batch_manager())->execute(
             (int) $course->id,
             'shift_dates',
@@ -748,5 +740,19 @@ final class rollback_manager_test extends \advanced_testcase {
         }
         $this->assertSame($batches, $DB->count_records('local_coursectrl_batch'));
         $this->assertSame(mktime(9, 0, 0, 6, 1, 2026), (int) $DB->get_field('assign', 'duedate', ['id' => $assign->id]));
+    }
+
+    /**
+     * Course with completion and one assign with due date and expected completion date.
+     *
+     * @return array [course, assign, duedate, completionexpected]
+     */
+    private function create_assign_with_completion_date(): array {
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $due = mktime(12, 0, 0, 6, 1, 2026);
+        $expected = mktime(12, 0, 0, 6, 2, 2026);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id,
+            'duedate' => $due, 'completion' => COMPLETION_TRACKING_MANUAL, 'completionexpected' => $expected]);
+        return [$course, $assign, $due, $expected];
     }
 }

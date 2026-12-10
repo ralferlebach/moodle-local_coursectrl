@@ -52,6 +52,15 @@ final class course_meta {
     /** @var array<int, int[]> Grouping id => group ids (groupings derive from groups). */
     public readonly array $groupinggroups;
 
+    /** @var array<int, array> Every grade item of the course by id (course, category and module items, #47). */
+    public readonly array $gradeitems;
+
+    /** @var array<int, int[]> Grade item ids per cmid in item-number order. */
+    public readonly array $gradeitemsbycmid;
+
+    /** @var int Course total grade item id (0 when the course has none yet). */
+    public readonly int $courseitemid;
+
     /**
      * Constructor.
      *
@@ -63,6 +72,9 @@ final class course_meta {
      * @param int[] $groupingids Grouping ids.
      * @param string $revision Structure revision.
      * @param array $groupinggroups Grouping id => group ids.
+     * @param array $gradeitems Every grade item by id.
+     * @param array $gradeitemsbycmid Grade item ids per cmid.
+     * @param int $courseitemid Course total item id.
      */
     public function __construct(
         int $courseid,
@@ -72,8 +84,14 @@ final class course_meta {
         array $groupids,
         array $groupingids,
         string $revision,
-        array $groupinggroups = []
+        array $groupinggroups = [],
+        array $gradeitems = [],
+        array $gradeitemsbycmid = [],
+        int $courseitemid = 0
     ) {
+        $this->gradeitems = $gradeitems;
+        $this->gradeitemsbycmid = $gradeitemsbycmid;
+        $this->courseitemid = $courseitemid;
         $this->courseid = $courseid;
         $this->cmmeta = $cmmeta;
         $this->gradeitemmap = $gradeitemmap;
@@ -123,6 +141,44 @@ final class course_meta {
             $gradeitemmap[(int) $row->id] = $info;
             $gradeinfobycmid[$cmid] = $info;
         }
+        // Every grade item of the course, including course, category and secondary module items,
+        // and each activity's items in item-number order (#47). The maps above stay the per-activity
+        // main item for the simulation.
+        $gradeitems = [];
+        $gradeitemsbycmid = [];
+        $courseitemid = 0;
+        $allitems = $DB->get_records_sql(
+            "SELECT gi.id, gi.itemtype, gi.itemmodule, gi.iteminstance, gi.itemnumber, gi.gradetype, gi.scaleid,
+                    gi.grademin, gi.grademax, gi.gradepass, gi.hidden, gi.locked, cm.id AS cmid
+               FROM {grade_items} gi
+          LEFT JOIN {modules} m ON m.name = gi.itemmodule AND gi.itemtype = 'mod'
+          LEFT JOIN {course_modules} cm ON cm.module = m.id AND cm.instance = gi.iteminstance AND cm.course = gi.courseid
+              WHERE gi.courseid = :courseid
+           ORDER BY gi.itemnumber, gi.id",
+            ['courseid' => $courseid]
+        );
+        foreach ($allitems as $item) {
+            $itemcmid = $item->cmid !== null ? (int) $item->cmid : null;
+            $gradeitems[(int) $item->id] = [
+                'gradeitemid' => (int) $item->id,
+                'itemtype' => (string) $item->itemtype,
+                'cmid' => $itemcmid,
+                'itemnumber' => (int) $item->itemnumber,
+                'gradetype' => (int) $item->gradetype,
+                'scaleid' => (int) $item->scaleid,
+                'grademin' => (float) $item->grademin,
+                'grademax' => (float) $item->grademax,
+                'gradepass' => (float) $item->gradepass,
+                'hidden' => (int) $item->hidden,
+                'locked' => (int) $item->locked,
+            ];
+            if ($itemcmid !== null) {
+                $gradeitemsbycmid[$itemcmid][] = (int) $item->id;
+            }
+            if ($item->itemtype === 'course') {
+                $courseitemid = (int) $item->id;
+            }
+        }
         $cmmeta = [];
         foreach ($cms as $cm) {
             $cmmeta[(int) $cm->id] = self::meta_for(
@@ -146,7 +202,10 @@ final class course_meta {
             $groupids,
             $groupingids,
             $revision,
-            $groupinggroups
+            $groupinggroups,
+            $gradeitems,
+            $gradeitemsbycmid,
+            $courseitemid
         );
     }
 

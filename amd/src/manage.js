@@ -24,7 +24,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define(['local_coursectrl/shift_workflow'], function(ShiftWorkflow) {
+define(['local_coursectrl/shift_workflow', 'local_coursectrl/delta_input'], function(ShiftWorkflow, DeltaInput) {
 
     /**
      * Show the manage shift modal.
@@ -144,47 +144,39 @@ define(['local_coursectrl/shift_workflow'], function(ShiftWorkflow) {
                 e.preventDefault();
             });
 
+            var daysEl = root.querySelector('#coursectrl-delta-days');
+            var hoursEl = root.querySelector('#coursectrl-delta-hours');
+            // Bound once: a second binding per click executed the shift once per earlier opening.
+            var workflow = ShiftWorkflow.run({
+                modal: shiftModal,
+                form: shiftForm,
+                courseid: parseInt(courseid, 10),
+                getCmids: function() {
+                    return Array.from(
+                        root.querySelectorAll('input[name="cmids[]"]:checked')
+                    ).map(function(cb) {
+                        return parseInt(cb.value, 10);
+                    });
+                },
+                getDelta: function() {
+                    return DeltaInput.fromInputs(daysEl, hoursEl, root.querySelector('#coursectrl-delta-minutes'));
+                },
+                getScanText: true,
+                onComplete: function() {
+                    closeModal(shiftModal);
+                    location.reload();
+                },
+            });
+
             submitBtn.addEventListener('click', function(e) {
                 e.preventDefault();
-                var selected = Array.from(
-                    root.querySelectorAll('input[name="cmids[]"]:checked')
-                ).map(function(cb) {
-                    return parseInt(cb.value, 10);
-                });
-
+                var selected = root.querySelectorAll('input[name="cmids[]"]:checked');
                 if (selected.length === 0) {
                     return;
                 }
-
-                var daysEl = root.querySelector('#coursectrl-delta-days');
-                var hoursEl = root.querySelector('#coursectrl-delta-hours');
-
                 openModal(shiftModal);
-
-                ShiftWorkflow.run({
-                    modal: shiftModal,
-                    form: shiftForm,
-                    courseid: parseInt(courseid, 10),
-                    getCmids: function() {
-                        return Array.from(
-                            root.querySelectorAll('input[name="cmids[]"]:checked')
-                        ).map(function(cb) {
-                            return parseInt(cb.value, 10);
-                        });
-                    },
-                    getDelta: function() {
-                        var d = parseInt((daysEl && daysEl.value) || '0', 10);
-                        var h = parseInt((hoursEl && hoursEl.value) || '0', 10);
-                        var minutesEl = root.querySelector('#coursectrl-delta-minutes');
-                        var m = parseInt((minutesEl && minutesEl.value) || '0', 10);
-                        return (d * 86400) + (h * 3600) + (m * 60);
-                    },
-                    getScanText: true,
-                    onComplete: function() {
-                        closeModal(shiftModal);
-                        location.reload();
-                    },
-                });
+                // The configuration lives on the page: show the preview right away (#42).
+                workflow.preview();
             });
 
             // Close modal on cancel buttons.

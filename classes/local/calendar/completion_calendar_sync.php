@@ -40,10 +40,25 @@ final class completion_calendar_sync {
      * @return int Number of course modules processed.
      */
     public static function sync(array $cmids): int {
+        $report = self::sync_report($cmids);
+        foreach ($report['failed'] as $cmid => $message) {
+            debugging('Course Control Hub: completion event sync failed for cm ' . $cmid . ': ' . $message, DEBUG_DEVELOPER);
+        }
+        return $report['synced'];
+    }
+
+    /**
+     * Synchronise and report per course module, so that callers can record and retry failures (#53).
+     *
+     * @param int[] $cmids Course module ids.
+     * @return array{synced: int, failed: array<int, string>} Failed cmids with the error message.
+     */
+    public static function sync_report(array $cmids): array {
         global $DB;
         $cmids = array_values(array_unique(array_filter(array_map('intval', $cmids))));
+        $report = ['synced' => 0, 'failed' => []];
         if (empty($cmids)) {
-            return 0;
+            return $report;
         }
         [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
         $rows = $DB->get_records_sql(
@@ -53,7 +68,6 @@ final class completion_calendar_sync {
               WHERE cm.id $insql",
             $params
         );
-        $count = 0;
         foreach ($rows as $row) {
             try {
                 \core_completion\api::update_completion_date_event(
@@ -62,12 +76,11 @@ final class completion_calendar_sync {
                     (int) $row->instance,
                     (int) $row->completionexpected
                 );
-                $count++;
+                $report['synced']++;
             } catch (\Throwable $e) {
-                debugging('Course Control Hub: completion event sync failed for cm ' . $row->id . ': '
-                    . $e->getMessage(), DEBUG_DEVELOPER);
+                $report['failed'][(int) $row->id] = $e->getMessage();
             }
         }
-        return $count;
+        return $report;
     }
 }

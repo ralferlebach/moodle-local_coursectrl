@@ -205,4 +205,28 @@ class adapter extends abstract_activity_adapter {
         }
         return $results;
     }
+
+    /**
+     * Questionnaire has no questionnaire_refresh_events(); its open/close events are rebuilt by
+     * its own set-events function (#53). The completion event follows core.
+     *
+     * @param \stdClass $instance Questionnaire record.
+     * @param \stdClass $cm Course module record.
+     * @return void
+     */
+    protected function refresh_module_events(\stdClass $instance, \stdClass $cm): void {
+        global $CFG;
+        // Third-party module, two generations: questionnaire 5.x has instance_admin::set_events(),
+        // older releases the global questionnaire_set_events() in locallib.php.
+        $setevents = ['\\mod_questionnaire\\instance_admin', 'set_events'];
+        if (!is_callable($setevents)) {
+            require_once($CFG->dirroot . '/mod/questionnaire/locallib.php');
+            $setevents = 'questionnaire_set_events';
+        }
+        if (!is_callable($setevents)) {
+            throw new \coding_exception('No calendar event function found in mod_questionnaire');
+        }
+        call_user_func($setevents, $instance);
+        parent::refresh_module_events($instance, $cm);
+    }
 }

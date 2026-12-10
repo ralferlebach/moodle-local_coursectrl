@@ -38,7 +38,6 @@ use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\analysis\group_profile_extractor;
 use local_coursectrl\local\analysis\cascade_analyzer;
 use local_coursectrl\local\analysis\finding_deduplicator;
-use local_coursectrl\local\analysis\completion_reachability_checker;
 
 /**
  * Orchestrates the full risk assessment pipeline for a course.
@@ -65,8 +64,6 @@ class risk_assessment_runner {
     /** @var finding_deduplicator */
     private finding_deduplicator $deduplicator;
 
-    /** @var completion_reachability_checker Deprecated, kept for API compatibility. */
-    private completion_reachability_checker $completionchecker;
 
     /** @var array Coverage of the last run: profiles, truncation, time base. */
     private array $lastcoverage = [];
@@ -82,7 +79,6 @@ class risk_assessment_runner {
      * @param group_profile_extractor|null  $profileextractor  Optional override.
      * @param cascade_analyzer|null         $cascadeanalyzer   Optional override.
      * @param finding_deduplicator|null          $deduplicator       Optional override.
-     * @param completion_reachability_checker|null $completionchecker Optional override.
      */
     public function __construct(
         ?dead_end_detector $deadenddetector = null,
@@ -92,8 +88,7 @@ class risk_assessment_runner {
         ?deep_journey_simulator $journeysimulator = null,
         ?group_profile_extractor $profileextractor = null,
         ?cascade_analyzer $cascadeanalyzer = null,
-        ?finding_deduplicator $deduplicator = null,
-        ?completion_reachability_checker $completionchecker = null
+        ?finding_deduplicator $deduplicator = null
     ) {
         $maxdepth = (int)(get_config('local_coursectrl', 'risk_maxdepth') ?: 10);
         $this->deadenddetector = $deadenddetector ?? new dead_end_detector($maxdepth);
@@ -105,7 +100,6 @@ class risk_assessment_runner {
         $this->profileextractor = $profileextractor ?? new group_profile_extractor();
         $this->cascadeanalyzer = $cascadeanalyzer ?? new cascade_analyzer();
         $this->deduplicator = $deduplicator ?? new finding_deduplicator();
-        $this->completionchecker = $completionchecker ?? new completion_reachability_checker();
     }
 
     /**

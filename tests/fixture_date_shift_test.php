@@ -67,7 +67,7 @@ final class fixture_date_shift_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $gen = $this->getDataGenerator();
 
-        $assign = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $gen->create_module('assign', [
             'course' => $course->id,
             'name' => 'Testaufgabe',
             'allowsubmissionsfromdate' => self::T_BASE,
@@ -75,7 +75,7 @@ final class fixture_date_shift_test extends \advanced_testcase {
             'cutoffdate' => self::T_BASE + self::WEEK * 2,
             'completion' => 2,
         ]);
-        $quiz = $gen->get_plugin_generator('mod_quiz')->create_instance([
+        $quiz = $gen->create_module('quiz', [
             'course' => $course->id,
             'name' => 'Testquiz',
             'timeopen' => self::T_BASE,

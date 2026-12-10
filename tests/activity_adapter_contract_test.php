@@ -49,15 +49,15 @@ final class activity_adapter_contract_test extends \advanced_testcase {
     }
 
     /**
-     * The interface must define exactly 14 methods. Additions require a
+     * The interface must define exactly 15 methods. Additions require a
      * deliberate update of this number so that API changes are visible.
      */
     public function test_interface_method_count(): void {
         $ref = new \ReflectionClass(self::IFACE);
         $this->assertCount(
-            14,
+            15,
             $ref->getMethods(),
-            'activity_adapter must expose exactly 14 methods.'
+            'activity_adapter must expose exactly 15 methods.'
         );
     }
 
@@ -73,6 +73,7 @@ final class activity_adapter_contract_test extends \advanced_testcase {
             'get_supported_fields' => ['params' => 0, 'return' => 'array', 'static' => false],
             'get_instances_for_course' => ['params' => 2, 'return' => 'array', 'static' => false],
             'describe_instance' => ['params' => 1, 'return' => 'array', 'static' => false],
+            'describe_instances' => ['params' => 1, 'return' => 'array', 'static' => false],
             'validate_action' => ['params' => 3, 'return' => 'array', 'static' => false],
             'preview_action' => ['params' => 3, 'return' => 'array', 'static' => false],
             'execute_action' => ['params' => 4, 'return' => 'array', 'static' => false],

@@ -112,8 +112,10 @@ final class fixture_simulation_test extends \advanced_testcase {
     public function test_cm_without_restrictions_accessible(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course->id, 'completion' => 2]);
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            ['course' => $course->id, 'completion' => 2]
+        );
 
         $cms = $this->get_cms($course->id);
         $state = new learner_state(self::T_FUTURE, [], [], []);
@@ -132,8 +134,10 @@ final class fixture_simulation_test extends \advanced_testcase {
         $this->resetAfterTest();
         global $DB;
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course->id, 'completion' => 2, 'visible' => 0]);
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            ['course' => $course->id, 'completion' => 2, 'visible' => 0]
+        );
 
         $cms = $this->get_cms($course->id);
         $state = new learner_state(self::T_FUTURE, [], [], []);
@@ -197,10 +201,14 @@ final class fixture_simulation_test extends \advanced_testcase {
         global $DB;
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $gen = $this->getDataGenerator();
-        $prereq = $gen->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course->id, 'completion' => 2]);
-        $dependent = $gen->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course->id, 'completion' => 2]);
+        $prereq = $gen->create_module(
+            'assign',
+            ['course' => $course->id, 'completion' => 2]
+        );
+        $dependent = $gen->create_module(
+            'assign',
+            ['course' => $course->id, 'completion' => 2]
+        );
         $DB->set_field(
             'course_modules',
             'availability',
@@ -225,8 +233,10 @@ final class fixture_simulation_test extends \advanced_testcase {
         global $DB;
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course->id, 'completion' => 2]);
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            ['course' => $course->id, 'completion' => 2]
+        );
         $DB->set_field(
             'course_modules',
             'availability',
@@ -289,8 +299,10 @@ final class fixture_simulation_test extends \advanced_testcase {
         $this->resetAfterTest();
         global $DB;
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course->id, 'completion' => 2]);
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            ['course' => $course->id, 'completion' => 2]
+        );
 
         $DB->set_field(
             'course_modules',
@@ -316,8 +328,10 @@ final class fixture_simulation_test extends \advanced_testcase {
         $this->resetAfterTest();
         global $DB;
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course->id, 'completion' => 2]);
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            ['course' => $course->id, 'completion' => 2]
+        );
 
         $DB->set_field(
             'course_modules',
@@ -347,8 +361,10 @@ final class fixture_simulation_test extends \advanced_testcase {
     public function test_simulation_result_has_required_keys(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course->id, 'completion' => 2]);
+        $this->getDataGenerator()->create_module(
+            'assign',
+            ['course' => $course->id, 'completion' => 2]
+        );
 
         $cms = $this->get_cms($course->id);
         $state = new learner_state(self::T_FUTURE, [], [], []);

@@ -41,7 +41,7 @@
 namespace local_coursectrl\manager;
 
 use local_coursectrl\event\batch_rolled_back;
-use local_coursectrl\local\calendar\completion_calendar_sync;
+use local_coursectrl\local\calendar\calendar_refresh;
 use local_coursectrl\local\contract\restore_result;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
@@ -154,8 +154,10 @@ class rollback_manager {
      *     error: string,
      *     restored: int,
      *     failed: int,
+     *     calendarpending?: int,
      *     items: array
      * }
+     *     calendarpending: course modules whose calendar refresh failed and is retried (#53).
      */
     public function rollback_batch(int $courseid, int $batchid, int $userid): array {
         // Concurrent rollbacks or a batch running on the same course must not interleave with
@@ -282,7 +284,8 @@ class rollback_manager {
 
         // Caches and calendar events follow the committed state.
         rebuild_course_cache($courseid, true);
-        $this->refresh_calendars($calendar, $cms);
+        // Failures are recorded on the batch and retried, never hidden (#53).
+        $calendarfailures = calendar_refresh::run($calendar, array_keys($cms), $batchid, 'rollback');
 
         $rolledbackevent = batch_rolled_back::create([
             'context'  => \context_course::instance((int) $batchrecord->courseid),
@@ -298,6 +301,7 @@ class rollback_manager {
             'error'    => '',
             'restored' => $restored,
             'failed'   => 0,
+            'calendarpending' => count(array_merge(...array_column($calendarfailures, 'cmids'))),
             'items'    => $items,
         ];
     }
@@ -321,7 +325,8 @@ class rollback_manager {
             $component = (string) $snap->component;
             if (
                 !is_array($state) || !isset($cms[(int) $snap->entityid])
-                || ($component !== 'core_coursemodule' && $this->registry->get_for_component($component) === null)
+                || (!in_array($component, ['core_coursemodule', entity_state::CM_VISIBILITY], true)
+                    && $this->registry->get_for_component($component) === null)
             ) {
                 // Unreadable or foreign snapshots and missing adapters fail later with their own reason.
                 continue;
@@ -388,6 +393,7 @@ class rollback_manager {
      * @return array{item: array, adapter: ?\local_coursectrl\local\contract\activity_adapter}
      */
     private function restore_snapshot(int $courseid, \stdClass $snap, array $cms): array {
+        global $CFG;
         $component = (string) $snap->component;
         $entityid = (int) $snap->entityid;
         $item = ['entityid' => $entityid, 'component' => $component, 'status' => restore_result::FAILED, 'message' => ''];
@@ -405,6 +411,17 @@ class rollback_manager {
             return $fail('cm_not_in_course');
         }
 
+        if ($component === entity_state::CM_VISIBILITY) {
+            // Undo of the checks page's "show" fix (#50): the previous visibility comes back.
+            if (!array_key_exists('visible', $state) || !in_array((int) $state['visible'], [0, 1], true)) {
+                return $fail('invalid_snapshot');
+            }
+            require_once($CFG->dirroot . '/course/lib.php');
+            set_coursemodule_visible((int) $cm->id, (int) $state['visible']);
+            $item['status'] = restore_result::RESTORED;
+            $item['message'] = entity_state::CM_VISIBILITY;
+            return ['item' => $item, 'adapter' => null];
+        }
         if ($component === 'core_coursemodule') {
             $result = $this->restore_core_coursemodule($cm, $state);
             $item['status'] = $result['status'];
@@ -524,24 +541,6 @@ class rollback_manager {
             }
         }
         return true;
-    }
-
-    /**
-     * Refresh module and completion calendar events after a committed rollback.
-     *
-     * @param array                  $calendar Map component => {adapter, cmids}.
-     * @param \stdClass[]  $cms      Course modules by cmid.
-     * @return void
-     */
-    private function refresh_calendars(array $calendar, array $cms): void {
-        foreach ($calendar as $entry) {
-            try {
-                $entry['adapter']->refresh_calendar_for_cmids(array_values(array_unique($entry['cmids'])));
-            } catch (\Throwable $e) {
-                debugging('Course Control Hub: calendar refresh after rollback failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
-            }
-        }
-        completion_calendar_sync::sync(array_keys($cms));
     }
 
     /**

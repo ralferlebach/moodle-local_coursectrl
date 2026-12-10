@@ -19,7 +19,9 @@
  *
  * Creates a course with a graded assignment (pass grade 50 %, completion requires a pass), a
  * page with manual completion, an untracked page and an activity restricted to it (a blockage
- * for the deep analysis), plus a teacher and a student. Prints shell "export" lines.
+ * for the deep analysis), plus a teacher and a student. A second course holds two assignments due
+ * on 28.03.2026 09:00 Europe/Berlin, the day before the clock change, for the shift-mode story
+ * (Local #44); its teacher uses that time zone. Prints shell "export" lines.
  *
  * Disposable test sites only.
  *
@@ -73,6 +75,45 @@ $emptycourse = $gen->create_course(['fullname' => 'Quiet course ' . $suffix, 'sh
     'summary' => '<p>No dates here.</p>']);
 $gen->enrol_user($teacher->id, $emptycourse->id, 'editingteacher');
 
+// Local #44: two assignments due the day before the spring clock change, for a teacher in Europe/Berlin.
+$shiftcourse = $gen->create_course(['fullname' => 'Clock change ' . $suffix, 'shortname' => 'CCPWS' . $suffix]);
+$shiftteacher = $gen->create_user(['username' => 'ccshift' . $suffix, 'password' => $password, 'firstname' => 'Bea',
+    'lastname' => 'Berlin', 'timezone' => 'Europe/Berlin']);
+// Course manager: the story also undoes its shift, which needs local/coursectrl:rollback.
+$gen->enrol_user($shiftteacher->id, $shiftcourse->id, 'manager');
+$springdue = (new DateTimeImmutable('2026-03-28 09:00', new DateTimeZone('Europe/Berlin')))->getTimestamp();
+foreach (['Spring calendar', 'Spring elapsed'] as $name) {
+    $gen->create_module('assign', ['course' => $shiftcourse->id, 'name' => $name, 'allowsubmissionsfromdate' => 0,
+        'duedate' => $springdue, 'cutoffdate' => 0, 'gradingduedate' => 0]);
+}
+set_user_preference('drawer-open-block', 1, $shiftteacher);
+
+// Local #39: a German language for the DE/EN story. Without a German language pack only this
+// minimal one is created (core strings then fall back to English; the plugin's own strings are
+// German), and the distinct EN/DE strings of the plugin are written for the story to compare.
+$langdir = $CFG->dataroot . '/lang/de';
+if (!file_exists($CFG->dirroot . '/lang/de/langconfig.php') && !file_exists($langdir . '/langconfig.php')) {
+    check_dir_exists($langdir);
+    file_put_contents($langdir . '/langconfig.php', "<?php\n\$string['thislanguage'] = 'Deutsch';\n"
+        . "\$string['thislanguageint'] = 'German';\n\$string['parentlanguage'] = '';\n");
+    get_string_manager()->reset_caches();
+}
+$pairs = [];
+$en = get_string_manager()->load_component_strings('local_coursectrl', 'en', true, true);
+$de = get_string_manager()->load_component_strings('local_coursectrl', 'de', true, true);
+foreach ($en as $key => $english) {
+    $german = $de[$key] ?? null;
+    if (
+        $german === null || $german === $english || strpos($english, '{$a') !== false || strpos($german, '{$a') !== false
+            || core_text::strlen($english) < 12 || core_text::strlen($german) < 12
+    ) {
+        continue;
+    }
+    $pairs[] = ['key' => $key, 'en' => $english, 'de' => $german];
+}
+$pairsfile = make_temp_directory('local_coursectrl') . '/langpairs.json';
+file_put_contents($pairsfile, json_encode($pairs));
+
 // Stable screens: no user tours over the page, and the block drawer open for the teacher.
 $DB->set_field('tool_usertours_tours', 'enabled', 0);
 set_user_preference('drawer-open-block', 1, $teacher);
@@ -85,7 +126,10 @@ $exports = [
     'COURSECTRL_EMPTYCOURSEID' => (string) $emptycourse->id,
     'COURSECTRL_TEACHER' => $teacher->username,
     'COURSECTRL_STUDENT' => $student->username,
+    'COURSECTRL_SHIFTCOURSEID' => (string) $shiftcourse->id,
+    'COURSECTRL_SHIFTTEACHER' => $shiftteacher->username,
     'COURSECTRL_PASSWORD' => $password,
+    'COURSECTRL_LANGPAIRS' => $pairsfile,
 ];
 foreach ($exports as $name => $value) {
     echo 'export ' . $name . "='" . str_replace("'", "'\\''", $value) . "'\n";

@@ -45,6 +45,23 @@ namespace local_coursectrl\local\contract;
  * Implementations live in local/coursectrl/mod/{modname}/classes/adapter.php
  * and are registered via the coursectrlmod subplugin type (see
  * local/coursectrl/db/subplugins.json).
+ *
+ * Side effects of a date write (#53). Who causes and who repairs each one:
+ *
+ *   Database   execute_action()/restore_state() update the module table inside the batch
+ *              transaction; snapshots (export_state) are taken before, after-states recorded
+ *              after, so preview, execution and undo work on the same values.
+ *   Calendar   module events: refresh_calendar_for_cmids(), called by the managers after the
+ *              commit (calendar\calendar_refresh). A failure keeps the committed dates, is
+ *              recorded on the batch (sideeffectsjson), reported in the result and history,
+ *              and retried by the adhoc task \local_coursectrl\task\refresh_calendar.
+ *              "Expect completion on" events of course-module level writes are re-synchronised
+ *              by calendar\completion_calendar_sync with the same recording and retry.
+ *   Course cache  course_modules.availability and completionexpected are written directly;
+ *              shift.php and the rollback rebuild the course cache afterwards.
+ *   Availability  date conditions are shifted at course-module level by the batch manager,
+ *              never by an adapter.
+ *   Completion  completionexpected likewise; adapters must not write it.
  */
 interface activity_adapter {
     /**
@@ -106,6 +123,14 @@ interface activity_adapter {
      * @return array normalised instance description.
      */
     public function describe_instance(int $cmid): array;
+
+    /**
+     * Return normalised descriptions for a set of course modules (bulk describe_instance()).
+     *
+     * @param int[] $cmids course module ids.
+     * @return array descriptions keyed by cmid; cmids that cannot be described are omitted.
+     */
+    public function describe_instances(array $cmids): array;
 
     /**
      * Validate an action payload against a set of course modules.
@@ -209,6 +234,9 @@ interface activity_adapter {
      * than going through the wrapped module's high-level API) MUST
      * override this method and delegate to the module's calendar refresh
      * function (e.g. assign_refresh_events, quiz_refresh_events).
+     *
+     * Must be idempotent (it is retried) and must throw on failure instead of
+     * swallowing it: the caller records the failure and schedules the retry (#53).
      *
      * @param int[] $cmids course module ids whose calendar events should
      *                     be refreshed.

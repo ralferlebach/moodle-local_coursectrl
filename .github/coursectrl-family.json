@@ -1,5 +1,5 @@
 {
-  "comment": "Family state this plugin is tested against: exact sibling commits (no branches) and what the plugin requires of them. verify_family.php checks it after install.",
+  "comment": "Family state this plugin is tested against: exact sibling commits (no branches), their full git tree for verification, and what the plugin requires of them. fetch_family.sh verifies the tree; verify_family.php checks requirements after install.",
   "component": "local_coursectrl",
   "siblings": {}
 }

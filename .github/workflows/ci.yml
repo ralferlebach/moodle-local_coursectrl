@@ -133,15 +133,6 @@ jobs:
           (cd ci/vendor/bin && pwd) >> "$GITHUB_PATH"
           sudo locale-gen en_AU.UTF-8
           echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
-      - name: Fetch pinned siblings
-        run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins" --siblings-only
-        env:
-          MOODLE_BRANCH: ${{ matrix.moodle }}
-      - name: Install Moodle and plugin (no test init)
-        run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins" --no-init
-        env:
-          DB: pgsql
-          MOODLE_BRANCH: ${{ matrix.moodle }}
       - name: Workflow lint (actionlint 1.7.12 with shellcheck)
         if: ${{ always() }}
         run: |
@@ -150,32 +141,21 @@ jobs:
           shellcheck --version | head -2
           (cd plugin && /tmp/actionlint -color -shellcheck shellcheck) 2>&1 | tee ci-logs/actionlint.log
           shellcheck plugin/.github/scripts/*.sh 2>&1 | tee ci-logs/shellcheck.log
-      - name: Moodle Code Checker
+      - name: Repository conventions (CI script modes and interpreter calls)
         if: ${{ always() }}
-        run: set -o pipefail; moodle-plugin-ci codechecker --max-warnings 0 --exclude=PSR1.Classes.ClassDeclaration,moodle.Commenting.TodoComment 2>&1 | tee ci-logs/codechecker.log
-      - name: Moodle PHPDoc Checker
-        if: ${{ always() }}
-        run: set -o pipefail; moodle-plugin-ci phpdoc --max-warnings 0 2>&1 | tee ci-logs/phpdoc.log
-      - name: Validate plugin structure
-        if: ${{ always() }}
-        run: set -o pipefail; moodle-plugin-ci validate 2>&1 | tee ci-logs/validate.log
-      - name: Upgrade savepoints and XMLDB
-        if: ${{ always() }}
-        run: set -o pipefail; moodle-plugin-ci savepoints 2>&1 | tee ci-logs/savepoints.log
-      - name: Mustache templates
-        if: ${{ always() }}
-        run: set -o pipefail; moodle-plugin-ci mustache 2>&1 | tee ci-logs/mustache.log
-      - name: Grunt (AMD build consistency, ESLint, stylelint, gherkin)
-        if: ${{ always() }}
-        run: set -o pipefail; moodle-plugin-ci grunt --max-lint-warnings 0 2>&1 | tee ci-logs/grunt.log
+        run: |
+          rc=0
+          for f in .github/scripts/ci_plan.py .github/scripts/fetch_family.sh .github/scripts/run_phpunit.sh; do
+            m=$(git -C plugin ls-files -s -- "$f" | cut -d' ' -f1)
+            if [[ "$m" != "100644" ]]; then echo "::error::$f has mode $m; convention: 100644, called via interpreter"; rc=1; fi
+          done
+          if grep -nE 'run: +(\./)?(plugin/)?\.github/scripts/' plugin/.github/workflows/*.yml; then
+            echo "::error::CI scripts must be called through python3/bash/php"; rc=1
+          fi
+          exit "$rc"
       - name: JavaScript unit tests (shared contract vectors)
         if: ${{ always() }}
         run: set -o pipefail; node --test plugin/tests/js/*.test.js 2>&1 | tee ci-logs/jstests.log
-      - name: PHP Mess Detector and Copy/Paste Detector (report)
-        if: ${{ always() }}
-        run: |
-          moodle-plugin-ci phpmd > ci-logs/phpmd.log 2>&1; echo "phpmd exit $?" | tee -a ci-logs/phpmd.log
-          moodle-plugin-ci phpcpd > ci-logs/phpcpd.log 2>&1; echo "phpcpd exit $?" | tee -a ci-logs/phpcpd.log
       - name: npm audit (Playwright tooling)
         if: ${{ always() }}
         run: set -o pipefail; (cd plugin/tests/playwright && npm audit --audit-level=high) 2>&1 | tee ci-logs/npm-audit.log
@@ -187,6 +167,64 @@ jobs:
             [[ -z "$path" || "$path" == \#* ]] && continue
             if [[ -e "plugin/$path" ]]; then echo "::error::stale file still present: $path"; rc=1; fi
           done < plugin/db/removed_files.txt
+          exit "$rc"
+      - name: Fetch pinned siblings
+        id: fetch
+        if: ${{ always() }}
+        run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins" --siblings-only
+        env:
+          MOODLE_BRANCH: ${{ matrix.moodle }}
+      - name: Install Moodle and plugin (no test init)
+        id: install
+        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+        run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins" --no-init
+        env:
+          DB: pgsql
+          MOODLE_BRANCH: ${{ matrix.moodle }}
+      - name: Setup failed - dependent checks not run
+        if: ${{ !cancelled() && steps.install.outcome != 'success' }}
+        env:
+          FETCH_OUTCOME: ${{ steps.fetch.outcome }}
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+        run: |
+          echo "fetch=$FETCH_OUTCOME install=$INSTALL_OUTCOME" | tee ci-logs/SETUP_FAILED.txt
+          echo "::error::setup failed (dependency fetch or install); Moodle-dependent checks were not run - not a product finding"
+          exit 1
+      - name: Moodle Code Checker
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: set -o pipefail; moodle-plugin-ci codechecker --max-warnings 0 --exclude=PSR1.Classes.ClassDeclaration,moodle.Commenting.TodoComment 2>&1 | tee ci-logs/codechecker.log
+      - name: Moodle PHPDoc Checker
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: set -o pipefail; moodle-plugin-ci phpdoc --max-warnings 0 2>&1 | tee ci-logs/phpdoc.log
+      - name: Validate plugin structure
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: set -o pipefail; moodle-plugin-ci validate 2>&1 | tee ci-logs/validate.log
+      - name: Upgrade savepoints and XMLDB
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: set -o pipefail; moodle-plugin-ci savepoints 2>&1 | tee ci-logs/savepoints.log
+      - name: Mustache templates
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: set -o pipefail; moodle-plugin-ci mustache 2>&1 | tee ci-logs/mustache.log
+      - name: Grunt (AMD build consistency, ESLint, stylelint, gherkin)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: set -o pipefail; moodle-plugin-ci grunt --max-lint-warnings 0 2>&1 | tee ci-logs/grunt.log
+      - name: PHP Mess Detector (report, tool exit code)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          set +e
+          moodle-plugin-ci phpmd > ci-logs/phpmd.log 2>&1
+          rc=$?
+          set -e
+          echo "phpmd exit $rc" | tee -a ci-logs/phpmd.log
+          exit "$rc"
+      - name: PHP Copy/Paste Detector
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          set +e
+          moodle-plugin-ci phpcpd > ci-logs/phpcpd.log 2>&1
+          rc=$?
+          set -e
+          echo "phpcpd exit $rc" | tee -a ci-logs/phpcpd.log
           exit "$rc"
       - name: Upload static-${{ matrix.moodle }}
         if: ${{ always() }}
@@ -568,7 +606,7 @@ jobs:
         run: |
           git archive --format=tar HEAD | tar -t > /tmp/files.txt
           rc=0
-          for forbidden in '^\.github/' '^tools/' '^tests/playwright/' '^makefile$' '^phpcs\.xml$' '^phpstan\.neon\.dist$' '^RELEASE-MANIFEST\.json$'; do
+          for forbidden in '^\.github/' '^tools/' '^tests/playwright/' '^tests/performance/' '^makefile$' '^phpcs\.xml$' '^phpstan\.neon\.dist$' '^RELEASE-MANIFEST\.json$'; do
             if grep -E "$forbidden" /tmp/files.txt; then echo "::error::development file in the release: $forbidden"; rc=1; fi
           done
           for required in '^version\.php$' '^lang/en/'; do

@@ -124,15 +124,18 @@ class timeline_page implements renderable, templatable {
             $entries[] = $entry;
         }
 
+        // Days in the viewer's time zone, the zone userdate() shows the times in (#44 B1.4);
+        // PHP's date() would use the server zone and put late-evening dates on the wrong day.
+        $usertz = \core_date::get_user_timezone_object();
         $daygroups = [];
         foreach ($entries as $entry) {
-            $daykey = date('Y-m-d', $entry['timestamp']);
+            $daykey = (new \DateTimeImmutable('@' . (int) $entry['timestamp']))->setTimezone($usertz)->format('Y-m-d');
             $timekey = $entry['timestamp'];
             if (!isset($daygroups[$daykey])) {
                 $daygroups[$daykey] = [
                     'daykey' => $daykey,
                     'dayformatted' => userdate($entry['timestamp'], $dayformat),
-                    'dayts' => strtotime($daykey . ' 00:00:00'),
+                    'dayts' => (new \DateTimeImmutable($daykey . ' 00:00:00', $usertz))->getTimestamp(),
                     'ispast' => false,
                     'slots' => [],
                 ];
@@ -178,7 +181,7 @@ class timeline_page implements renderable, templatable {
             $slots = array_values($day['slots']);
             $day['slots'] = $slots;
             $day['slotcount'] = count($slots);
-            $day['ispast'] = !empty($slots) && end($slots)['ispast'];
+            $day['ispast'] = (bool) end($slots)['ispast'];
             $days[] = $day;
         }
 
@@ -202,6 +205,9 @@ class timeline_page implements renderable, templatable {
             'courseid' => $course->id,
             'coursefullname' => format_string($course->fullname),
             'sesskey' => sesskey(),
+            // Shift-mode choice and the zone the plan will use (#44).
+            'shiftmodeprefix' => 'coursectrl-shift',
+            'shifttimezone' => \core_date::get_user_timezone(),
             'months' => $months,
             'hascalendar' => count($months) > 0,
             'calendartruncated' => $gridbuilder->was_truncated(),

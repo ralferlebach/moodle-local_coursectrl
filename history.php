@@ -27,6 +27,9 @@ require_once(__DIR__ . '/../../config.php');
 use local_coursectrl\local\navigation\navigation_builder;
 use local_coursectrl\output\history_page;
 
+// Globals set up by config.php, declared for static analysis.
+global $OUTPUT, $PAGE;
+
 $courseid = required_param('courseid', PARAM_INT);
 $page     = optional_param('page', 0, PARAM_INT);
 

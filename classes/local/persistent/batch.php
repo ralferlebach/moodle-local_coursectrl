@@ -73,6 +73,12 @@ class batch extends persistent {
                 'type'    => PARAM_RAW,
                 'default' => '',
             ],
+            // Recorded side effects that did not complete, e.g. calendar refresh failures (#53).
+            'sideeffectsjson' => [
+                'type'    => PARAM_RAW,
+                'null'    => NULL_ALLOWED,
+                'default' => null,
+            ],
             'status' => [
                 'type'    => PARAM_ALPHANUMEXT,
                 'default' => self::STATUS_PENDING,

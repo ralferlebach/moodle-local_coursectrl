@@ -1,0 +1,55 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_coursectrl/shift_mode_choice
+
+    Visible choice between elapsed time and calendar days for a date shift (#44, E9).
+
+    Elapsed time is preselected: it is the behaviour of every release up to 2026052600.
+    The radio name is shiftmode_choice; the preview pins the chosen mode and the time zone,
+    and the execution sends exactly those values back.
+
+    Context variables required for this template:
+    * shiftmodeprefix - string, unique prefix for element ids
+    * shifttimezone - string, the acting user's time zone
+
+    Example context (json):
+    {
+        "shiftmodeprefix": "coursectrl-shift",
+        "shifttimezone": "Europe/Berlin"
+    }
+}}
+<fieldset class="mt-2 mb-1" data-region="local_coursectrl-shiftmode">
+    <legend class="small fw-semibold mb-1 fs-6">{{#str}} shift_mode_legend, local_coursectrl {{/str}}</legend>
+    <div class="form-check">
+        <input class="form-check-input" type="radio" name="shiftmode_choice" value="seconds"
+               id="{{shiftmodeprefix}}-mode-seconds" checked>
+        <label class="form-check-label small" for="{{shiftmodeprefix}}-mode-seconds">
+            {{#str}} shift_mode_seconds, local_coursectrl {{/str}}
+        </label>
+    </div>
+    <div class="form-check">
+        <input class="form-check-input" type="radio" name="shiftmode_choice" value="calendar"
+               id="{{shiftmodeprefix}}-mode-calendar">
+        <label class="form-check-label small" for="{{shiftmodeprefix}}-mode-calendar">
+            {{#str}} shift_mode_calendar, local_coursectrl {{/str}}
+        </label>
+    </div>
+    <p class="small text-muted mb-0" data-region="local_coursectrl-shift-timezone">
+        {{#str}} shift_timezone_info, local_coursectrl, {{shifttimezone}} {{/str}}
+    </p>
+</fieldset>

@@ -58,7 +58,7 @@ final class execute_bulk_action_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $teacher = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'A1',
             'duedate' => self::BASE_TIME,
@@ -89,7 +89,7 @@ final class execute_bulk_action_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $teacher = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'duedate' => self::BASE_TIME,
         ]);
@@ -151,7 +151,7 @@ final class execute_bulk_action_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $teacher = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
-        $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $this->getDataGenerator()->create_module('quiz', [
             'course'    => $course->id,
             'timeopen'  => self::BASE_TIME,
             'timeclose' => self::BASE_TIME + self::ONE_DAY,
@@ -204,7 +204,7 @@ final class execute_bulk_action_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $teacher = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id, 'name' => 'A1', 'duedate' => self::BASE_TIME,
         ]);
         $this->setUser($teacher);
@@ -244,7 +244,7 @@ final class execute_bulk_action_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $teacher = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id, 'name' => 'A1', 'duedate' => self::BASE_TIME,
         ]);
         $this->setUser($teacher);

@@ -31,8 +31,8 @@
  */
 
 define(
-    ['local_coursectrl/shift_workflow', 'core/templates', 'core/notification'],
-    function(ShiftWorkflow, Templates, Notification) {
+    ['local_coursectrl/shift_workflow', 'local_coursectrl/delta_input', 'core/templates', 'core/notification'],
+    function(ShiftWorkflow, DeltaInput, Templates, Notification) {
 
     // Track whether a structural shift was applied so we reload on close.
     var shiftApplied = false;
@@ -331,19 +331,11 @@ define(
                     return v ? v.value === '1' : false;
                 },
                 getDelta: function() {
-                    var d = parseInt(
-                        (document.getElementById('coursectrl-shift-delta-days') || {}).value || '0',
-                        10
+                    return DeltaInput.fromInputs(
+                        document.getElementById('coursectrl-shift-delta-days'),
+                        document.getElementById('coursectrl-shift-delta-hours'),
+                        document.getElementById('coursectrl-shift-delta-minutes')
                     );
-                    var h = parseInt(
-                        (document.getElementById('coursectrl-shift-delta-hours') || {}).value || '0',
-                        10
-                    );
-                    var m = parseInt(
-                        (document.getElementById('coursectrl-shift-delta-minutes') || {}).value || '0',
-                        10
-                    );
-                    return (d * 86400) + (h * 3600) + (m * 60);
                 },
                 getScanText: true,
                 onComplete: function() {
@@ -401,16 +393,19 @@ define(
                 if (hitids.length === 0) {
                     return;
                 }
-                var dD = parseInt(
-                    (trForm.querySelector('[name="delta_days"]') || {}).value || '0', 10
+                var deltaSec = DeltaInput.fromInputs(
+                    trForm.querySelector('[name="delta_days"]'),
+                    trForm.querySelector('[name="delta_hours"]'),
+                    trForm.querySelector('[name="delta_minutes"]')
                 );
-                var dH = parseInt(
-                    (trForm.querySelector('[name="delta_hours"]') || {}).value || '0', 10
-                );
-                var dM = parseInt(
-                    (trForm.querySelector('[name="delta_minutes"]') || {}).value || '0', 10
-                );
-                var deltaSec = (dD * 86400) + (dH * 3600) + (dM * 60);
+                if (deltaSec === null) {
+                    // Invalid raw input: no request, visible error (Local #43).
+                    Notification.addNotification({
+                        message: ShiftWorkflow.readLabels(document.getElementById('coursectrl-shift-dialog')).errInvaliddelta,
+                        type: 'error'
+                    });
+                    return;
+                }
                 var modalBody = document.getElementById('coursectrl-textreview-modal-body');
                 if (modalBody) {
                     Templates.renderForPromise('local_coursectrl/ajax_loading', {})

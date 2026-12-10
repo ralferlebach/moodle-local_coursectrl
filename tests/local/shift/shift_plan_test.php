@@ -71,6 +71,14 @@ final class shift_plan_test extends \advanced_testcase {
             'hex' => ['0x10', null],
             'array' => [[1], null],
             'int overflow string' => ['99999999999999999999', null],
+            'plus sign' => ['+3600', null],
+            'leading space' => [' 3600', null],
+            'trailing space' => ['3600 ', null],
+            'trailing newline' => ["3600\n", null],
+            'leading zero' => ['03600', null],
+            'minus zero' => ['-0', 0],
+            'lone minus' => ['-', null],
+            'unicode digit' => ['３６００', null],
         ];
     }
 
@@ -117,21 +125,23 @@ final class shift_plan_test extends \advanced_testcase {
     public function test_calendar_days_keep_local_time_across_dst(): void {
         $tz = new \DateTimeZone('Europe/Berlin');
         $before = (new \DateTimeImmutable('2026-03-27 09:00', $tz))->getTimestamp();
-        $plan = shift_plan::from_payload(['delta' => 7 * DAYSECS, 'timezone' => 'Europe/Berlin'], ['x'])['plan'];
+        $calendar = ['shiftmode' => 'calendar', 'timezone' => 'Europe/Berlin'];
+        $plan = shift_plan::from_payload(['delta' => 7 * DAYSECS] + $calendar, ['x'])['plan'];
         $after = (new \DateTimeImmutable('@' . $plan->shift($before)))->setTimezone($tz);
         $this->assertSame('2026-04-03 09:00', $after->format('Y-m-d H:i'));
         $this->assertSame(7 * DAYSECS - HOURSECS, $plan->shift($before) - $before);
 
         // Backwards over the autumn change.
         $oct = (new \DateTimeImmutable('2026-10-30 23:30', $tz))->getTimestamp();
-        $back = shift_plan::from_payload(['delta' => -7 * DAYSECS, 'timezone' => 'Europe/Berlin'], ['x'])['plan'];
+        $back = shift_plan::from_payload(['delta' => -7 * DAYSECS] + $calendar, ['x'])['plan'];
         $this->assertSame(
             '2026-10-23 23:30',
             (new \DateTimeImmutable('@' . $back->shift($oct)))->setTimezone($tz)->format('Y-m-d H:i')
         );
 
         // Days plus a remainder: days in the calendar, the remainder in seconds.
-        $mixed = shift_plan::from_payload(['delta' => DAYSECS + 2 * HOURSECS, 'timezone' => 'Europe/Berlin'], ['x'])['plan'];
+        $mixed = shift_plan::from_payload(['delta' => DAYSECS + 2 * HOURSECS, 'shiftmode' => 'calendar',
+            'timezone' => 'Europe/Berlin'], ['x'])['plan'];
         $this->assertSame(
             '2026-03-29 11:00',
             (new \DateTimeImmutable('@' . $mixed->shift(
@@ -199,5 +209,35 @@ final class shift_plan_test extends \advanced_testcase {
     public function test_from_delta_requires_valid_delta(): void {
         $this->expectException(\coding_exception::class);
         shift_plan::from_delta(shift_plan::MAX_DELTA + 1);
+    }
+
+    /**
+     * Raw day/hour/minute form fields are validated before conversion (#43).
+     *
+     * @dataProvider parts_provider
+     * @param string $days Raw days.
+     * @param string $hours Raw hours.
+     * @param string $minutes Raw minutes.
+     * @param int|null $expected Seconds or null.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('parts_provider')]
+    public function test_parse_delta_parts(string $days, string $hours, string $minutes, ?int $expected): void {
+        $this->assertSame($expected, shift_plan::parse_delta_parts($days, $hours, $minutes));
+    }
+
+    /**
+     * Raw form parts and their expected delta, shared with tests/js/delta_input.test.js.
+     *
+     * @return array
+     */
+    public static function parts_provider(): array {
+        $file = __DIR__ . '/../../fixtures/delta_input_vectors.json';
+        $vectors = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+        $cases = [];
+        foreach ($vectors['cases'] as $index => $case) {
+            $cases['vector ' . $index] = [$case['days'], $case['hours'], $case['minutes'], $case['seconds']];
+        }
+        $cases['beyond max'] = ['3651', '', '', null];
+        return $cases;
     }
 }

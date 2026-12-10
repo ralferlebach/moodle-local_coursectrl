@@ -118,6 +118,26 @@ final class real_learner_context implements learner_context {
             }
         }
 
+        // Every grade item of the learner, as core's grade condition computes it: the grade's own
+        // raw minimum and maximum, the final grade (overrides included), no grade = not set (#47).
+        $itemgrades = [];
+        if (!empty($structure->meta->gradeitems)) {
+            [$insql, $params] = $DB->get_in_or_equal(array_keys($structure->meta->gradeitems), SQL_PARAMS_NAMED);
+            $params['userid'] = $userid;
+            $rows = $DB->get_records_sql(
+                "SELECT itemid, finalgrade, rawgrademin, rawgrademax
+                   FROM {grade_grades}
+                  WHERE userid = :userid AND itemid $insql",
+                $params
+            );
+            foreach ($rows as $row) {
+                if ($row->finalgrade !== null && (float) $row->rawgrademax !== (float) $row->rawgrademin) {
+                    $itemgrades[(int) $row->itemid] = ((float) $row->finalgrade - (float) $row->rawgrademin) * 100
+                        / ((float) $row->rawgrademax - (float) $row->rawgrademin);
+                }
+            }
+        }
+
         $usergroups = groups_get_user_groups($courseid, $userid);
         $groupids = array_map('intval', $usergroups[0] ?? []);
         $groupingids = array_values(array_filter(array_map('intval', array_keys($usergroups)), fn($id) => $id > 0));
@@ -127,7 +147,8 @@ final class real_learner_context implements learner_context {
             $groupids,
             $groupingids,
             $grades,
-            has_capability('moodle/site:accessallgroups', $context, $userid)
+            has_capability('moodle/site:accessallgroups', $context, $userid),
+            $itemgrades
         );
     }
 

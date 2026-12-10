@@ -509,7 +509,6 @@ class simulation_page implements renderable, templatable {
                 $secreasonrows = [];
                 $secreasongroups = [];
                 if ($hasresults && $section->availability) {
-                    $evaluator = $evaluator ?? new condition_evaluator($gradeitemmap);
                     $seceval = $evaluator->evaluate($section->availability, $this->state);
                     $secaccessible = $seceval['accessible'];
                     foreach ($seceval['reasons'] as $reason) {
@@ -639,7 +638,7 @@ class simulation_page implements renderable, templatable {
                     'sec_has_avail'    => !empty($section->availability),
                     'sec_reasons'        => $secreasonrows,
                     'sec_has_reasons'    => !empty($secreasonrows),
-                    'sec_reason_groups'  => $secreasongroups ?? [],
+                    'sec_reason_groups'  => $secreasongroups,
                 ];
             }
         }

@@ -26,6 +26,9 @@ require_once(__DIR__ . '/../../config.php');
 
 use local_coursectrl\local\navigation\navigation_builder;
 
+// Globals set up by config.php, declared for static analysis.
+global $OUTPUT, $PAGE;
+
 $courseid = optional_param('courseid', 0, PARAM_INT);
 
 $resolved = \local_coursectrl\local\page\course_context_resolver::resolve($courseid);

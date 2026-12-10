@@ -17,6 +17,7 @@
 namespace local_coursectrl\local\analysis;
 
 use local_coursectrl\local\evidence\activity_evidence_graph_service;
+use local_coursectrl\local\evidence\completion_model;
 use local_coursectrl\local\evidence\course_structure;
 use local_coursectrl\local\evidence\evidence_graph;
 use local_coursectrl\local\evidence\hypothetical_profile_context;
@@ -516,36 +517,89 @@ final class evidence_findings {
      * @return array[]
      */
     private function criterion_findings(array $runs, bool $truncated): array {
-        if (empty($this->structure->criteriacmids)) {
+        $model = $this->structure->completion;
+        if ($model === null) {
+            if (empty($this->structure->criteriacmids)) {
+                return [];
+            }
+            // Hand-built structures: activity criteria, all required.
+            $criteria = array_map(fn (int $cmid) => ['id' => $cmid, 'type' => completion_model::TYPE_ACTIVITY,
+                'cmid' => $cmid, 'gradepass' => null], $this->structure->criteriacmids);
+            $model = new completion_model(
+                true,
+                $criteria,
+                completion_model::ALL,
+                [completion_model::TYPE_ACTIVITY => completion_model::ALL],
+                null
+            );
+        }
+        if (!$model->enabled || empty($model->criteria)) {
             return [];
         }
         $failing = [];
         $failingcms = [];
-        $unknown = false;
+        $unknownprofiles = [];
         foreach ($runs as $index => $run) {
-            foreach ($this->structure->criteriacmids as $cmid) {
+            $activity = function (int $cmid) use ($run): string {
                 $node = $run['constructive']->get($cmid);
                 $value = $node === null ? 'never' : $node['future_access']['value'];
-                if ($value === 'never') {
-                    $failing[$index] = true;
-                    $failingcms[$cmid] = true;
-                } else if ($value === 'unknown') {
-                    $unknown = true;
+                if ($value === 'never' || (int) ($this->structure->cms[$cmid]['completion'] ?? 0) === 0) {
+                    // Unreachable, or completion not tracked: the criterion can never be met.
+                    return completion_model::NO;
                 }
+                return $value === 'unknown' ? completion_model::UNKNOWN : completion_model::YES;
+            };
+            $result = $model->evaluate($activity);
+            if ($result['value'] === completion_model::NO) {
+                $failing[$index] = true;
+                foreach ($model->criteria as $criterion) {
+                    if ($criterion['cmid'] > 0 && $result['criteria'][$criterion['id']] === completion_model::NO) {
+                        $failingcms[$criterion['cmid']] = true;
+                    }
+                }
+            } else if ($result['value'] === completion_model::UNKNOWN) {
+                $unknownprofiles[$index] = true;
             }
         }
         if (empty($failing)) {
-            return [];
+            if (empty($unknownprofiles)) {
+                return [];
+            }
+            // Not examined or undecidable criteria are never reported as reachable (#46).
+            $finding = [
+                'type' => 'completion_unknown',
+                'severity' => 'notice',
+                'status' => self::STATUS_UNKNOWN,
+                'case_class' => 'unknown_behavior',
+                'evidence_code' => 'evidence.completion_unknown',
+                'certainty' => 'uncertain',
+                'cmids' => [],
+                'grademode' => 'pass',
+                'groupids' => [],
+                'profiles_blocked' => 0,
+                'profiles_total' => count($runs),
+                'actions' => [],
+                'cascade_cmids' => [],
+                'cascade_count' => 0,
+                'has_escape' => false,
+                'escape_type' => 'none',
+                'message_key' => 'risk_completion_unknown',
+                'message_params' => ['unknown' => count($unknownprofiles), 'total' => count($runs),
+                    'types' => $model->unexamined_types()],
+                'affected_count' => 0,
+            ];
+            $finding['score'] = self::score($finding);
+            return [$finding];
         }
         $all = count($failing) === count($runs);
-        $status = $all && !$truncated && !$unknown ? self::STATUS_CONFIRMED : self::STATUS_CONDITIONAL;
+        $status = $all && !$truncated && empty($unknownprofiles) ? self::STATUS_CONFIRMED : self::STATUS_CONDITIONAL;
         $finding = [
             'type' => 'completion_unreachable',
             'severity' => $all ? 'error' : 'warning',
             'status' => $status,
             'case_class' => 'impossible_completion_criterion',
             'evidence_code' => 'evidence.impossible_completion_criterion',
-            'certainty' => $unknown ? 'uncertain' : 'certain',
+            'certainty' => empty($unknownprofiles) ? 'certain' : 'uncertain',
             'cmids' => array_map('intval', array_keys($failingcms)),
             'grademode' => 'pass',
             'groupids' => [],

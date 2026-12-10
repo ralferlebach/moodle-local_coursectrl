@@ -31,6 +31,7 @@
 
 namespace local_coursectrl\local\analysis;
 
+use local_coursectrl\local\shift\availability_dates;
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\entity\cm_item;
 use local_coursectrl\manager\registry;
@@ -94,26 +95,24 @@ class date_collector {
                 ];
             }
 
-            // Availability date conditions.
-            $dateconditions = $this->availparser->get_date_conditions($cm->availability);
-            foreach ($dateconditions as $i => $cond) {
-                if ($cond['timestamp'] > 0) {
-                    $direction = $cond['direction'] === '>=' ? 'from' : 'until';
-                    $entries[] = [
-                        'cmid' => $cm->id,
-                        'name' => $cm->name,
-                        'modname' => $cm->modname,
-                        'component' => $cm->get_component(),
-                        'field' => 'availability_' . $direction . '_' . $i,
-                        'fieldlabel' => field_label_resolver::resolve(
-                            'availability_' . $direction,
-                            '',
-                            'cm'
-                        ) . ($i > 0 ? ' (#' . $i . ')' : ''),
-                        'timestamp' => $cond['timestamp'],
-                        'source' => 'availability',
-                    ];
-                }
+            // Availability date conditions, keyed exactly like preview and execution (#42): a
+            // condition without date is not counted, so a key always names the same condition.
+            foreach (availability_dates::list($cm->availability) as $field => $timestamp) {
+                $i = (int) substr($field, strrpos($field, '_') + 1);
+                $entries[] = [
+                    'cmid' => $cm->id,
+                    'name' => $cm->name,
+                    'modname' => $cm->modname,
+                    'component' => $cm->get_component(),
+                    'field' => $field,
+                    'fieldlabel' => field_label_resolver::resolve(
+                        substr($field, 0, strrpos($field, '_')),
+                        '',
+                        'cm'
+                    ) . ($i > 0 ? ' (#' . $i . ')' : ''),
+                    'timestamp' => $timestamp,
+                    'source' => 'availability',
+                ];
             }
         }
 
@@ -181,7 +180,7 @@ class date_collector {
     }
 
     /**
-     * Collect and group entries by day (Y-m-d).
+     * Collect and group entries by day (Y-m-d) in the current user's time zone.
      *
      * @param cm_item[] $cms Keyed by cmid.
      * @return array<string, array[]> Keyed by 'Y-m-d' date string.
@@ -189,8 +188,9 @@ class date_collector {
     public function collect_grouped_by_day(array $cms): array {
         $entries = $this->collect($cms);
         $grouped = [];
+        $usertz = \core_date::get_user_timezone_object();
         foreach ($entries as $entry) {
-            $day = date('Y-m-d', $entry['timestamp']);
+            $day = (new \DateTimeImmutable('@' . (int) $entry['timestamp']))->setTimezone($usertz)->format('Y-m-d');
             $grouped[$day][] = $entry;
         }
         return $grouped;

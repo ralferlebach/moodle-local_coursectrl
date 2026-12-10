@@ -24,6 +24,9 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+// Globals set up by config.php, declared for static analysis.
+global $USER;
+
 require_sesskey();
 
 $courseid = required_param('courseid', PARAM_INT);
@@ -47,11 +50,14 @@ $redirecturl = new moodle_url('/local/coursectrl/history.php', [
     'highlight' => $batchid,
 ]);
 if (!empty($result['success'])) {
+    // Restored, but calendar events still wait for a retry: say so instead of a plain success (#53).
+    $pending = (int) ($result['calendarpending'] ?? 0);
     redirect(
         $redirecturl,
-        get_string('rollback_success', 'local_coursectrl'),
+        get_string('rollback_success', 'local_coursectrl')
+            . ($pending > 0 ? ' ' . get_string('shift_warn_calendar', 'local_coursectrl', $pending) : ''),
         null,
-        \core\output\notification::NOTIFY_SUCCESS
+        $pending > 0 ? \core\output\notification::NOTIFY_WARNING : \core\output\notification::NOTIFY_SUCCESS
     );
 }
 

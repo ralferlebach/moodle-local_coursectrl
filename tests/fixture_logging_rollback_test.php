@@ -62,13 +62,13 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
     private function create_dated_course(): array {
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $gen = $this->getDataGenerator();
-        $assign = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $gen->create_module('assign', [
             'course' => $course->id,
             'name' => 'LogAssign',
             'duedate' => self::T_BASE + self::WEEK,
             'completion' => 2,
         ]);
-        $quiz = $gen->get_plugin_generator('mod_quiz')->create_instance([
+        $quiz = $gen->create_module('quiz', [
             'course' => $course->id,
             'name' => 'LogQuiz',
             'timeopen' => self::T_BASE,
@@ -350,12 +350,14 @@ final class fixture_logging_rollback_test extends \advanced_testcase {
         // Enable completion tracking so completionexpected is meaningful.
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $assign = $this->getDataGenerator()
-            ->get_plugin_generator('mod_assign')
-            ->create_instance([
+            ->create_module(
+                'assign',
+                [
                 'course'      => $course->id,
                 'duedate'     => $origdue,
                 'completion'  => 2,
-            ]);
+                ]
+            );
         $cmid = (int) $assign->cmid;
 
         // Set completionexpected via direct DB write to simulate a prior shift.

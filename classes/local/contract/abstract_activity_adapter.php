@@ -140,7 +140,10 @@ abstract class abstract_activity_adapter implements activity_adapter {
      * @return array
      */
     public function validate_action(string $action, array $payload, array $cmids): array {
-        return [];
+        return [
+            'valid' => false,
+            'errors' => [['code' => 'unsupported_action', 'action' => $action]],
+        ];
     }
 
     /**
@@ -232,14 +235,42 @@ abstract class abstract_activity_adapter implements activity_adapter {
     /**
      * Refresh calendar events for the affected course modules.
      *
-     * Default is a no-op. Adapters that perform direct DB writes must
-     * override this and delegate to the wrapped module's refresh function
-     * (e.g. assign_refresh_events, quiz_refresh_events).
+     * Default: core's course_module_calendar_event_update_process(), which calls the module's
+     * {modname}_refresh_events() when it exists (forum, choice, scorm, ...) and re-synchronises the
+     * "expect completion on" event. It used to be a no-op, so forum, choice and scorm due dates
+     * kept stale calendar events after a shift (#53). Modules that create their events elsewhere
+     * override refresh_module_events(). Errors are not caught: the caller records and retries.
      *
      * @param int[] $cmids course module ids.
      * @return void
      */
     public function refresh_calendar_for_cmids(array $cmids): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/lib.php');
+        $modname = preg_replace('/^mod_/', '', static::component());
+        foreach (array_unique(array_map('intval', $cmids)) as $cmid) {
+            // A course module deleted since the write has no events left to refresh.
+            $cm = get_coursemodule_from_id($modname, $cmid, 0, false, IGNORE_MISSING);
+            if (!$cm) {
+                continue;
+            }
+            $instance = $DB->get_record($modname, ['id' => $cm->instance], '*', IGNORE_MISSING);
+            if (!$instance) {
+                continue;
+            }
+            $this->refresh_module_events($instance, $cm);
+        }
+    }
+
+    /**
+     * Refresh the calendar events of one instance (see refresh_calendar_for_cmids()).
+     *
+     * @param \stdClass $instance Module instance record.
+     * @param \stdClass $cm Course module record with modname.
+     * @return void
+     */
+    protected function refresh_module_events(\stdClass $instance, \stdClass $cm): void {
+        course_module_calendar_event_update_process($instance, $cm);
     }
 
     /**

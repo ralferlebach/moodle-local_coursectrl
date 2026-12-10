@@ -41,8 +41,10 @@ trait cross_course_test_trait {
         $this->getDataGenerator()->enrol_user($teacher->id, $course1->id, 'editingteacher');
         $this->getDataGenerator()->enrol_user($teacher->id, $course2->id, 'editingteacher');
         $assign2 = $this->getDataGenerator()
-            ->get_plugin_generator('mod_assign')
-            ->create_instance(['course' => $course2->id, 'duedate' => $basetime]);
+            ->create_module(
+                'assign',
+                ['course' => $course2->id, 'duedate' => $basetime]
+            );
         return [
             'course1' => $course1,
             'course2' => $course2,

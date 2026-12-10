@@ -41,6 +41,9 @@ if (!is_file($config)) {
     $config = __DIR__ . '/../../../../../config.php';
 }
 require($config);
+
+// Globals set up by config.php, declared for static analysis.
+global $CFG, $DB;
 require_once($CFG->libdir . '/clilib.php');
 require_once($CFG->dirroot . '/course/lib.php');
 require_once($CFG->libdir . '/testing/generator/lib.php');

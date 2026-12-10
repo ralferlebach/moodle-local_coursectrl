@@ -99,12 +99,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
     public function test_assign_r3_open_after_due(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance([
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            [
                 'course' => $course->id,
                 'allowsubmissionsfromdate' => self::T_BASE + self::WEEK,
                 'duedate' => self::T_BASE,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_assign');
         $this->assertNotNull($adapter, 'mod_assign adapter must be registered');
         $results = $adapter->run_checks([(int) $assign->cmid]);
@@ -117,12 +119,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
     public function test_assign_r7_cutoff_without_duedate(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance([
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            [
                 'course' => $course->id,
                 'duedate' => 0,
                 'cutoffdate' => self::T_BASE + self::WEEK,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_assign');
         $results = $adapter->run_checks([(int) $assign->cmid]);
         $this->asserthascheck($results, 'assign_cutoffdate_without_duedate');
@@ -134,13 +138,15 @@ final class adapter_run_checks_test extends \advanced_testcase {
     public function test_assign_r7_gradingdue_without_duedate(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance([
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            [
                 'course' => $course->id,
                 'duedate' => 0,
                 'cutoffdate' => 0,
                 'gradingduedate' => self::T_BASE + self::WEEK,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_assign');
         $results = $adapter->run_checks([(int) $assign->cmid]);
         $this->asserthascheck($results, 'assign_gradingduedate_without_duedate');
@@ -152,12 +158,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
     public function test_assign_r7_fromdate_without_duedate(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance([
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            [
                 'course' => $course->id,
                 'duedate' => 0,
                 'allowsubmissionsfromdate' => self::T_BASE,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_assign');
         $results = $adapter->run_checks([(int) $assign->cmid]);
         $this->asserthascheck($results, 'assign_allowsubmissionsfromdate_without_duedate');
@@ -169,13 +177,15 @@ final class adapter_run_checks_test extends \advanced_testcase {
     public function test_assign_clean_no_issues(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')
-            ->create_instance([
+        $assign = $this->getDataGenerator()->create_module(
+            'assign',
+            [
                 'course' => $course->id,
                 'allowsubmissionsfromdate' => self::T_BASE,
                 'duedate' => self::T_BASE + self::WEEK,
                 'cutoffdate' => self::T_BASE + self::WEEK * 2,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_assign');
         $results = $adapter->run_checks([(int) $assign->cmid]);
         $this->assertnocheck($results, 'assign_from_after_due');
@@ -191,12 +201,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
     public function test_quiz_r3_open_after_close(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')
-            ->create_instance([
+        $quiz = $this->getDataGenerator()->create_module(
+            'quiz',
+            [
                 'course' => $course->id,
                 'timeopen' => self::T_BASE + self::WEEK,
                 'timeclose' => self::T_BASE,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_quiz');
         $this->assertNotNull($adapter, 'mod_quiz adapter must be registered');
         $results = $adapter->run_checks([(int) $quiz->cmid]);
@@ -212,12 +224,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
     public function test_quiz_r7_timeopen_without_timeclose(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')
-            ->create_instance([
+        $quiz = $this->getDataGenerator()->create_module(
+            'quiz',
+            [
                 'course' => $course->id,
                 'timeopen' => self::T_BASE,
                 'timeclose' => 0,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_quiz');
         $results = $adapter->run_checks([(int) $quiz->cmid]);
         $this->assertNotEmpty($results, 'R7 timeopen without timeclose should produce a finding');
@@ -229,12 +243,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
     public function test_quiz_result_shape(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')
-            ->create_instance([
+        $quiz = $this->getDataGenerator()->create_module(
+            'quiz',
+            [
                 'course' => $course->id,
                 'timeopen' => self::T_BASE + self::WEEK,
                 'timeclose' => self::T_BASE,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_quiz');
         $results = $adapter->run_checks([(int) $quiz->cmid]);
         foreach ($results as $r) {
@@ -254,12 +270,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
-        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')
-            ->create_instance([
+        $forum = $this->getDataGenerator()->create_module(
+            'forum',
+            [
                 'course' => $course->id,
                 'duedate' => self::T_BASE + self::WEEK,
                 'cutoffdate' => 0,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_forum');
         $this->assertNotNull($adapter, 'mod_forum adapter must be registered');
         $results = $adapter->run_checks([(int) $forum->cmid]);
@@ -273,12 +291,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
-        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')
-            ->create_instance([
+        $forum = $this->getDataGenerator()->create_module(
+            'forum',
+            [
                 'course' => $course->id,
                 'duedate' => 0,
                 'cutoffdate' => self::T_BASE + self::WEEK,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_forum');
         $results = $adapter->run_checks([(int) $forum->cmid]);
         $this->asserthascheck($results, 'forum_cutoffdate_without_duedate');
@@ -291,12 +311,14 @@ final class adapter_run_checks_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
-        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')
-            ->create_instance([
+        $forum = $this->getDataGenerator()->create_module(
+            'forum',
+            [
                 'course' => $course->id,
                 'duedate' => self::T_BASE + self::WEEK,
                 'cutoffdate' => self::T_BASE + self::WEEK * 2,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_forum');
         $results = $adapter->run_checks([(int) $forum->cmid]);
         $this->assertnocheck($results, 'forum_duedate_without_cutoffdate');
@@ -312,14 +334,16 @@ final class adapter_run_checks_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
-        $workshop = $this->getDataGenerator()->get_plugin_generator('mod_workshop')
-            ->create_instance([
+        $workshop = $this->getDataGenerator()->create_module(
+            'workshop',
+            [
                 'course' => $course->id,
                 'submissionstart' => self::T_BASE,
                 'submissionend' => self::T_BASE + self::WEEK,
                 'assessmentstart' => self::T_BASE + self::WEEK,
                 'assessmentend' => 0,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_workshop');
         $this->assertNotNull($adapter, 'mod_workshop adapter must be registered');
         $results = $adapter->run_checks([(int) $workshop->cmid]);
@@ -333,14 +357,16 @@ final class adapter_run_checks_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
-        $workshop = $this->getDataGenerator()->get_plugin_generator('mod_workshop')
-            ->create_instance([
+        $workshop = $this->getDataGenerator()->create_module(
+            'workshop',
+            [
                 'course' => $course->id,
                 'submissionstart' => self::T_BASE + self::WEEK,
                 'submissionend' => self::T_BASE,
                 'assessmentstart' => self::T_BASE + self::WEEK * 2,
                 'assessmentend' => self::T_BASE + self::WEEK * 3,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_workshop');
         $results = $adapter->run_checks([(int) $workshop->cmid]);
         $errors = array_filter($results, fn($r) => $r['severity'] === 'error');
@@ -354,14 +380,16 @@ final class adapter_run_checks_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
-        $workshop = $this->getDataGenerator()->get_plugin_generator('mod_workshop')
-            ->create_instance([
+        $workshop = $this->getDataGenerator()->create_module(
+            'workshop',
+            [
                 'course' => $course->id,
                 'submissionstart' => self::T_BASE,
                 'submissionend' => self::T_BASE + self::WEEK,
                 'assessmentstart' => self::T_BASE + self::WEEK,
                 'assessmentend' => self::T_BASE + self::WEEK * 2,
-            ]);
+            ]
+        );
         $adapter = $this->get_adapter('mod_workshop');
         $results = $adapter->run_checks([(int) $workshop->cmid]);
         $errors = array_filter($results, fn($r) => $r['severity'] === 'error');

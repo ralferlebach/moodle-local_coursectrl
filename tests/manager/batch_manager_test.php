@@ -39,47 +39,14 @@ use local_coursectrl\local\persistent\snapshot;
  * @covers     \local_coursectrl\manager\preview_manager
  */
 final class batch_manager_test extends \advanced_testcase {
+    use \local_coursectrl\tests\mixed_course_trait;
+
     /** @var int Reference timestamp used by all date-bearing fixtures. */
     private const BASE_TIME = 1700000000;
 
     /** @var int One-day delta in seconds. */
     private const ONE_DAY = 86400;
 
-    /**
-     * Helper that creates a course with one assign, one quiz and one
-     * feedback instance.
-     *
-     * @return array
-     */
-    private function create_mixed_course(): array {
-        $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
-            'course'   => $course->id,
-            'name'     => 'A1',
-            'duedate'  => self::BASE_TIME,
-        ]);
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
-            'course'    => $course->id,
-            'name'      => 'Q1',
-            'timeopen'  => self::BASE_TIME,
-            'timeclose' => self::BASE_TIME + self::ONE_DAY,
-        ]);
-        $feedback = $this->getDataGenerator()->get_plugin_generator('mod_feedback')->create_instance([
-            'course'    => $course->id,
-            'name'      => 'F1',
-            'timeopen'  => self::BASE_TIME,
-            'timeclose' => self::BASE_TIME + self::ONE_DAY,
-        ]);
-        return [
-            'courseid'      => (int)$course->id,
-            'assign_cmid'   => (int)$assign->cmid,
-            'quiz_cmid'     => (int)$quiz->cmid,
-            'feedback_cmid' => (int)$feedback->cmid,
-            'assign_iid'    => (int)$assign->id,
-            'quiz_iid'      => (int)$quiz->id,
-            'feedback_iid'  => (int)$feedback->id,
-        ];
-    }
 
     /**
      * The constructor still accepts an injected registry.
@@ -546,7 +513,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course();
-        $quiz   = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $quiz   = $this->getDataGenerator()->create_module('quiz', [
             'course'    => $course->id,
             'name'      => 'Quiz-T',
             'timeopen'  => self::BASE_TIME,
@@ -587,7 +554,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'Assign-CM',
             'duedate' => self::BASE_TIME,
@@ -636,13 +603,13 @@ final class batch_manager_test extends \advanced_testcase {
         // Use DIFFERENT CMIDs for adapter and cm-level targets so Moodle module
         // Update side-effects on completionexpected do not interfere.
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'Assign-MX',
             'duedate' => self::BASE_TIME,
         ]);
         // Use forum (no adapter) for the cm-level target.
-        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+        $forum = $this->getDataGenerator()->create_module('forum', [
             'course' => $course->id,
             'name'   => 'Forum-MX',
         ]);
@@ -700,7 +667,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course();
-        $forum  = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+        $forum  = $this->getDataGenerator()->create_module('forum', [
             'course' => $course->id,
         ]);
         // Set two availability date conditions.
@@ -764,7 +731,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'Assign-NoCP',
             'duedate' => self::BASE_TIME,
@@ -824,7 +791,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'Assign-SC',
             'duedate' => self::BASE_TIME,
@@ -900,7 +867,7 @@ final class batch_manager_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
 
         // CMID 1: assign with duedate and completionexpected.
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'      => $course->id,
             'name'        => 'Assign-Consistency',
             'duedate'     => self::BASE_TIME,
@@ -914,7 +881,7 @@ final class batch_manager_test extends \advanced_testcase {
         );
 
         // CMID 2: forum with two availability date conditions.
-        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+        $forum = $this->getDataGenerator()->create_module('forum', [
             'course' => $course->id,
             'name'   => 'Forum-Consistency',
         ]);

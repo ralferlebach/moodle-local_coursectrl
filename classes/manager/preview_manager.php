@@ -111,11 +111,14 @@ class preview_manager {
         // targets are not previewed with it at all.
         $this->plan = null;
         if ($action === 'shift_dates') {
-            $delta = shift_plan::parse_delta($payload['delta'] ?? null);
-            if ($delta !== null) {
-                $this->plan = shift_plan::from_delta($delta, (string) ($payload['shiftmode'] ?? shift_plan::MODE_CALENDAR));
-            } else if (!empty($payload['targets'])) {
-                return $this->invalid_delta_result($courseid, $action, $payload);
+            try {
+                $this->plan = shift_plan::for_request($payload);
+                // The preview returns the pinned payload; execution sends mode and zone back (#44).
+                $payload = $this->plan->pin_payload($payload);
+            } catch (\moodle_exception $e) {
+                if (!empty($payload['targets'])) {
+                    return $this->invalid_delta_result($courseid, $action, $payload, $e->errorcode);
+                }
             }
         }
         // Targets-based path: delegate when payload carries structured targets.
@@ -470,7 +473,7 @@ class preview_manager {
                 $this->collect_availability_dates($avail, $dates, $delta);
                 foreach ($dates as $desc) {
                     // Filter to only the explicitly targeted availability fields.
-                    if (!empty($availfields) && !in_array($desc['field'], $availfields, true)) {
+                    if (!in_array($desc['field'], $availfields, true)) {
                         continue;
                     }
                     // Key by field name so preview_bulk_action resolves the label correctly.
@@ -656,16 +659,17 @@ class preview_manager {
      * @param int    $courseid Course id.
      * @param string $action   Action.
      * @param array  $payload  Payload with targets.
+     * @param string $code     Error code (invalid_delta, invalid_shiftmode or invalid_timezone).
      * @return array
      */
-    private function invalid_delta_result(int $courseid, string $action, array $payload): array {
+    private function invalid_delta_result(int $courseid, string $action, array $payload, string $code): array {
         $cmids = [];
         foreach ($payload['targets'] as $t) {
             $cmids[] = shift_target::from_array($t)->get_cmid();
         }
         $cmids = $this->filter_cmids_to_course($courseid, array_values(array_unique($cmids)));
         $errors = array_map(fn (int $cmid) => [
-            'cmid' => $cmid, 'component' => '', 'code' => 'invalid_delta', 'message' => '',
+            'cmid' => $cmid, 'component' => '', 'code' => $code, 'message' => '',
         ], $cmids);
         return [
             'action'  => $action,

@@ -87,7 +87,7 @@ The graph scope (`analysis_scope`): `version`, `scope`, `courseid`, `revision`, 
 | `simulation\next_step_engine` | `evidence_graph::next_steps()` / `blocked()` | `@deprecated` since 1.3.0, removal planned for 1.5.0 |
 | `simulation\simulation_state_normalizer` | `simulation_state_model` (issue #68) | `@deprecated` adapter |
 | `analysis\deep_journey_simulator` | `analysis\evidence_findings` | no longer used by the runner; kept for API compatibility |
-| `analysis\completion_reachability_checker` | `evidence_findings` (criterion findings) | no longer used by the runner |
+| `analysis\completion_reachability_checker` | `evidence_findings` with `evidence\completion_model` (all criterion types, core aggregation) | removed in 2026121000 (#46) |
 
 The simulation page and the deep analysis use the new engine. Learn Tip will consume `real_learner_context` through the planned learner API (Local #61); its block (0.1.0) only detects whether that API exists. The old classes still pass their own unit tests until removal.
 

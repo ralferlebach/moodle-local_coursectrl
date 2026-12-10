@@ -25,6 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['action_shift_dates'] = 'Termine verschieben';
+$string['field_assesstimefinish'] = 'Bewertungszeitraum Ende';
+$string['field_assesstimestart'] = 'Bewertungszeitraum Start';
 $string['field_completionexpected'] = 'Abschluss erwartet bis';
 $string['field_cutoffdate']    = 'Einsendeschluss';
 $string['field_duedate']    = 'Fälligkeitsdatum';

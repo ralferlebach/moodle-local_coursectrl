@@ -371,6 +371,23 @@ class condition_evaluator {
         $max = isset($condition['max']) ? (float) $condition['max'] : null;
 
         $cmid = $this->gradeitemmap[$itemid]['cmid'] ?? null;
+        if ($state->has_item_grades()) {
+            // Real learner: the grade of exactly this item, like core's grade condition (#47); this
+            // also covers course totals and secondary items. No grade means not met.
+            $grade = $state->get_item_grade($itemid);
+            $pass = $grade !== null && ($min === null || $grade >= $min) && ($max === null || $grade < $max);
+            $reasons[] = [
+                'type'   => 'grade',
+                'status' => $pass ? self::STATUS_PASS : self::STATUS_FAIL,
+                'detail' => $grade === null ? 'no_grade' : null,
+                'itemid' => $itemid,
+                'cmid'   => $cmid,
+                'grade'  => $grade,
+                'min'    => $min,
+                'max'    => $max,
+            ];
+            return $pass ? self::STATUS_PASS : self::STATUS_FAIL;
+        }
         if ($cmid === null) {
             // Course total, category or secondary grade items are not simulated per activity.
             $reasons[] = [

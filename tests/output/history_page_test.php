@@ -147,4 +147,27 @@ final class history_page_test extends \advanced_testcase {
         $this->assertSame('shift_dates', $data['batchrows'][0]['action']);
         $this->assertTrue($data['batchrows'][0]['status_executed']);
     }
+
+    /**
+     * Shift batches show the recorded mode and zone; a batch stored before the mode was recorded is
+     * shown as elapsed time, the semantics of every earlier release (#44 B1.3).
+     */
+    public function test_shift_mode_and_legacy_batches(): void {
+        $this->resetAfterTest();
+        global $DB, $PAGE;
+        force_current_language('en');
+        $base = ['courseid' => 1, 'userid' => 2, 'action' => 'shift_dates', 'status' => 'executed',
+            'timemodified' => time()];
+        $DB->insert_record('local_coursectrl_batch', (object) ($base + ['timecreated' => time() - 10,
+            'payloadjson' => json_encode(['delta' => 86400])]));
+        $DB->insert_record('local_coursectrl_batch', (object) ($base + ['timecreated' => time(),
+            'payloadjson' => json_encode(['delta' => 86400, 'shiftmode' => 'calendar', 'timezone' => 'Europe/Berlin'])]));
+
+        $rows = (new history_page(1))->export_for_template($PAGE->get_renderer('core'))['batchrows'];
+        $this->assertSame('Calendar days (time of day kept) · Time zone: Europe/Berlin', $rows[0]['shiftmodelabel']);
+        $this->assertSame(
+            'Elapsed time ' . get_string('history_mode_legacy', 'local_coursectrl'),
+            $rows[1]['shiftmodelabel']
+        );
+    }
 }

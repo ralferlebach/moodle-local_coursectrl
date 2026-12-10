@@ -86,7 +86,7 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
     }
 
     /**
-     * All array-returning default methods must return an empty array.
+     * Array-returning default methods return an empty array; validate_action rejects explicitly.
      */
     public function test_all_default_methods_return_empty_arrays(): void {
         $adapter = $this->make_concrete_adapter();
@@ -95,7 +95,12 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
         $this->assertSame([], $adapter->get_instances_for_course(42));
         $this->assertSame([], $adapter->get_instances_for_course(42, ['section' => 1]));
         $this->assertSame([], $adapter->describe_instance(123));
-        $this->assertSame([], $adapter->validate_action('shift_dates', ['delta' => 86400], [1, 2]));
+        // An adapter without actions rejects every action explicitly instead of returning a
+        // shapeless empty array (contract: valid flag plus coded errors).
+        $this->assertSame(
+            ['valid' => false, 'errors' => [['code' => 'unsupported_action', 'action' => 'shift_dates']]],
+            $adapter->validate_action('shift_dates', ['delta' => 86400], [1, 2])
+        );
         $this->assertSame([], $adapter->preview_action('shift_dates', ['delta' => 86400], [1, 2]));
         $this->assertSame([], $adapter->execute_action('shift_dates', ['delta' => 86400], [1, 2], 7));
         $this->assertSame([], $adapter->export_state(123));

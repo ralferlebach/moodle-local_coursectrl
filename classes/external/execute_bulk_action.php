@@ -99,13 +99,7 @@ class execute_bulk_action extends external_api {
             (int)$USER->id
         );
 
-        // Rebuild coursemodinfo cache so availability-date changes are immediately
-        // visible — system-level shifts write to course_modules directly and bypass
-        // the module APIs that normally trigger cache invalidation.
-        rebuild_course_cache((int) $params['courseid']);
-
-        // Purge stale text-hit cache so the next text-review sees fresh content.
-        (new \local_coursectrl\manager\textreview_manager())->purge_hits((int) $params['courseid']);
+        // Course cache and text hits are refreshed by the batch service itself (#50).
 
         $batchrow = new batch($batchid);
         $items = batch_item::get_records(['batchid' => $batchid]);

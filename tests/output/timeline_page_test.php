@@ -214,7 +214,7 @@ final class timeline_page_test extends \advanced_testcase {
         // Create a real course with a forum with completionexpected so
         // The date_collector produces a cm-source entry.
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $forum  = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+        $forum  = $this->getDataGenerator()->create_module('forum', [
             'course' => $course->id,
             'name'   => 'Forum X',
         ]);
@@ -289,7 +289,7 @@ final class timeline_page_test extends \advanced_testcase {
         global $PAGE, $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $forum  = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+        $forum  = $this->getDataGenerator()->create_module('forum', [
             'course' => $course->id,
         ]);
         $expectedts = 1800000000;
@@ -314,5 +314,30 @@ final class timeline_page_test extends \advanced_testcase {
         $this->assertSame((int) $forum->cmid, $targets[0]['cmid']);
         $this->assertSame('completionexpected', $targets[0]['field']);
         $this->assertSame('cm', $targets[0]['source']);
+    }
+
+    /**
+     * Days are grouped in the viewer's time zone, not the server's (#44 B1.4): 23:30 in Berlin is
+     * already the next day in the server zone of the test site (Australia/Perth).
+     */
+    public function test_days_follow_the_user_time_zone(): void {
+        global $PAGE, $USER;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $USER->timezone = 'Europe/Berlin';
+        $late = (new \DateTimeImmutable('2026-03-28 23:30', new \DateTimeZone('Europe/Berlin')))->getTimestamp();
+        $course = new course_item(1, 'Demo Course', 'DEMO', '', 1, 1700000000, null, true);
+        $cms = [100 => new cm_item(100, 1, 10, 'assign', 1, 'Late task', true, null, 2, $late)];
+        $snapshot = new inventory_snapshot($course, [10 => new section_item(10, 1, 0, 'General', '', 1, true)], $cms, []);
+
+        $data = (new timeline_page($snapshot, ['showpast' => true]))->export_for_template($PAGE->get_renderer('core'));
+
+        $this->assertSame('2026-03-29', date('Y-m-d', $late), 'Precondition: the server zone is ahead of Berlin.');
+        $this->assertSame('2026-03-28', $data['days'][0]['daykey']);
+        $this->assertSame('23:30', $data['days'][0]['slots'][0]['timeformatted']);
+        $this->assertSame(
+            (new \DateTimeImmutable('2026-03-28 00:00', new \DateTimeZone('Europe/Berlin')))->getTimestamp(),
+            $data['days'][0]['dayts']
+        );
     }
 }

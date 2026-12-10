@@ -24,7 +24,7 @@
     * courseid - int
     * coursefullname - string
     * sesskey - string
-    * previewurl - string
+    * shifturl - string, shift.php endpoint of the form
     * dashboardurl - string
     * actions - array of {value, label, selected}
     * sections - array of section objects with cms
@@ -37,18 +37,20 @@
         "courseid": 2,
         "coursefullname": "Example Course",
         "sesskey": "abc123",
-        "previewurl": "#",
+        "shifturl": "#",
         "sections": []
     }
 }}
 <div class="local-coursectrl-manage" data-region="local_coursectrl-manage" data-courseid="{{courseid}}">
 
 
-    <input type="hidden" name="action" value="shift_dates">
-    <form id="coursectrl-manage-form" method="post" action="{{previewurl}}">
+    <form id="coursectrl-manage-form" method="post" action="{{shifturl}}">
         <input type="hidden" name="sesskey" value="{{sesskey}}">
         <input type="hidden" name="courseid" value="{{courseid}}">
-        <input type="hidden" name="action" value="shift_dates">
+        {{! shift.php reads action_type and the comma-separated cmids the workflow fills in.
+            No field may be called "action": it would shadow form.action, the URL the workflow posts to. }}
+        <input type="hidden" name="action_type" value="shift_dates">
+        <input type="hidden" name="cmids" id="coursectrl-manage-shift-cmids" value="">
 
         {{! ---- CM selection ---- }}
         <div class="card mb-4">
@@ -198,6 +200,7 @@
             <small class="form-text text-muted mt-1">
               {{#str}}manage_delta_help, local_coursectrl{{/str}}
             </small>
+            {{> local_coursectrl/shift_mode_choice }}
           </div>
         </div>
         </form>
@@ -215,6 +218,13 @@
        data-lbl-conf-info="{{#str}} shift_lbl_conf_informational, local_coursectrl {{/str}}"
        data-err-noselect="{{#str}} shift_err_noselect, local_coursectrl {{/str}}"
        data-err-nodelta="{{#str}} shift_err_nodelta, local_coursectrl {{/str}}"
+       data-err-invaliddelta="{{#str}} shift_err_invaliddelta, local_coursectrl {{/str}}"
+       data-lbl-mode-seconds="{{#str}} shift_lbl_mode_seconds, local_coursectrl {{/str}}"
+       data-lbl-mode-calendar="{{#str}} shift_lbl_mode_calendar, local_coursectrl {{/str}}"
+       data-lbl-timezone="{{#str}} shift_timezone_info, local_coursectrl, {$a} {{/str}}"
+       data-lbl-dstgap="{{#str}} shift_lbl_dstgap, local_coursectrl {{/str}}"
+       data-lbl-result-noop="{{#str}} history_noop, local_coursectrl {{/str}}"
+       data-lbl-result-skipped="{{#str}} preview_skipped, local_coursectrl {{/str}}"
        data-err-generic="{{#str}} shift_err_generic, local_coursectrl {{/str}}"
        data-msg-nohits="{{#str}} shift_msg_nohits, local_coursectrl {{/str}}"
        data-msg-nochanges="{{#str}} shift_msg_nochanges, local_coursectrl {{/str}}"

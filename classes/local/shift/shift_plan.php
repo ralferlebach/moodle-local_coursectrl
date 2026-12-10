@@ -52,6 +52,12 @@ final class shift_plan {
     /** @var string Pure second arithmetic. */
     public const MODE_SECONDS = 'seconds';
 
+    /**
+     * @var string Mode when a request names none: elapsed time, the semantics of every release up to
+     * 2026052600 (E9). Calendar days are an explicit choice in the shift dialogs.
+     */
+    public const DEFAULT_MODE = self::MODE_SECONDS;
+
     /** @var int Delta in seconds. */
     private int $delta;
 
@@ -93,8 +99,8 @@ final class shift_plan {
     public static function parse_delta($raw): ?int {
         if (is_int($raw)) {
             $value = $raw;
-        } else if (is_string($raw) && preg_match('/^[+-]?\d{1,12}$/', trim($raw))) {
-            $value = (int) trim($raw);
+        } else if (is_string($raw) && self::is_integer_string($raw)) {
+            $value = (int) $raw;
         } else {
             return null;
         }
@@ -105,6 +111,44 @@ final class shift_plan {
     }
 
     /**
+     * Strict integer grammar for raw input (#43): the whole string is an optional minus sign
+     * followed by 0 or a digit sequence without leading zero (at most 12 digits). No plus
+     * sign, no whitespace (also no trailing newline), no exponent, no fraction. The same
+     * grammar is used by amd/src/delta_input.js.
+     *
+     * @param string $raw Raw input.
+     * @return bool
+     */
+    public static function is_integer_string(string $raw): bool {
+        return preg_match('/\A-?(?:0|[1-9][0-9]{0,11})\z/', $raw) === 1;
+    }
+
+    /**
+     * Parse the raw day/hour/minute fields of the shift forms into seconds (#43).
+     *
+     * Each part must satisfy is_integer_string() before any numeric conversion; an empty
+     * part counts as 0.
+     *
+     * @param string $days Raw days.
+     * @param string $hours Raw hours.
+     * @param string $minutes Raw minutes.
+     * @return int|null Delta in seconds, or null when a part is invalid or the sum is out of range.
+     */
+    public static function parse_delta_parts(string $days, string $hours, string $minutes): ?int {
+        $total = 0;
+        foreach ([[$days, 86400], [$hours, 3600], [$minutes, 60]] as [$raw, $unit]) {
+            if ($raw === '') {
+                continue;
+            }
+            if (!self::is_integer_string($raw) || strlen(ltrim($raw, '-')) > 7) {
+                return null;
+            }
+            $total += (int) $raw * $unit;
+        }
+        return self::parse_delta($total);
+    }
+
+    /**
      * Build a plan from a validated delta (manager-level code paths).
      *
      * @param int         $delta    Delta in seconds; must come from parse_delta().
@@ -112,7 +156,7 @@ final class shift_plan {
      * @param string|null $timezone Time zone name; null = current user's time zone.
      * @return self
      */
-    public static function from_delta(int $delta, string $mode = self::MODE_CALENDAR, ?string $timezone = null): self {
+    public static function from_delta(int $delta, string $mode = self::DEFAULT_MODE, ?string $timezone = null): self {
         if (self::parse_delta($delta) === null) {
             throw new \coding_exception('Unvalidated shift delta');
         }
@@ -131,7 +175,7 @@ final class shift_plan {
         if ($delta === null) {
             return ['valid' => false, 'errors' => [['code' => 'invalid_delta']], 'plan' => null];
         }
-        $mode = (string) ($payload['shiftmode'] ?? self::MODE_CALENDAR);
+        $mode = (string) ($payload['shiftmode'] ?? self::DEFAULT_MODE);
         if (!in_array($mode, [self::MODE_CALENDAR, self::MODE_SECONDS], true)) {
             return ['valid' => false, 'errors' => [['code' => 'invalid_shiftmode']], 'plan' => null];
         }
@@ -196,6 +240,102 @@ final class shift_plan {
      */
     public function get_mode(): string {
         return $this->mode;
+    }
+
+    /**
+     * Name of the time zone used for calendar days.
+     *
+     * @return string
+     */
+    public function get_timezone_name(): string {
+        return $this->timezone->getName();
+    }
+
+    /**
+     * Mode and time zone of this plan as payload keys, so that every later step of the same
+     * request (adapters, batch record, execution after a preview) uses exactly these values (#44).
+     *
+     * @param array $payload Payload to pin.
+     * @return array Payload with 'delta', 'shiftmode' and 'timezone' set from this plan.
+     */
+    public function pin_payload(array $payload): array {
+        $payload['delta'] = $this->delta;
+        $payload['shiftmode'] = $this->mode;
+        $payload['timezone'] = $this->get_timezone_name();
+        return $payload;
+    }
+
+    /**
+     * Build the plan of a shift_dates request from its payload: strict delta, known mode, valid
+     * time zone (absent = the acting user's time zone).
+     *
+     * @param array $payload Request payload.
+     * @return self
+     * @throws \moodle_exception invalid_delta, invalid_shiftmode or invalid_timezone.
+     */
+    public static function for_request(array $payload): self {
+        $delta = self::parse_delta($payload['delta'] ?? null);
+        if ($delta === null) {
+            throw new \moodle_exception('invalid_delta', 'local_coursectrl');
+        }
+        $mode = $payload['shiftmode'] ?? self::DEFAULT_MODE;
+        if (!is_string($mode) || !self::is_valid_mode($mode)) {
+            throw new \moodle_exception('invalid_shiftmode', 'local_coursectrl');
+        }
+        $timezone = $payload['timezone'] ?? null;
+        if ($timezone !== null && (!is_string($timezone) || !self::is_valid_timezone($timezone))) {
+            throw new \moodle_exception('invalid_timezone', 'local_coursectrl');
+        }
+        return self::from_delta($delta, $mode, $timezone);
+    }
+
+    /**
+     * Mode and zone a stored batch was executed with.
+     *
+     * Batches stored before the mode was recorded carry no 'shiftmode'. Every release up to
+     * 2026052600 shifted by elapsed time, and since 2026102100 the mode is always stored, so a
+     * missing mode means elapsed time (upgrade semantics, #44 B1.3).
+     *
+     * @param array $payload Stored batch payload.
+     * @return array{mode: string, timezone: ?string, legacy: bool}
+     */
+    public static function recorded_mode(array $payload): array {
+        $mode = $payload['shiftmode'] ?? null;
+        $timezone = is_string($payload['timezone'] ?? null) && $payload['timezone'] !== '' ? $payload['timezone'] : null;
+        if (!is_string($mode) || !self::is_valid_mode($mode)) {
+            return ['mode' => self::MODE_SECONDS, 'timezone' => $timezone, 'legacy' => true];
+        }
+        return ['mode' => $mode, 'timezone' => $timezone, 'legacy' => false];
+    }
+
+    /**
+     * Whether a time zone name is a valid IANA identifier (or UTC).
+     *
+     * @param string $name Time zone name.
+     * @return bool
+     */
+    public static function is_valid_timezone(string $name): bool {
+        return $name !== '' && in_array($name, \DateTimeZone::listIdentifiers(\DateTimeZone::ALL_WITH_BC), true);
+    }
+
+    /**
+     * Whether calendar-day arithmetic had to leave the wall-clock time because it does not exist
+     * on the target day (daylight saving gap). PHP moves such a time forward by the gap.
+     *
+     * @param int $old Current timestamp.
+     * @return bool
+     */
+    public function hits_dst_gap(int $old): bool {
+        if ($old === 0 || $this->mode !== self::MODE_CALENDAR) {
+            return false;
+        }
+        $days = intdiv($this->delta, 86400);
+        if ($days === 0) {
+            return false;
+        }
+        $from = (new \DateTimeImmutable('@' . $old))->setTimezone($this->timezone);
+        $to = $from->modify(($days > 0 ? '+' : '') . $days . ' days');
+        return $from->format('H:i:s') !== $to->format('H:i:s');
     }
 
     /**
@@ -295,13 +435,23 @@ final class shift_plan {
     }
 
     /**
-     * Normalise a mode name.
+     * Whether a shift mode is known (an unknown mode is rejected, never mapped to a default).
      *
-     * @param string $mode Mode.
+     * @param string $mode Shift mode.
+     * @return bool
+     */
+    public static function is_valid_mode(string $mode): bool {
+        return in_array($mode, [self::MODE_CALENDAR, self::MODE_SECONDS], true);
+    }
+
+    /**
+     * Map a validated mode to its constant.
+     *
+     * @param string $mode Shift mode.
      * @return string
      */
     private static function normalise_mode(string $mode): string {
-        return $mode === self::MODE_SECONDS ? self::MODE_SECONDS : self::MODE_CALENDAR;
+        return $mode === self::MODE_CALENDAR ? self::MODE_CALENDAR : self::MODE_SECONDS;
     }
 
     /**

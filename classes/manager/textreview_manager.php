@@ -30,8 +30,13 @@
 
 namespace local_coursectrl\manager;
 
+use local_coursectrl\event\batch_created;
+use local_coursectrl\event\batch_executed;
 use local_coursectrl\local\inventory\inventory_service;
+use local_coursectrl\local\persistent\batch;
+use local_coursectrl\local\persistent\batch_item;
 use local_coursectrl\local\persistent\text_hit;
+use local_coursectrl\local\shift\course_change_lock;
 use local_coursectrl\local\text\text_change_builder;
 use local_coursectrl\local\text\text_datetime_rewriter;
 
@@ -257,13 +262,41 @@ class textreview_manager {
      * fieldname) triple, applies the rewriter, and writes back to the
      * database. Only hits whose id is in $hitids are applied.
      *
+     * Every call is an audited batch (action apply_text_changes, #50): one item per text field
+     * with the text before and after, a batch_created and a batch_executed event, under the
+     * course lock. Text batches are not undone automatically; the stored texts allow a manual
+     * restore.
+     *
      * @param int   $courseid Course id (for validation).
      * @param int[] $hitids   IDs of confirmed text_hit rows.
      * @param int   $delta    Seconds to shift.
-     * @return array{applied: int, skipped: int, errors: array}
+     * @param int   $userid   Acting user (0 = current user).
+     * @return array{applied: int, skipped: int, errors: array, batchid: int}
      */
-    public function apply_changes(int $courseid, array $hitids, int $delta): array {
-        global $DB;
+    public function apply_changes(int $courseid, array $hitids, int $delta, int $userid = 0): array {
+        global $USER;
+        $userid = $userid > 0 ? $userid : (int) $USER->id;
+        $lock = course_change_lock::acquire($courseid);
+        if ($lock === null) {
+            throw new \moodle_exception('course_change_running', 'local_coursectrl');
+        }
+        try {
+            return $this->apply_changes_locked($courseid, $hitids, $delta, $userid);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Apply text changes while holding the course lock (see apply_changes()).
+     *
+     * @param int   $courseid Course id.
+     * @param int[] $hitids   Confirmed hit ids.
+     * @param int   $delta    Seconds to shift.
+     * @param int   $userid   Acting user.
+     * @return array{applied: int, skipped: int, errors: array, batchid: int}
+     */
+    private function apply_changes_locked(int $courseid, array $hitids, int $delta, int $userid): array {
 
         // Load and validate hits.
         $hits = [];
@@ -279,6 +312,19 @@ class textreview_manager {
         $totalapplied = 0;
         $totalskipped = 0;
         $errors = [];
+
+        // Validated before the batch exists: a foreign hit leaves no trace (see above).
+        $batch = new batch(0, (object) ['courseid' => $courseid, 'userid' => $userid, 'action' => 'apply_text_changes',
+            'payloadjson' => json_encode(['delta' => $delta, 'hitids' => array_values(array_map('intval', $hitids))])]);
+        $batch->create();
+        $batchid = (int) $batch->get('id');
+        batch_created::create(['context' => \context_course::instance($courseid), 'objectid' => $batchid,
+            'userid' => $userid, 'courseid' => $courseid, 'other' => ['action' => 'apply_text_changes']])->trigger();
+        $summary = ['total' => count($hits), 'success' => 0, 'noop' => 0, 'skipped' => 0, 'error' => 0];
+        $audit = function (string $entitytype, int $entityid, string $status, array $result) use ($batchid): void {
+            (new batch_item(0, (object) ['batchid' => $batchid, 'entitytype' => $entitytype, 'entityid' => $entityid,
+                'component' => 'core_text', 'status' => $status, 'resultjson' => json_encode($result)]))->create();
+        };
 
         foreach ($hits as $key => $groupedhits) {
             $first = $groupedhits[0];
@@ -301,6 +347,8 @@ class textreview_manager {
                     'code' => 'load_failed',
                     'message' => $e->getMessage(),
                 ];
+                $audit($entitytype, $entityid, batch_item::STATUS_ERROR, ['field' => $fieldname, 'code' => 'load_failed']);
+                $summary['error']++;
                 continue;
             }
 
@@ -320,16 +368,32 @@ class textreview_manager {
                 try {
                     $this->save_text($entitytype, $entityid, $fieldname, $result['text'], $courseid);
                     $totalapplied += count($result['applied']);
+                    $audit($entitytype, $entityid, batch_item::STATUS_SUCCESS, ['field' => $fieldname,
+                        'changed' => [$fieldname], 'applied' => count($result['applied']),
+                        'skipped' => count($result['skipped']), 'before' => $text, 'after' => $result['text']]);
+                    $summary['success']++;
                 } catch (\moodle_exception $e) {
                     $errors[] = [
                         'key' => $key,
                         'code' => 'save_failed',
                         'message' => $e->getMessage(),
                     ];
+                    $audit($entitytype, $entityid, batch_item::STATUS_ERROR, ['field' => $fieldname, 'code' => 'save_failed']);
+                    $summary['error']++;
                 }
+            } else {
+                $audit($entitytype, $entityid, batch_item::STATUS_SKIPPED, ['field' => $fieldname, 'changed' => [],
+                    'skipped' => count($result['skipped'])]);
+                $summary['skipped']++;
             }
             $totalskipped += count($result['skipped']);
         }
+
+        $batch->set('status', $summary['error'] > 0 ? batch::STATUS_FAILED : batch::STATUS_EXECUTED);
+        $batch->update();
+        batch_executed::create(['context' => \context_course::instance($courseid), 'objectid' => $batchid,
+            'userid' => $userid, 'courseid' => $courseid, 'other' => ['action' => 'apply_text_changes',
+                'summary' => $summary]])->trigger();
 
         // Purge cached hits so the next scan starts from a clean state.
         $this->purge_hits($courseid);
@@ -338,6 +402,7 @@ class textreview_manager {
             'applied' => $totalapplied,
             'skipped' => $totalskipped,
             'errors' => $errors,
+            'batchid' => $batchid,
         ];
     }
 

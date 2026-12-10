@@ -93,7 +93,7 @@ final class fixture_analysis_test extends \advanced_testcase {
     public function test_r0a_duedate_after_course_end(): void {
         $this->resetAfterTest();
         $course = $this->create_framed_course();
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => '[R0a] Test',
             'duedate' => self::COURSE_END + self::WEEK,
@@ -115,7 +115,7 @@ final class fixture_analysis_test extends \advanced_testcase {
     public function test_r0b_timeopen_before_course_start(): void {
         $this->resetAfterTest();
         $course = $this->create_framed_course();
-        $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $this->getDataGenerator()->create_module('quiz', [
             'course' => $course->id,
             'name' => '[R0b] Test',
             'timeopen' => self::COURSE_START - self::WEEK,
@@ -138,7 +138,7 @@ final class fixture_analysis_test extends \advanced_testcase {
     public function test_r0c_deadline_in_past(): void {
         $this->resetAfterTest();
         $course = $this->create_framed_course();
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => '[R0c] Test',
             'duedate' => mktime(0, 0, 0, 1, 1, 2020),
@@ -163,7 +163,7 @@ final class fixture_analysis_test extends \advanced_testcase {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $base = mktime(0, 0, 0, 6, 1, 2026);
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => '[R3] assign open after due',
             'allowsubmissionsfromdate' => $base + self::WEEK,
@@ -187,7 +187,7 @@ final class fixture_analysis_test extends \advanced_testcase {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $base = mktime(0, 0, 0, 7, 1, 2026);
-        $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $this->getDataGenerator()->create_module('quiz', [
             'course' => $course->id,
             'name' => '[R3] quiz open after close',
             'timeopen' => $base + self::WEEK,
@@ -213,7 +213,7 @@ final class fixture_analysis_test extends \advanced_testcase {
         $this->resetAfterTest();
         $course = $this->create_framed_course();
         $inside = self::COURSE_START + self::WEEK * 4;
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => '[OK] gültig',
             'duedate' => $inside,
@@ -241,10 +241,10 @@ final class fixture_analysis_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $gen = $this->getDataGenerator();
 
-        $a = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $a = $gen->create_module('assign', [
             'course' => $course->id, 'name' => 'CycleA', 'completion' => 2,
         ]);
-        $b = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $b = $gen->create_module('assign', [
             'course' => $course->id, 'name' => 'CycleB', 'completion' => 2,
         ]);
 
@@ -294,10 +294,10 @@ final class fixture_analysis_test extends \advanced_testcase {
         global $DB;
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $gen = $this->getDataGenerator();
-        $a = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $a = $gen->create_module('assign', [
             'course' => $course->id, 'name' => 'FieldTestA', 'completion' => 2,
         ]);
-        $b = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $b = $gen->create_module('assign', [
             'course' => $course->id, 'name' => 'FieldTestB', 'completion' => 2,
         ]);
         $DB->set_field('course_modules', 'availability', json_encode([

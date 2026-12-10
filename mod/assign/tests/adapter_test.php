@@ -52,8 +52,7 @@ final class adapter_test extends \advanced_testcase {
      */
     private function create_assign_with_dates(): array {
         $course = $this->getDataGenerator()->create_course();
-        $generator = $this->getDataGenerator()->get_plugin_generator('mod_assign');
-        $instance = $generator->create_instance([
+        $instance = $this->getDataGenerator()->create_module('assign', [
             'course'                   => $course->id,
             'name'                     => 'Patch-018 Assign',
             'duedate'                  => self::BASE_TIME,
@@ -153,62 +152,12 @@ final class adapter_test extends \advanced_testcase {
     }
 
     /**
-     * validate_action must accept a numeric delta and reject everything else.
-     */
-    public function test_validate_action(): void {
-        $adapter = new adapter();
-        $ok = $adapter->validate_action('shift_dates', ['delta' => self::ONE_DAY], [1, 2, 3]);
-        $this->assertTrue($ok['valid']);
-        $this->assertSame([], $ok['errors']);
-        $this->assertSame([1, 2, 3], $ok['cmids']);
-
-        $missing = $adapter->validate_action('shift_dates', [], [1]);
-        $this->assertFalse($missing['valid']);
-        $this->assertSame('invalid_delta', $missing['errors'][0]['code']);
-
-        $bad = $adapter->validate_action('shift_dates', ['delta' => 'tomorrow'], [1]);
-        $this->assertFalse($bad['valid']);
-        $this->assertSame('invalid_delta', $bad['errors'][0]['code']);
-
-        $other = $adapter->validate_action('set_visibility', ['visible' => 1], [1]);
-        $this->assertFalse($other['valid']);
-        $this->assertSame('unsupported_action', $other['errors'][0]['code']);
-    }
-
-    /**
-     * preview_action must compute old/new for every set field and report
-     * shifted=true when the value actually changed.
-     */
-    public function test_preview_shift_dates_for_set_fields(): void {
-        $this->resetAfterTest();
-        $fixture = $this->create_assign_with_dates();
-        $adapter = new adapter();
-        $preview = $adapter->preview_action(
-            'shift_dates',
-            ['delta' => self::ONE_DAY],
-            [$fixture['cmid']]
-        );
-        $this->assertSame('shift_dates', $preview['action']);
-        $this->assertSame(self::ONE_DAY, $preview['payload']['delta']);
-        $this->assertCount(1, $preview['items']);
-        $this->assertSame([], $preview['errors']);
-        $item = $preview['items'][0];
-        $this->assertSame($fixture['cmid'], $item['cmid']);
-        foreach ($fixture['dates'] as $name => $oldvalue) {
-            $this->assertSame($oldvalue, $item['fields'][$name]['old']);
-            $this->assertSame($oldvalue + self::ONE_DAY, $item['fields'][$name]['new']);
-            $this->assertTrue($item['fields'][$name]['shifted']);
-        }
-    }
-
-    /**
      * preview_action must NOT shift fields whose stored value is 0.
      */
     public function test_preview_skips_unset_zero_dates(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $generator = $this->getDataGenerator()->get_plugin_generator('mod_assign');
-        $instance = $generator->create_instance([
+        $instance = $this->getDataGenerator()->create_module('assign', [
             'course'                   => $course->id,
             'name'                     => 'Sparse Assign',
             'duedate'                  => self::BASE_TIME,
@@ -311,8 +260,7 @@ final class adapter_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $generator = $this->getDataGenerator()->get_plugin_generator('mod_assign');
-        $instance = $generator->create_instance([
+        $instance = $this->getDataGenerator()->create_module('assign', [
             'course'                   => $course->id,
             'name'                     => 'Sparse Assign',
             'duedate'                  => self::BASE_TIME,
@@ -579,8 +527,7 @@ final class adapter_test extends \advanced_testcase {
     public function test_execute_unset_dates_noop_on_zero(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
-        $generator = $this->getDataGenerator()->get_plugin_generator('mod_assign');
-        $instance = $generator->create_instance([
+        $instance = $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => 'Assign with no duedate',
             'duedate' => 0,

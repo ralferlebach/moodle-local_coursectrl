@@ -27,7 +27,7 @@ namespace coursectrlmod_studentquiz;
 /**
  * Static field descriptor source for mod_studentquiz.
  */
-final class field_map {
+final class field_map extends \local_coursectrl\local\contract\abstract_field_map {
     /**
      * Return the date field descriptors handled by this adapter.
      *
@@ -35,49 +35,22 @@ final class field_map {
      */
     public static function get_date_fields(): array {
         return [
-            'opensubmissionfrom' => [
-                'name'          => 'opensubmissionfrom',
-                'label_key'     => 'field_opensubmissionfrom',
-                'sql_column'    => 'opensubmissionfrom',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'closesubmissionfrom' => [
-                'name'          => 'closesubmissionfrom',
-                'label_key'     => 'field_closesubmissionfrom',
-                'sql_column'    => 'closesubmissionfrom',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'openansweringfrom' => [
-                'name'          => 'openansweringfrom',
-                'label_key'     => 'field_openansweringfrom',
-                'sql_column'    => 'openansweringfrom',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'closeansweringfrom' => [
-                'name'          => 'closeansweringfrom',
-                'label_key'     => 'field_closeansweringfrom',
-                'sql_column'    => 'closeansweringfrom',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
+            'opensubmissionfrom' => self::date_field('opensubmissionfrom'),
+            'closesubmissionfrom' => self::date_field('closesubmissionfrom'),
+            'openansweringfrom' => self::date_field('openansweringfrom'),
+            'closeansweringfrom' => self::date_field('closeansweringfrom'),
         ];
     }
 
     /**
-     * Return only the names of fields that participate in shift_dates.
+     * Order pairs [earlier, later] that a shift must not invert.
      *
-     * @return string[]
+     * @return array<int, array{0: string, 1: string}>
      */
-    public static function get_shiftable_field_names(): array {
-        $result = [];
-        foreach (self::get_date_fields() as $name => $descriptor) {
-            if (!empty($descriptor['shiftable'])) {
-                $result[] = $name;
-            }
-        }
-        return $result;
+    public static function get_date_order(): array {
+        return [
+            ['opensubmissionfrom', 'closesubmissionfrom'],
+            ['openansweringfrom', 'closeansweringfrom'],
+        ];
     }
 }

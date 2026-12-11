@@ -97,17 +97,17 @@
     {{#hasresults}}
     <div class="d-flex gap-2 mb-3 flex-wrap">
         {{#errorcount}}
-        <span class="badge badge-danger py-1 px-2">
+        <span class="badge cc-badge-danger py-1 px-2">
             ❗ {{errorcount}} {{#str}} risks_badge_error, local_coursectrl {{/str}}
         </span>
         {{/errorcount}}
         {{#warningcount}}
-        <span class="badge badge-warning py-1 px-2">
+        <span class="badge cc-badge-warning py-1 px-2">
             ⚠️ {{warningcount}} {{#str}} risks_badge_warning, local_coursectrl {{/str}}
         </span>
         {{/warningcount}}
         {{#noticecount}}
-        <span class="badge badge-info py-1 px-2">
+        <span class="badge cc-badge-info py-1 px-2">
             ℹ️ {{noticecount}} {{#str}} risks_badge_notice, local_coursectrl {{/str}}
         </span>
         {{/noticecount}}
@@ -138,7 +138,7 @@
             <div class="d-flex align-items-center gap-2">
                 <span>{{icon}}</span>
                 <strong>{{label}}</strong>
-                <span class="badge badge-secondary ms-1">{{findingcount}}</span>
+                <span class="badge cc-badge-secondary ms-1">{{findingcount}}</span>
             </div>
             <span class="badge badge-light text-muted small">
                 {{#str}} risks_score, local_coursectrl {{/str}}: {{score}}

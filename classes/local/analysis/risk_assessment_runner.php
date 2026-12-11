@@ -38,7 +38,6 @@ use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\analysis\group_profile_extractor;
 use local_coursectrl\local\analysis\cascade_analyzer;
 use local_coursectrl\local\analysis\finding_deduplicator;
-use local_coursectrl\local\analysis\completion_reachability_checker;
 
 /**
  * Orchestrates the full risk assessment pipeline for a course.
@@ -56,9 +55,6 @@ class risk_assessment_runner {
     /** @var consistency_runner */
     private consistency_runner $consistencyrunner;
 
-    /** @var deep_journey_simulator */
-    private deep_journey_simulator $journeysimulator;
-
     /** @var group_profile_extractor */
     private group_profile_extractor $profileextractor;
 
@@ -68,8 +64,9 @@ class risk_assessment_runner {
     /** @var finding_deduplicator */
     private finding_deduplicator $deduplicator;
 
-    /** @var completion_reachability_checker */
-    private completion_reachability_checker $completionchecker;
+
+    /** @var array Coverage of the last run: profiles, truncation, time base. */
+    private array $lastcoverage = [];
 
     /**
      * Constructor.
@@ -78,11 +75,10 @@ class risk_assessment_runner {
      * @param escape_path_checker|null    $escapechecker     Optional override.
      * @param risk_prioritizer|null       $prioritizer       Optional override.
      * @param consistency_runner|null     $consistencyrunner Optional override.
-     * @param deep_journey_simulator|null $journeysimulator  Optional override.
+     * @param deep_journey_simulator|null $journeysimulator  Ignored (deprecated, kept for compatibility).
      * @param group_profile_extractor|null  $profileextractor  Optional override.
      * @param cascade_analyzer|null         $cascadeanalyzer   Optional override.
      * @param finding_deduplicator|null          $deduplicator       Optional override.
-     * @param completion_reachability_checker|null $completionchecker Optional override.
      */
     public function __construct(
         ?dead_end_detector $deadenddetector = null,
@@ -92,19 +88,18 @@ class risk_assessment_runner {
         ?deep_journey_simulator $journeysimulator = null,
         ?group_profile_extractor $profileextractor = null,
         ?cascade_analyzer $cascadeanalyzer = null,
-        ?finding_deduplicator $deduplicator = null,
-        ?completion_reachability_checker $completionchecker = null
+        ?finding_deduplicator $deduplicator = null
     ) {
         $maxdepth = (int)(get_config('local_coursectrl', 'risk_maxdepth') ?: 10);
         $this->deadenddetector = $deadenddetector ?? new dead_end_detector($maxdepth);
         $this->escapechecker = $escapechecker ?? new escape_path_checker();
         $this->prioritizer = $prioritizer ?? new risk_prioritizer();
         $this->consistencyrunner = $consistencyrunner ?? new consistency_runner();
-        $this->journeysimulator = $journeysimulator ?? new deep_journey_simulator();
+        // The journey simulator is replaced by the evidence graph; the argument is accepted for compatibility.
+        unset($journeysimulator);
         $this->profileextractor = $profileextractor ?? new group_profile_extractor();
         $this->cascadeanalyzer = $cascadeanalyzer ?? new cascade_analyzer();
         $this->deduplicator = $deduplicator ?? new finding_deduplicator();
-        $this->completionchecker = $completionchecker ?? new completion_reachability_checker();
     }
 
     /**
@@ -129,106 +124,26 @@ class risk_assessment_runner {
         // Structural dead-end detection.
         $findings = $this->deadenddetector->detect($cms, $depindex);
 
-        // Dynamic journey simulation (reachability across group/grade combinations).
-        // Simulate learner journeys across all group combinations and both grade
-        // Scenarios (all-pass / all-fail) detect activities unreachable at runtime
-        // ... that static analysis alone cannot find.
-        $course = $DB->get_record('course', ['id' => $courseid]) ?: null;
-
-        $gradeitemmap = [];
-        $gradeinfobycmid = [];
-        $gradequeryrows = $DB->get_records_sql(
-            "SELECT gi.id, gi.gradepass, gi.grademax, cm.id AS cmid
-               FROM {grade_items} gi
-               JOIN {modules} m ON m.name = gi.itemmodule
-               JOIN {course_modules} cm ON cm.module = m.id
-                                       AND cm.instance = gi.iteminstance
-                                       AND cm.course = gi.courseid
-              WHERE gi.courseid = :courseid AND gi.itemtype = 'mod'",
-            ['courseid' => $courseid]
-        );
-        foreach ($gradequeryrows as $row) {
-            $gradeitemmap[(int) $row->id] = [
-                'cmid'     => (int) $row->cmid,
-                'grademax' => (float) ($row->grademax ?? 100.0),
-            ];
-            $gradeinfobycmid[(int) $row->cmid] = [
-                'gradepass' => (float) ($row->gradepass ?? 0.0),
-                'grademax'  => (float) ($row->grademax ?? 100.0),
-            ];
-        }
-
-        // Derive structured learner group profiles from grouping dimensions.
-        // This replaces the naive power-set approach with a semantically correct
-        // Cartesian product of grouping-based choice dimensions.
+        // Derive learner group profiles; the extractor reports when its cap cut the set short.
         $groupprofiles = $this->profileextractor->extract($courseid, $cms);
-        $critcmids = array_map(
-            'intval',
-            $DB->get_fieldset_select(
-                'course_completion_criteria',
-                'moduleinstance',
-                'course = :course AND criteriatype = :type',
-                ['course' => $courseid, 'type' => 4]
-            )
-        );
+        $truncated = $this->profileextractor->is_truncated();
 
-        // Query trial limits for activity types that support them (quiz, lesson).
-        $maxattemptsbycmid = [];
-        $trialrows = $DB->get_records_sql(
-            "SELECT cm.id AS cmid, q.attempts AS maxattempts
-               FROM {course_modules} cm
-               JOIN {modules} m ON m.id = cm.module AND m.name = 'quiz'
-               JOIN {quiz} q ON q.id = cm.instance
-              WHERE cm.course = :courseid AND q.attempts > 0",
-            ['courseid' => $courseid]
-        );
-        foreach ($trialrows as $row) {
-            $maxattemptsbycmid[(int) $row->cmid] = (int) $row->maxattempts;
+        // Reachability on the shared evidence graph (issues #70, #71): constructive and
+        // critical learners per profile, root causes, witness scenarios, no probabilities.
+        $structure = \local_coursectrl\local\evidence\course_structure::load($courseid);
+        $analysis = (new evidence_findings($structure))->analyse($groupprofiles, $truncated, time());
+        $evidencefindings = $analysis['findings'];
+        $this->lastcoverage = $analysis['coverage'];
+        foreach ($evidencefindings as &$ef) {
+            $ef['coverage'] = $analysis['coverage'];
         }
-        // Lesson: maxattempts 0 = unlimited, > 0 = limited.
-        $lessonrows = $DB->get_records_sql(
-            "SELECT cm.id AS cmid, l.maxattempts AS maxattempts
-               FROM {course_modules} cm
-               JOIN {modules} m ON m.id = cm.module AND m.name = 'lesson'
-               JOIN {lesson} l ON l.id = cm.instance
-              WHERE cm.course = :courseid AND l.maxattempts > 0",
-            ['courseid' => $courseid]
-        );
-        foreach ($lessonrows as $row) {
-            $maxattemptsbycmid[(int) $row->cmid] = (int) $row->maxattempts;
+        unset($ef);
+        $course = $DB->get_record('course', ['id' => $courseid]) ?: null;
+        $gradeitemmap = $structure->meta->gradeitemmap;
+        $gradeinfobycmid = [];
+        foreach ($structure->meta->gradeinfobycmid as $cmid => $info) {
+            $gradeinfobycmid[$cmid] = ['gradepass' => $info['gradepass'], 'grademax' => $info['grademax']];
         }
-
-        $journeyfindings = $this->journeysimulator->simulate(
-            $cms,
-            $groupprofiles,
-            $gradeinfobycmid,
-            $gradeitemmap,
-            $critcmids,
-            0,
-            $courseid,
-            $maxattemptsbycmid,
-            array_values($sections)
-        );
-
-        // Annotate findings with section cause when the parent section
-        // Is blocked — this allows checks_page to show a targeted message.
-        $journeyfindings = $this->annotate_section_cause(
-            $journeyfindings,
-            $cms,
-            $sections,
-            $courseid
-        );
-
-        // Score journey findings (not processed by risk_prioritizer).
-        $scorebymode = ['pass' => 60, 'fail' => 25];
-        foreach ($journeyfindings as &$jf) {
-            $base = $scorebymode[$jf['grademode']] ?? 25;
-            if ($jf['completion_block']) {
-                $base += 30;
-            }
-            $jf['score'] = $base;
-        }
-        unset($jf);
 
         // Escape path analysis (static findings only).
         $escapepaths = $this->escapechecker->analyse($findings, $cms, $depindex);
@@ -251,24 +166,14 @@ class risk_assessment_runner {
         );
         $items = array_merge($items, $this->convert_consistency_warnings($consistencywarnings, $cms));
 
-        // Merge journey simulation findings.
-        $items = array_merge($items, $journeyfindings);
-
-        // Classify journey findings as PRIMARY or DERIVED; fold derived into primary.
+        // Classify and collapse legacy-style findings, then add the evidence findings, which
+        // already carry their own root-cause folding.
         $items = $this->cascadeanalyzer->classify($items, $depindex);
-
-        // Collapse per-scenario duplicates and aggregate structurally identical cards.
         $items = $this->deduplicator->deduplicate($items);
-
-        // Check whether course completion criteria are reachable across all profiles.
-        $completionfindings = $this->completionchecker->check(
-            $courseid,
-            $cms,
-            $groupprofiles,
-            $gradeitemmap,
-            $gradeinfobycmid
-        );
-        $items = array_merge($items, $completionfindings);
+        $items = array_merge($items, $evidencefindings);
+        $items = array_map([finding_migration::class, 'annotate'], $items);
+        // One identity and one deduplication across static rules and the evidence graph.
+        $items = finding_merger::merge($items);
 
         // Re-sort after merge.
         usort($items, fn ($a, $b) => ($b['score'] ?? 0) - ($a['score'] ?? 0));
@@ -303,9 +208,34 @@ class risk_assessment_runner {
             if (!is_array($detail)) {
                 continue;
             }
-            $items[] = $detail;
+            $detail['riskid'] = (int) $row->id;
+            $items[] = finding_migration::annotate($detail);
         }
         return $items;
+    }
+
+    /**
+     * Coverage of the last run of this runner instance.
+     *
+     * @return array
+     */
+    public function get_last_coverage(): array {
+        return $this->lastcoverage;
+    }
+
+    /**
+     * Coverage recorded with the persisted findings of a course.
+     *
+     * @param array[] $items Loaded findings.
+     * @return array
+     */
+    public static function coverage_of(array $items): array {
+        foreach ($items as $item) {
+            if (!empty($item['coverage'])) {
+                return $item['coverage'];
+            }
+        }
+        return [];
     }
 
     /**
@@ -333,11 +263,11 @@ class risk_assessment_runner {
      * @param array[] $items
      * @return void
      */
-    private function persist(int $courseid, array $items): void {
+    private function persist(int $courseid, array &$items): void {
         global $DB;
         $now = time();
         $DB->delete_records('local_coursectrl_risk', ['courseid' => $courseid]);
-        foreach ($items as $item) {
+        foreach ($items as $index => $item) {
             $severity = $item['severity'] ?? 'notice';
             // Map our severity to the DB column's legacy values.
             $dbseverity = match ($severity) {
@@ -346,7 +276,7 @@ class risk_assessment_runner {
                 default   => 'info',
             };
             $entityid = (int)($item['cmids'][0] ?? 0);
-            $DB->insert_record('local_coursectrl_risk', (object)[
+            $items[$index]['riskid'] = (int) $DB->insert_record('local_coursectrl_risk', (object)[
                 'courseid'    => $courseid,
                 'risktype'    => $item['type'] ?? 'unknown',
                 'severity'    => $dbseverity,
@@ -361,7 +291,7 @@ class risk_assessment_runner {
     /**
      * Convert consistency_runner per-CM warnings into flat risk items.
      *
-     * Assigns a probability of 1.0 and a score derived from severity.
+     * Rule checks are deterministic: status 'confirmed' and a score derived from severity.
      * Cascade analysis is not applied (consistency issues are atomic).
      *
      * @param array $warnings See function signature.
@@ -380,7 +310,7 @@ class risk_assessment_runner {
                 $items[] = array_merge($issue, [
                     'type'          => $issue['type'] ?? 'consistency',
                     'cmids'         => [$cmid],
-                    'probability'   => 1.0,
+                    'status'        => 'confirmed',
                     'severity'      => $severity,
                     'has_escape'    => true,
                     'escape_type'   => 'fix_dates',
@@ -389,7 +319,7 @@ class risk_assessment_runner {
                     'score'         => $scorebase[$severity] ?? 15,
                     'score_detail'  => [
                         'severity_base'      => $scorebase[$severity] ?? 15,
-                        'probability_points' => 20,
+                        'status_points'      => 20,
                         'cascade_bonus'      => 0,
                         'overlap_penalty'    => 0,
                     ],
@@ -442,6 +372,10 @@ class risk_assessment_runner {
                 }
             } catch (\Throwable $e) {
                 // Non-fatal: fall back to raw name or section number.
+                debugging(
+                    'local_coursectrl: section names unavailable: ' . \local_coursectrl\local\error_policy::describe($e),
+                    DEBUG_DEVELOPER
+                );
                 $sectionnamesbysid = [];
             }
         }

@@ -130,6 +130,8 @@ class preview_bulk_action extends external_api {
             $params['cmids']
         );
 
+        $pinned = $result['payload'] ?? $payload;
+        $timezone = is_string($pinned['timezone'] ?? null) ? $pinned['timezone'] : \core_date::get_user_timezone();
         $changes = [];
         foreach ($result['changes'] as $change) {
             // Resolve the actual module name from the cmid: adapter subplugins
@@ -152,20 +154,7 @@ class preview_bulk_action extends external_api {
                 'name'       => $change->get_name(),
                 'iconurl'    => $iconurl,
                 'haschanges' => $change->has_changes(),
-                'fieldsjson' => (static function (
-                    array $fields,
-                    string $modname
-                ): string {
-                    foreach ($fields as $fname => &$fd) {
-                        $fd['label'] = field_label_resolver::resolve(
-                            $fname,
-                            $modname,
-                            'cm'
-                        );
-                    }
-                    unset($fd);
-                    return json_encode($fields);
-                })($change->get_fields(), $modname),
+                'fieldsjson' => self::fields_json($change->get_fields(), $modname, $timezone),
             ];
         }
 
@@ -188,7 +177,10 @@ class preview_bulk_action extends external_api {
 
         return [
             'action'      => $result['action'],
-            'payloadjson' => $params['payloadjson'],
+            // The payload as previewed: pinned delta, shift mode and time zone (#44).
+            // Dates are formatted server-side in that zone, so the preview shows the same
+            // wall-clock times as the timeline and the calendar (#44 B1.4).
+            'payloadjson' => json_encode($result['payload'] ?? $payload),
             'changes'     => $changes,
             'skipped'     => $skipped,
             'errors'      => $errors,
@@ -200,6 +192,28 @@ class preview_bulk_action extends external_api {
                 'errors'     => (int) ($result['summary']['errors'] ?? 0),
             ],
         ];
+    }
+
+    /**
+     * Encode per-field preview descriptors with labels and formatted dates.
+     *
+     * @param array  $fields   Field descriptors keyed by field name.
+     * @param string $modname  Module name for label resolution.
+     * @param string $timezone Time zone of the shift plan.
+     * @return string JSON
+     */
+    private static function fields_json(array $fields, string $modname, string $timezone): string {
+        $format = get_string('strftimedatetimeshort', 'langconfig');
+        foreach ($fields as $fname => &$fd) {
+            $fd['label'] = field_label_resolver::resolve($fname, $modname, 'cm');
+            foreach (['old', 'new'] as $key) {
+                if (!empty($fd[$key]) && is_int($fd[$key]) && empty($fd[$key . 'formatted'])) {
+                    $fd[$key . 'formatted'] = userdate($fd[$key], $format, $timezone);
+                }
+            }
+        }
+        unset($fd);
+        return json_encode($fields);
     }
 
     /**

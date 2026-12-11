@@ -58,7 +58,6 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
 
     /**
      * The base class must implement the frozen activity_adapter interface.
-     * @covers \local_coursectrl\local\contract\abstract_activity_adapter
      */
     public function test_implements_contract(): void {
         $this->assertTrue(
@@ -69,7 +68,6 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
 
     /**
      * The base class must remain abstract and component() must stay abstract.
-     * @covers \local_coursectrl\local\contract\abstract_activity_adapter
      */
     public function test_class_and_component_are_abstract(): void {
         $reflection = new \ReflectionClass(abstract_activity_adapter::class);
@@ -81,7 +79,6 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
 
     /**
      * Default is_available() returns true.
-     * @covers \local_coursectrl\local\contract\abstract_activity_adapter
      */
     public function test_default_is_available_returns_true(): void {
         $adapter = $this->make_concrete_adapter();
@@ -89,8 +86,7 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
     }
 
     /**
-     * All array-returning default methods must return an empty array.
-     * @covers \local_coursectrl\local\contract\abstract_activity_adapter
+     * Array-returning default methods return an empty array; validate_action rejects explicitly.
      */
     public function test_all_default_methods_return_empty_arrays(): void {
         $adapter = $this->make_concrete_adapter();
@@ -99,11 +95,18 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
         $this->assertSame([], $adapter->get_instances_for_course(42));
         $this->assertSame([], $adapter->get_instances_for_course(42, ['section' => 1]));
         $this->assertSame([], $adapter->describe_instance(123));
-        $this->assertSame([], $adapter->validate_action('shift_dates', ['delta' => 86400], [1, 2]));
+        // An adapter without actions rejects every action explicitly instead of returning a
+        // shapeless empty array (contract: valid flag plus coded errors).
+        $this->assertSame(
+            ['valid' => false, 'errors' => [['code' => 'unsupported_action', 'action' => 'shift_dates']]],
+            $adapter->validate_action('shift_dates', ['delta' => 86400], [1, 2])
+        );
         $this->assertSame([], $adapter->preview_action('shift_dates', ['delta' => 86400], [1, 2]));
         $this->assertSame([], $adapter->execute_action('shift_dates', ['delta' => 86400], [1, 2], 7));
         $this->assertSame([], $adapter->export_state(123));
-        $this->assertSame([], $adapter->restore_state(['cmid' => 123, 'duedate' => 0]));
+        $restore = $adapter->restore_state(['cmid' => 123, 'duedate' => 0]);
+        $this->assertSame('failed', $restore['status']);
+        $this->assertSame('restore_not_supported', $restore['code']);
         $this->assertSame([], $adapter->run_checks([1, 2, 3]));
         $this->assertSame([], $adapter->run_checks([1, 2, 3], ['profile' => 'strict']));
         $this->assertSame([], $adapter->get_dependency_hints([1, 2, 3]));
@@ -111,7 +114,6 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
 
     /**
      * The concrete subclass returns its declared component name.
-     * @covers \local_coursectrl\local\contract\abstract_activity_adapter
      */
     public function test_concrete_subclass_returns_component(): void {
         $adapter = $this->make_concrete_adapter();
@@ -122,7 +124,6 @@ final class abstract_activity_adapter_test extends \advanced_testcase {
      * The legacy non-namespaced fixture base must inherit from the new
      * production abstract base, so that all existing fake adapters benefit
      * from the centralised no-op defaults.
-     * @covers \local_coursectrl\local\contract\abstract_activity_adapter
      */
     public function test_fixture_base_extends_production_abstract(): void {
         require_once(__DIR__ . '/fixtures/fake_adapter_base.php');

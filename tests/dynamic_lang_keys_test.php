@@ -34,7 +34,8 @@ namespace local_coursectrl;
 
 use local_coursectrl\local\persistent\batch;
 
-#[\PHPUnit\Framework\Attributes\CoversNothing]
+#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\output\history_page::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\output\checks_page::class)]
 /**
  * Dynamic lang key coverage test.
  *

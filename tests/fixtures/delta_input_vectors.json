@@ -1,0 +1,113 @@
+{
+ "comment": "Shared raw-input vectors for the shift delta grammar (#43). PHP: shift_plan::parse_delta_parts(); JS: local_coursectrl/delta_input.parse().",
+ "cases": [
+  {
+   "days": "2",
+   "hours": "",
+   "minutes": "",
+   "seconds": 172800
+  },
+  {
+   "days": "1",
+   "hours": "2",
+   "minutes": "3",
+   "seconds": 93780
+  },
+  {
+   "days": "-7",
+   "hours": "0",
+   "minutes": "0",
+   "seconds": -604800
+  },
+  {
+   "days": "",
+   "hours": "",
+   "minutes": "",
+   "seconds": 0
+  },
+  {
+   "days": "0",
+   "hours": "-0",
+   "minutes": "0",
+   "seconds": 0
+  },
+  {
+   "days": "1.5",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": "",
+   "hours": "1e2",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": "",
+   "hours": "",
+   "minutes": "1,5",
+   "seconds": null
+  },
+  {
+   "days": "1\n",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": " 1",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": "+1",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": "01",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": "0x10",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": "-",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": "12345678",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  },
+  {
+   "days": "3650",
+   "hours": "",
+   "minutes": "",
+   "seconds": 315360000
+  },
+  {
+   "days": "3650",
+   "hours": "0",
+   "minutes": "1",
+   "seconds": null
+  },
+  {
+   "days": "１",
+   "hours": "",
+   "minutes": "",
+   "seconds": null
+  }
+ ]
+}

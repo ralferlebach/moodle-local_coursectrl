@@ -27,7 +27,7 @@ namespace coursectrlmod_lesson;
 /**
  * Static field descriptor source for mod_lesson.
  */
-final class field_map {
+final class field_map extends \local_coursectrl\local\contract\abstract_field_map {
     /**
      * Return the date field descriptors handled by this adapter.
      *
@@ -35,35 +35,19 @@ final class field_map {
      */
     public static function get_date_fields(): array {
         return [
-            'available' => [
-                'name'          => 'available',
-                'label_key'     => 'field_available',
-                'sql_column'    => 'available',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'deadline' => [
-                'name'          => 'deadline',
-                'label_key'     => 'field_deadline',
-                'sql_column'    => 'deadline',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
+            'available' => self::date_field('available'),
+            'deadline' => self::date_field('deadline'),
         ];
     }
 
     /**
-     * Return only the names of fields that participate in shift_dates.
+     * Order pairs [earlier, later] that a shift must not invert.
      *
-     * @return string[]
+     * @return array<int, array{0: string, 1: string}>
      */
-    public static function get_shiftable_field_names(): array {
-        $result = [];
-        foreach (self::get_date_fields() as $name => $descriptor) {
-            if (!empty($descriptor['shiftable'])) {
-                $result[] = $name;
-            }
-        }
-        return $result;
+    public static function get_date_order(): array {
+        return [
+            ['available', 'deadline'],
+        ];
     }
 }

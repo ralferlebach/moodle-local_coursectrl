@@ -29,59 +29,27 @@ use local_coursectrl\local\persistent\batch_item;
 use local_coursectrl\local\persistent\snapshot;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\manager\batch_manager::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\manager\preview_manager::class)]
 /**
  * Verifies the patch-026 batch_manager pipeline against real adapters
  * and real DB writes: persistents, snapshots, status transitions and
  * the batch_executed event.
  *
  * @covers \local_coursectrl\manager\batch_manager
+ * @covers     \local_coursectrl\manager\preview_manager
  */
 final class batch_manager_test extends \advanced_testcase {
+    use \local_coursectrl\tests\mixed_course_trait;
+
     /** @var int Reference timestamp used by all date-bearing fixtures. */
     private const BASE_TIME = 1700000000;
 
     /** @var int One-day delta in seconds. */
     private const ONE_DAY = 86400;
 
-    /**
-     * Helper that creates a course with one assign, one quiz and one
-     * feedback instance.
-     *
-     * @return array
-     */
-    private function create_mixed_course(): array {
-        $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
-            'course'   => $course->id,
-            'name'     => 'A1',
-            'duedate'  => self::BASE_TIME,
-        ]);
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
-            'course'    => $course->id,
-            'name'      => 'Q1',
-            'timeopen'  => self::BASE_TIME,
-            'timeclose' => self::BASE_TIME + self::ONE_DAY,
-        ]);
-        $feedback = $this->getDataGenerator()->get_plugin_generator('mod_feedback')->create_instance([
-            'course'    => $course->id,
-            'name'      => 'F1',
-            'timeopen'  => self::BASE_TIME,
-            'timeclose' => self::BASE_TIME + self::ONE_DAY,
-        ]);
-        return [
-            'courseid'      => (int)$course->id,
-            'assign_cmid'   => (int)$assign->cmid,
-            'quiz_cmid'     => (int)$quiz->cmid,
-            'feedback_cmid' => (int)$feedback->cmid,
-            'assign_iid'    => (int)$assign->id,
-            'quiz_iid'      => (int)$quiz->id,
-            'feedback_iid'  => (int)$feedback->id,
-        ];
-    }
 
     /**
      * The constructor still accepts an injected registry.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_constructor_accepts_injected_registry(): void {
@@ -93,7 +61,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * A successful single-adapter execute persists a batch row in
      * 'executed' status and returns its id.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_single_adapter_persists_batch(): void {
@@ -117,7 +84,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * The execute call writes the shifted dates back to the underlying
      * mod_* tables for every routed cmid.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_writes_dates_to_db(): void {
@@ -146,7 +112,6 @@ final class batch_manager_test extends \advanced_testcase {
 
     /**
      * One snapshot row is persisted per successfully processed cmid.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_persists_snapshots_per_cmid(): void {
@@ -175,7 +140,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * The persisted snapshot statejson contains the pre-mutation date
      * values, not the post-mutation ones.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_snapshot_carries_pre_mutation_state(): void {
@@ -199,7 +163,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * One batch_item row is persisted per cmid with the correct status
      * and the result JSON.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_persists_batch_items(): void {
@@ -232,7 +195,6 @@ final class batch_manager_test extends \advanced_testcase {
      *
      * The old behaviour logged a skipped item; the new behaviour silently
      * skips CMs where there is genuinely nothing to do at any level.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_no_adapter_no_cm_dates_produces_no_item(): void {
@@ -258,7 +220,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * cmids without a registered adapter but WITH completionexpected set produce
      * a successful batch_item via the CM-level shift path.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_no_adapter_with_completionexpected_shifts_it(): void {
@@ -292,7 +253,6 @@ final class batch_manager_test extends \advanced_testcase {
 
     /**
      * Empty cmids list defaults to "all CMs of all supported components".
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_empty_cmids_processes_whole_course(): void {
@@ -317,7 +277,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * delta=0 results in noop items that still produce a SUCCESS status
      * (no error), do NOT touch the DB and DO produce snapshots.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_noop_delta_zero(): void {
@@ -348,7 +307,6 @@ final class batch_manager_test extends \advanced_testcase {
      * Cross-component routing in one batch: assign + quiz + feedback are
      * each routed to their respective adapter and produce three correct
      * batch_item rows with their per-component identifiers.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_cross_component_routing(): void {
@@ -377,7 +335,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * The batch_executed event is fired after a successful execute call
      * and carries the batch id, course id, action and summary in 'other'.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_execute_triggers_batch_executed_event(): void {
@@ -408,7 +365,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * A round-trip: execute then read back the batch, items and snapshots
      * via the persistents and verify they reference each other consistently.
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_round_trip_through_persistents(): void {
@@ -449,7 +405,6 @@ final class batch_manager_test extends \advanced_testcase {
      * This test verifies the DB-level change; the cache-rebuild is tested
      * implicitly through shift.php (Behat).
      *
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_shift_updates_availability_json_for_unadapted_cm(): void {
@@ -507,7 +462,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * shift_dates with a negative delta decrements availability timestamps.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_shift_backward_decrements_availability_timestamp(): void {
@@ -552,7 +506,6 @@ final class batch_manager_test extends \advanced_testcase {
     /**
      * Execute with target for timeopen only must not shift timeclose.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_target_execute_single_adapter_field(): void {
@@ -560,7 +513,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course();
-        $quiz   = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $quiz   = $this->getDataGenerator()->create_module('quiz', [
             'course'    => $course->id,
             'name'      => 'Quiz-T',
             'timeopen'  => self::BASE_TIME,
@@ -594,7 +547,6 @@ final class batch_manager_test extends \advanced_testcase {
      * Execute with cm-level target on adapter-capable CM must shift only
      * completionexpected, not duedate.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_target_execute_cm_level_only(): void {
@@ -602,7 +554,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'Assign-CM',
             'duedate' => self::BASE_TIME,
@@ -642,7 +594,6 @@ final class batch_manager_test extends \advanced_testcase {
      * Execute with mixed targets (adapter + cm) for the same CMID must shift
      * both fields exactly once each.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_target_execute_mixed_adapter_and_cm_same_cmid(): void {
@@ -652,13 +603,13 @@ final class batch_manager_test extends \advanced_testcase {
         // Use DIFFERENT CMIDs for adapter and cm-level targets so Moodle module
         // Update side-effects on completionexpected do not interfere.
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'Assign-MX',
             'duedate' => self::BASE_TIME,
         ]);
         // Use forum (no adapter) for the cm-level target.
-        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+        $forum = $this->getDataGenerator()->create_module('forum', [
             'course' => $course->id,
             'name'   => 'Forum-MX',
         ]);
@@ -709,7 +660,6 @@ final class batch_manager_test extends \advanced_testcase {
      * condition and leave availability_until_1 unchanged.
      *
      *
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_target_availability_shifts_only_targeted_node(): void {
@@ -717,7 +667,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course();
-        $forum  = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+        $forum  = $this->getDataGenerator()->create_module('forum', [
             'course' => $course->id,
         ]);
         // Set two availability date conditions.
@@ -774,7 +724,6 @@ final class batch_manager_test extends \advanced_testcase {
      * Execute with adapter target duedate on an assign that has completionexpected
      * set must NOT shift completionexpected when it is not in the target list.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_target_duedate_only_leaves_completionexpected_unchanged(): void {
@@ -782,7 +731,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'Assign-NoCP',
             'duedate' => self::BASE_TIME,
@@ -835,7 +784,6 @@ final class batch_manager_test extends \advanced_testcase {
      * Execute with same-CMID adapter + cm-level targets must shift both fields
      * exactly once each and not produce side-effects on non-targeted fields.
      *
-     * @covers \local_coursectrl\manager\batch_manager
      * @return void
      */
     public function test_target_same_cmid_adapter_and_cm_level(): void {
@@ -843,7 +791,7 @@ final class batch_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'Assign-SC',
             'duedate' => self::BASE_TIME,
@@ -910,8 +858,6 @@ final class batch_manager_test extends \advanced_testcase {
      *   - No field is shifted that was not previewed.
      *   - Non-targeted fields (assign.cutoffdate, forum.completionexpected) remain unchanged.
      *
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_preview_execute_consistency_mixed_sources(): void {
@@ -921,7 +867,7 @@ final class batch_manager_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
 
         // CMID 1: assign with duedate and completionexpected.
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'      => $course->id,
             'name'        => 'Assign-Consistency',
             'duedate'     => self::BASE_TIME,
@@ -935,7 +881,7 @@ final class batch_manager_test extends \advanced_testcase {
         );
 
         // CMID 2: forum with two availability date conditions.
-        $forum = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_instance([
+        $forum = $this->getDataGenerator()->create_module('forum', [
             'course' => $course->id,
             'name'   => 'Forum-Consistency',
         ]);

@@ -67,7 +67,6 @@ final class manage_page_test extends \advanced_testcase {
 
     /**
      * The context must carry courseid, sesskey and dashboardurl.
-     * @covers \local_coursectrl\output\manage_page
      */
     public function test_export_includes_scalars_and_urls(): void {
         $this->resetAfterTest();
@@ -84,7 +83,6 @@ final class manage_page_test extends \advanced_testcase {
 
     /**
      * The sections array must contain all non-empty sections.
-     * @covers \local_coursectrl\output\manage_page
      */
     public function test_export_returns_sections(): void {
         $this->resetAfterTest();
@@ -99,7 +97,6 @@ final class manage_page_test extends \advanced_testcase {
 
     /**
      * CMs that carry date fields must be counted in withdatescount.
-     * @covers \local_coursectrl\output\manage_page
      */
     public function test_export_counts_cms_with_dates(): void {
         $this->resetAfterTest();
@@ -116,7 +113,6 @@ final class manage_page_test extends \advanced_testcase {
 
     /**
      * An empty snapshot must report hassections=false and withdatescount=0.
-     * @covers \local_coursectrl\output\manage_page
      */
     public function test_export_handles_empty_snapshot(): void {
         $this->resetAfterTest();

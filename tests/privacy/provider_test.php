@@ -119,7 +119,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * Metadata collection lists the batch table and user preferences.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_get_metadata_contains_required_tables_and_preferences(): void {
         $this->resetAfterTest();
@@ -141,7 +140,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * A course context is returned for a user who has batch records in that course.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_get_contexts_for_userid_returns_batch_context(): void {
         $this->resetAfterTest();
@@ -164,7 +162,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * All users with batch records in a context are returned.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_get_users_in_context_returns_all_record_owners(): void {
         $this->resetAfterTest();
@@ -190,7 +187,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * Batch records are exported into the course context.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_export_user_data_exports_batch_records(): void {
         $this->resetAfterTest();
@@ -204,7 +200,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $contextlist = $this->make_contextlist($user, $context);
         provider::export_user_data($contextlist);
 
-        $data = writer::with_context($context)->get_data(
+        $data = $this->test_writer($context)->get_data(
             [get_string('privacy:path:batches', 'local_coursectrl')]
         );
         $this->assertNotEmpty($data->batches);
@@ -213,7 +209,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * User preferences are exported even when there is no course context.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_export_user_data_exports_user_preferences(): void {
         $this->resetAfterTest();
@@ -227,7 +222,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $contextlist = $this->make_contextlist($user, $context);
         provider::export_user_data($contextlist);
 
-        $systemwriter = writer::with_context(\context_system::instance());
+        $systemwriter = $this->test_writer(\context_system::instance());
         $prefs = $systemwriter->get_user_preferences('local_coursectrl');
         $this->assertNotEmpty($prefs);
         $this->assertObjectHasProperty('local_coursectrl_showcalendar', $prefs);
@@ -238,7 +233,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * All plugin data in the course context is removed; other courses are unaffected.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_delete_data_for_all_users_removes_course_data(): void {
         global $DB;
@@ -269,7 +263,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * Non-course contexts are safely ignored without touching any data.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_delete_data_for_all_users_ignores_system_context(): void {
         global $DB;
@@ -289,7 +282,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * Only the approved user's data is removed; a second user's data remains.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_delete_data_for_user_removes_only_that_user(): void {
         global $DB;
@@ -320,7 +312,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * User preferences are removed when the user's data is deleted.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_delete_data_for_user_removes_preferences(): void {
         $this->resetAfterTest();
@@ -344,7 +335,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * A list of approved users has their data deleted; an unapproved user's data survives.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_delete_data_for_users_removes_listed_users(): void {
         global $DB;
@@ -375,7 +365,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * A non-course context is silently ignored by delete_data_for_users.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_delete_data_for_users_ignores_system_context(): void {
         global $DB;
@@ -403,7 +392,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      * document their existence and data categories, not because they are exported
      * per-user.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_get_metadata_contains_text_hit_and_risk_tables(): void {
         $this->resetAfterTest();
@@ -424,7 +412,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      * These tables do not carry a userid but belong to the course context and
      * must be purged when the context is deleted.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_delete_data_for_all_users_removes_text_hits_and_risks(): void {
         global $DB;
@@ -493,7 +480,6 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      * tables contain course-level analysis data and carry no userid column.
      * This test documents the deliberate non-export decision.
      *
-     * @covers \local_coursectrl\privacy\provider
      */
     public function test_export_user_data_does_not_export_text_hits_or_risks(): void {
         global $DB;
@@ -520,10 +506,24 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         // Exporting a user that has no batch records must produce no export data.
         // text_hit data is course-level and must not appear in the user export.
         $context = \context_course::instance($course->id);
-        $writer  = writer::with_context($context);
+        $writer  = $this->test_writer($context);
         $this->assertFalse(
             $writer->has_any_data(),
             'No user-specific data should be exported for text_hit/risk tables'
         );
+    }
+
+    /**
+     * The privacy test content writer for a context (the test API provides get_data() etc.).
+     *
+     * @param \context $context Context.
+     * @return \core_privacy\tests\request\content_writer
+     */
+    private function test_writer(\context $context): \core_privacy\tests\request\content_writer {
+        $writer = writer::with_context($context);
+        if (!$writer instanceof \core_privacy\tests\request\content_writer) {
+            throw new \coding_exception('privacy tests require the test content writer');
+        }
+        return $writer;
     }
 }

@@ -189,7 +189,7 @@ class inventory_service {
             $result[(int) $cm->id] = new cm_item(
                 id: (int) $cm->id,
                 courseid: $courseid,
-                sectionid: (int) $cm->section,
+                sectionid: (int) $cm->sectionid,
                 modname: (string) $cm->modname,
                 instance: (int) $cm->instance,
                 name: (string) $cm->name,
@@ -198,6 +198,7 @@ class inventory_service {
                     ? (string) $cm->availability : null,
                 completion: (int) $cm->completion,
                 completionexpected: $activemap[(int) $cm->id],
+                groupingid: (int) $cm->groupingid,
             );
         }
         return $result;

@@ -27,7 +27,7 @@ namespace coursectrlmod_workshop;
 /**
  * Static field descriptor source for mod_workshop.
  */
-final class field_map {
+final class field_map extends \local_coursectrl\local\contract\abstract_field_map {
     /**
      * Return the date field descriptors handled by this adapter.
      *
@@ -35,49 +35,22 @@ final class field_map {
      */
     public static function get_date_fields(): array {
         return [
-            'submissionstart' => [
-                'name'          => 'submissionstart',
-                'label_key'     => 'field_submissionstart',
-                'sql_column'    => 'submissionstart',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'submissionend' => [
-                'name'          => 'submissionend',
-                'label_key'     => 'field_submissionend',
-                'sql_column'    => 'submissionend',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'assessmentstart' => [
-                'name'          => 'assessmentstart',
-                'label_key'     => 'field_assessmentstart',
-                'sql_column'    => 'assessmentstart',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'assessmentend' => [
-                'name'          => 'assessmentend',
-                'label_key'     => 'field_assessmentend',
-                'sql_column'    => 'assessmentend',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
+            'submissionstart' => self::date_field('submissionstart'),
+            'submissionend' => self::date_field('submissionend'),
+            'assessmentstart' => self::date_field('assessmentstart'),
+            'assessmentend' => self::date_field('assessmentend'),
         ];
     }
 
     /**
-     * Return only the names of fields that participate in shift_dates.
+     * Order pairs [earlier, later] that a shift must not invert.
      *
-     * @return string[]
+     * @return array<int, array{0: string, 1: string}>
      */
-    public static function get_shiftable_field_names(): array {
-        $result = [];
-        foreach (self::get_date_fields() as $name => $descriptor) {
-            if (!empty($descriptor['shiftable'])) {
-                $result[] = $name;
-            }
-        }
-        return $result;
+    public static function get_date_order(): array {
+        return [
+            ['submissionstart', 'submissionend'],
+            ['assessmentstart', 'assessmentend'],
+        ];
     }
 }

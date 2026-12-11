@@ -97,4 +97,30 @@ final class upgrade_test extends \advanced_testcase {
         $this->set_installed_version(2026050299);
         $this->assertTrue(xmldb_local_coursectrl_upgrade(2026050299));
     }
+
+    /**
+     * Upgrading from the 2026120902 freeze adds the side-effect column of the batch table once,
+     * keeps existing batches, and a second run is a no-op (#53).
+     */
+    public function test_upgrade_from_2026120902_adds_sideeffects(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table('local_coursectrl_batch');
+        $field = new \xmldb_field('sideeffectsjson');
+        $batchid = $DB->insert_record('local_coursectrl_batch', (object) ['courseid' => 1, 'userid' => 2,
+            'action' => 'shift_dates', 'payloadjson' => '{"delta":86400}', 'status' => 'executed',
+            'timecreated' => time(), 'timemodified' => time()]);
+        $dbman->drop_field($table, $field);
+        $this->assertFalse($dbman->field_exists($table, $field));
+
+        $this->set_installed_version(2026120902);
+        $this->assertTrue(xmldb_local_coursectrl_upgrade(2026120902));
+        $this->assertTrue($dbman->field_exists($table, $field));
+        $this->assertNull($DB->get_field('local_coursectrl_batch', 'sideeffectsjson', ['id' => $batchid]));
+        $this->assertSame('{"delta":86400}', $DB->get_field('local_coursectrl_batch', 'payloadjson', ['id' => $batchid]));
+
+        $this->set_installed_version(2026120902);
+        $this->assertTrue(xmldb_local_coursectrl_upgrade(2026120902));
+    }
 }

@@ -1,0 +1,8 @@
+# Files removed in earlier releases. They must not exist in the repository or an installation.
+.github/workflows/moodle-ci.yml
+.github/workflows/moodle-release.yml
+.github/workflows/moodle-plugin-ci-dev.yml
+.github/workflows/moodle-plugin-ci-main.yml
+.github/workflows/playwright.yml
+RELEASE-MANIFEST.json
+classes/local/analysis/completion_reachability_checker.php

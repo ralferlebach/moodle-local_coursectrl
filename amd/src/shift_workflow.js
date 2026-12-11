@@ -179,23 +179,81 @@ define(['core/templates'], function(Templates) {
     };
 
     /**
+     * Collect the current values the preview showed, by cmid and field.
+     *
+     * @param {object} preview Result from fetchPreview.
+     * @return {object} Map cmid -> field -> old timestamp.
+     */
+    var expectedFromPreview = function(preview) {
+        var expected = {};
+        (preview.changes || []).forEach(function(change) {
+            var fields = {};
+            try {
+                fields = JSON.parse(change.fieldsjson || '{}');
+            } catch (e) {
+                fields = {};
+            }
+            Object.keys(fields).forEach(function(name) {
+                var fd = fields[name];
+                if (fd && fd.shifted && typeof fd.old === 'number') {
+                    expected[change.cmid] = expected[change.cmid] || {};
+                    expected[change.cmid][name] = fd.old;
+                }
+            });
+        });
+        return expected;
+    };
+
+    /**
      * POST the shift form to shift.php with format=json.
      *
      * @param {HTMLFormElement} form Shift form element.
      * @param {number}          scantext 1 if text scan is requested.
+     * @param {object|null}     expected Values shown in the preview, by cmid and field.
+     * @param {object|null}     plan Pinned plan of the preview: {delta, shiftmode, timezone}.
      * @return {Promise<object>} Resolves with the shift result JSON.
      */
-    var doShift = function(form, scantext) {
+    var doShift = function(form, scantext, expected, plan) {
         var data = new FormData(form);
         data.set('format', 'json');
         data.set('scan_text', String(scantext));
-        return fetch(form.action, {method: 'POST', body: data})
+        // Execute exactly the plan the preview showed: same mode and time zone (#44).
+        data.delete('shiftmode_choice');
+        // The manage page's selection boxes: shift.php takes the comma-separated "cmids" field.
+        data.delete('cmids[]');
+        if (plan) {
+            data.set('shiftmode', String(plan.shiftmode || ''));
+            data.set('timezone', String(plan.timezone || ''));
+        }
+        if (expected) {
+            data.set('expected', JSON.stringify(expected));
+        }
+        // Read the attribute: a form field named "action" would shadow the form.action property.
+        return fetch(form.getAttribute('action'), {method: 'POST', body: data})
             .then(function(r) {
                 if (!r.ok) {
                     throw new Error('HTTP ' + r.status);
                 }
                 return r.json();
             });
+    };
+
+    /**
+     * Pinned plan of a preview: delta, shift mode and time zone as the server fixed them (#44).
+     *
+     * @param {object} preview Result from fetchPreview.
+     * @return {object|null} {delta, shiftmode, timezone} or null when the preview carries none.
+     */
+    var planFromPreview = function(preview) {
+        try {
+            var p = JSON.parse((preview && preview.payloadjson) || '{}');
+            if (typeof p.delta === 'number' && typeof p.shiftmode === 'string' && typeof p.timezone === 'string') {
+                return {delta: p.delta, shiftmode: p.shiftmode, timezone: p.timezone};
+            }
+        } catch (e) {
+            return null;
+        }
+        return null;
     };
 
     /**
@@ -224,6 +282,95 @@ define(['core/templates'], function(Templates) {
     };
 
     /**
+     * Read all UI label strings from the data-attributes of an element.
+     *
+     * The strings are rendered server-side via get_string() into the modal
+     * markup, so the JS source contains no hard-coded language strings.
+     *
+     * @param {HTMLElement|null} el Element carrying the data-lbl-* attributes.
+     * @return {object} Map of label identifiers to localised strings.
+     */
+    var readLabels = function(el) {
+        var attr = function(name) {
+            return (el && el.getAttribute(name)) || '';
+        };
+        return {
+            confSafe: attr('data-lbl-conf-safe'),
+            confAmbiguous: attr('data-lbl-conf-ambiguous'),
+            confInfo: attr('data-lbl-conf-info'),
+            btnPreview: attr('data-label-preview'),
+            btnClose: attr('data-lbl-close'),
+            errNoselect: attr('data-err-noselect'),
+            errNodelta: attr('data-err-nodelta'),
+            errInvaliddelta: attr('data-err-invaliddelta'),
+            lblModeSeconds: attr('data-lbl-mode-seconds'),
+            lblModeCalendar: attr('data-lbl-mode-calendar'),
+            lblTimezone: attr('data-lbl-timezone'),
+            lblDstGap: attr('data-lbl-dstgap'),
+            lblResultNoop: attr('data-lbl-result-noop'),
+            lblResultSkipped: attr('data-lbl-result-skipped'),
+            errGeneric: attr('data-err-generic'),
+            msgNohits: attr('data-msg-nohits'),
+            msgNochanges: attr('data-msg-nochanges'),
+            msgLoading: attr('data-msg-loading'),
+            msgShifted: attr('data-msg-shifted'),
+            msgErrors: attr('data-msg-errors'),
+            lblMark: attr('data-lbl-mark'),
+            lblDeselect: attr('data-lbl-deselect'),
+            lblYearAssumed: attr('data-lbl-yearassumed'),
+            lblYearLabel: attr('data-lbl-yearlabel'),
+            lblAmbiguousNotice: attr('data-lbl-ambiguous-notice'),
+            lblErrTitle: attr('data-lbl-errtitle'),
+            lblErrApply: attr('data-lbl-err-apply'),
+            lblAvailShift: attr('data-lbl-avail-shift'),
+            lblFieldsChanged: attr('data-lbl-fields-changed'),
+            lblActivities: attr('data-lbl-activities'),
+            lblNodates: attr('data-lbl-nodates'),
+            lblShowFields: attr('data-lbl-show-fields'),
+            lblFullContext: attr('data-lbl-full-context'),
+            lblHitsFound: attr('data-lbl-hits-found'),
+            lblScanning: attr('data-lbl-scanning'),
+            lblScanFailed: attr('data-lbl-scan-failed'),
+            lblScanText: attr('data-label-scantext'),
+            colLocation: attr('data-lbl-col-location'),
+            colMatch: attr('data-lbl-col-match'),
+            colNormalized: attr('data-lbl-col-normalized'),
+            colRewrite: attr('data-lbl-col-rewrite'),
+        };
+    };
+
+    /**
+     * Mode and time-zone line of a pinned plan (#44).
+     *
+     * @param {object|null} plan Pinned plan.
+     * @param {object} lbl Labels.
+     * @return {string} HTML, empty without plan.
+     */
+    var planLineHtml = function(plan, lbl) {
+        if (!plan) {
+            return '';
+        }
+        var mode = plan.shiftmode === 'calendar' ? lbl.lblModeCalendar : lbl.lblModeSeconds;
+        return '<p class="small text-muted mb-1" data-region="local_coursectrl-shift-plan">' +
+            escHtml(mode || '') + ' \u00b7 ' + escHtml((lbl.lblTimezone || '').replace('{$a}', plan.timezone || '')) + '</p>';
+    };
+
+    /**
+     * Clock-change note of one previewed field (#44).
+     *
+     * @param {object} fd Field descriptor.
+     * @param {object} lbl Labels.
+     * @return {string} HTML, empty when the time exists on the target day.
+     */
+    var dstGapHtml = function(fd, lbl) {
+        if (!fd.dstgap) {
+            return '';
+        }
+        return '<span class="badge cc-badge-warning" data-region="local_coursectrl-dstgap" title="' +
+            escHtml(lbl.lblDstGap || '') + '">' + escHtml(lbl.lblDstGap || '') + '</span>';
+    };
+
+    /**
      * Render the preview activity list for the given preview result.
      *
      * Uses a flex-container layout: each activity gets one row (icon + name +
@@ -235,28 +382,27 @@ define(['core/templates'], function(Templates) {
      * @return {string} HTML string.
      */
     var renderPreviewHtml = function(preview, labels) {
+        var lbl = labels || {};
         var s = preview.summary;
         if (s.changes === 0 && (s.skipped || 0) === 0) {
             return '<div class="alert alert-warning py-2 small mb-0">' +
-                (labels && labels.errNodelta ? labels.errNodelta : 'No date fields to shift.') +
+                escHtml(lbl.msgNochanges || '') +
                 '</div>';
         }
         if (s.changes === 0 && (s.skipped || 0) > 0) {
-            var availMsg = (labels && labels.lblAvailShift)
-                ? (s.skipped + ' ' + labels.lblAvailShift)
-                : (s.skipped + ' activit(y/ies) shifted via availability conditions.');
+            var availMsg = s.skipped + ' ' + escHtml(lbl.lblAvailShift || '');
             return '<div class="alert alert-info py-2 small mb-0">' + availMsg + '</div>';
         }
+        var modeHtml = planLineHtml(planFromPreview(preview), lbl);
         var fieldcount = s.fieldcount || s.changes;
-        var changedLbl = (labels && labels.lblFieldsChanged)
-            ? labels.lblFieldsChanged.replace('{$changes}', s.changes)
-            : ('field(s) in ' + s.changes + ' activit(y/ies) will be changed');
+        var changedLbl = escHtml((lbl.lblFieldsChanged || '').replace('{$a}', s.changes));
         var summaryHtml =
             '<p class="small mb-2">' +
             '<strong>' + fieldcount + '</strong> ' + changedLbl +
-            (s.skipped > 0 ? ', <span class="text-muted">' + s.skipped + ' no dates</span>' : '') +
+            (s.skipped > 0 ? ', <span class="text-muted">' + s.skipped + ' ' +
+                escHtml(lbl.lblNodates || '') + '</span>' : '') +
             (s.errors > 0 ? ', <span class="text-danger">' + s.errors + ' ' +
-                escHtml((labels && labels.msgErrors) || 'error(s)') + '</span>' : '') +
+                escHtml(lbl.msgErrors || '') + '</span>' : '') +
             '.</p>';
 
         var changes = (preview.changes || []).filter(function(c) {
@@ -291,6 +437,7 @@ define(['core/templates'], function(Templates) {
                     '<span class="small text-muted">' + escHtml(oldVal) + '</span>' +
                     '<span class="text-muted">→</span>' +
                     '<span class="small text-success fw-semibold">' + escHtml(newVal) + '</span>' +
+                    dstGapHtml(fd, lbl) +
                     '</div>';
             }).join('');
 
@@ -300,7 +447,7 @@ define(['core/templates'], function(Templates) {
                 '<span class="fw-semibold small flex-fill">' + escHtml(change.name) + '</span>' +
                 '<span class="badge bg-light text-dark border small">' + fieldNames.length + '</span>' +
                 '<button type="button" class="btn btn-link btn-sm p-0 ms-1 ccwf-preview-toggle"' +
-                ' data-target="' + detailId + '" title="Felder einblenden">' +
+                ' data-target="' + detailId + '" title="' + escHtml(lbl.lblShowFields || '') + '">' +
                 '<i class="fa fa-info-circle"></i></button>' +
                 '</div>' +
                 '<div id="' + detailId + '" class="ccwf-preview-detail d-none mt-1">' +
@@ -309,8 +456,24 @@ define(['core/templates'], function(Templates) {
                 '</div>';
         }).join('');
 
-        return summaryHtml +
+        return modeHtml + summaryHtml +
             '<div style="max-height:40vh;overflow-y:auto">' + rows + '</div>';
+    };
+
+    /**
+     * Shift a written ISO date or date-time ("2026-03-28" or "2026-03-28T09:00") as wall-clock time.
+     *
+     * @param {string} iso ISO string from the text scanner.
+     * @param {number} delta Seconds.
+     * @return {Date|null} Date whose UTC fields hold the shifted wall-clock value.
+     */
+    var shiftWallClock = function(iso, delta) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(iso || '');
+        if (!m) {
+            return null;
+        }
+        var base = Date.UTC(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0);
+        return new Date(base + delta * 1000);
     };
 
     /**
@@ -356,11 +519,11 @@ define(['core/templates'], function(Templates) {
             var checked = hit.confidence === 'safe' ? ' checked' : '';
             var bc;
             if (hit.confidence === 'safe') {
-                bc = 'badge-success';
+                bc = 'cc-badge-success';
             } else if (hit.confidence === 'ambiguous') {
-                bc = 'badge-warning';
+                bc = 'cc-badge-warning';
             } else {
-                bc = 'badge-secondary';
+                bc = 'cc-badge-secondary';
             }
             var bl;
             if (hit.confidence === 'safe') {
@@ -422,16 +585,15 @@ define(['core/templates'], function(Templates) {
                     normDisplay = hit.normalizedvalue;
                 }
             }
-            // Compute replacement date: normalizedts (PHP local midnight) + delta seconds.
-            // Re-parse normalizedvalue as local to avoid UTC-offset double-counting.
+            // Replacement date: the same wall-clock arithmetic as text_datetime_parser::shift_iso(),
+            // which shifts the written date and time without a time zone. Computing in UTC keeps a
+            // daylight saving change of the browser out of it (#44 B1.4).
             var replacementDisplay = '';
             if (hit.normalizedts && hit.normalizedts > 0 && delta) {
-                // Build shifted date from local-parsed normalizedvalue + delta.
-                var baseDate = parseLocal(hit.normalizedvalue);
-                if (!isNaN(baseDate.getTime())) {
-                    var shiftedDate = new Date(baseDate.getTime() + delta * 1000);
-                    replacementDisplay = shiftedDate.toLocaleString(
-                        navigator.language || 'de-DE', dateOpts
+                var wall = shiftWallClock(hit.normalizedvalue, delta);
+                if (wall) {
+                    replacementDisplay = wall.toLocaleString(
+                        navigator.language || 'de-DE', Object.assign({}, dateOpts, {timeZone: 'UTC'})
                     );
                 }
             }
@@ -452,7 +614,7 @@ define(['core/templates'], function(Templates) {
             if (hit.noyear && hit.assumedyear) {
                 var yearTitle = lbl.lblYearAssumed.replace('{$a}', hit.assumedyear);
                 var yearText = lbl.lblYearLabel.replace('{$a}', hit.assumedyear);
-                yearNote = ' <span class="badge badge-warning ms-1" title="' +
+                yearNote = ' <span class="badge cc-badge-warning ms-1" title="' +
                     escHtml(yearTitle) + '">' + escHtml(yearText) + '</span>';
             }
             var normHtml = normDisplay
@@ -469,7 +631,7 @@ define(['core/templates'], function(Templates) {
                 '</span>' +
                 '<button type="button" class="btn btn-link btn-sm p-0 ms-1 ccwf-ctx-btn"' +
                 ' data-before="' + beforeFull + '" data-match="' + matched + '" data-after="' + afterFull + '"' +
-                ' title="Vollst\u00e4ndiger Kontext">' +
+                ' title="' + escHtml(lbl.lblFullContext || '') + '">' +
                 '<i class="fa fa-info-circle"></i></button>' +
                 '<span class="ccwf-ctx-long text-muted d-none">' +
                 '\u2026' + beforeFull +
@@ -508,7 +670,7 @@ define(['core/templates'], function(Templates) {
 
         return '<div class="d-flex justify-content-between align-items-center mb-2">' +
             '<div>' +
-            '<strong class="small">' + hits.length + ' Datumsangaben gefunden</strong>' +
+            '<strong class="small">' + escHtml((lbl.lblHitsFound || '').replace('{$a}', hits.length)) + '</strong>' +
             '<span class="text-muted small ms-2" title="' +
             escHtml(lbl.lblAmbiguousNotice) + '">' +
             '\u24d8 ' + escHtml(lbl.lblAmbiguousNotice) + '</span>' +
@@ -517,8 +679,11 @@ define(['core/templates'], function(Templates) {
             '<div class="table-responsive" style="max-height:35vh;overflow-y:auto">' +
             '<table class="table table-sm table-striped mb-0 ccwf-hit-table" style="font-size:.85em">' +
             '<thead><tr>' +
-            (readOnly ? '' : '<th style="width:34px"></th>') + '<th>Ort</th>' +
-            '<th>Gefunden</th><th>Termin</th><th>Textstelle zu \u00e4ndern in \u2026</th>' +
+            (readOnly ? '' : '<th style="width:34px"></th>') +
+            '<th>' + escHtml(lbl.colLocation || '') + '</th>' +
+            '<th>' + escHtml(lbl.colMatch || '') + '</th>' +
+            '<th>' + escHtml(lbl.colNormalized || '') + '</th>' +
+            '<th>' + escHtml(lbl.colRewrite || '') + '</th>' +
             '</tr></thead>' +
             '<tbody>' + rows + '</tbody></table></div>';
     };
@@ -622,45 +787,21 @@ define(['core/templates'], function(Templates) {
      * @param {HTMLFormElement} opts.form The shift config form.
      * @param {number}  opts.courseid    Course id.
      * @param {Array}    opts.getTargets Function returning the shift target array.
-     * @param {number}  opts.getDelta    Function returning delta in seconds.
+     * @param {Function} opts.getDelta   Function returning delta in seconds, or null for invalid input.
      * @param {boolean} opts.getScanText Function returning whether text scan is wanted.
      * @param {Function} opts.onComplete Optional callback when workflow is done.
      */
-    var runWorkflow = function(opts) { // eslint-disable-line complexity
+    var runWorkflow = function(opts) {
         var modal = opts.modal;
         var form = opts.form;
         var courseid = opts.courseid;
+        // Values the teacher saw in the preview; the server refuses to write over changed dates.
+        var lastExpected = null;
+        var lastPlan = null;
 
         // Extract all UI labels from modal data-attributes so no
         // hardcoded language strings remain in the JS source.
-        var lbl = {
-            confSafe: modal.getAttribute('data-lbl-conf-safe') || 'Safe',
-            confAmbiguous: modal.getAttribute('data-lbl-conf-ambiguous') || 'Ambiguous',
-            confInfo: modal.getAttribute('data-lbl-conf-info') || 'Informational',
-            btnPreview: modal.getAttribute('data-label-preview') || 'Preview',
-            btnClose: modal.getAttribute('data-lbl-close') || 'Close',
-            errNoselect: modal.getAttribute('data-err-noselect') || 'Please select at least one activity.',
-            errNodelta: modal.getAttribute('data-err-nodelta') || 'Please enter a number of days or hours.',
-            errGeneric: modal.getAttribute('data-err-generic') || 'An error occurred.',
-            msgNohits: modal.getAttribute('data-msg-nohits') || 'No date references found.',
-            msgLoading: modal.getAttribute('data-msg-loading') || 'Shifting dates…',
-            msgShifted: modal.getAttribute('data-msg-shifted') || 'date(s) shifted.',
-            msgErrors: modal.getAttribute('data-msg-errors') || 'error(s).',
-            lblMark: modal.getAttribute('data-lbl-mark') || 'Mark affected',
-            lblDeselect: modal.getAttribute('data-lbl-deselect') || 'Deselect all',
-            lblYearAssumed: modal.getAttribute('data-lbl-yearassumed') || 'Year {$a} assumed.',
-            lblYearLabel: modal.getAttribute('data-lbl-yearlabel') || 'Year missing – {$a}',
-            lblAmbiguousNotice: modal.getAttribute('data-lbl-ambiguous-notice') || 'Some dates shown for manual review.',
-            lblErrTitle: modal.getAttribute('data-lbl-errtitle') || 'Unknown error',
-            lblErrApply: modal.getAttribute('data-lbl-err-apply') || 'Error applying changes.',
-            lblAvailShift: modal.getAttribute('data-lbl-avail-shift') ||
-                'activit(y/ies) shifted via availability conditions.',
-            lblFieldsChanged: modal.getAttribute('data-lbl-fields-changed') ||
-                'field(s) in {$changes} activit(y/ies) will be changed',
-            lblActivities: modal.getAttribute('data-lbl-activities') || 'activit(y/ies)',
-            lblScanning: modal.getAttribute('data-lbl-scanning') || 'Analysing text…',
-            lblScanFailed: modal.getAttribute('data-lbl-scan-failed') || 'Text analysis unavailable.',
-        };
+        var lbl = readLabels(modal);
 
         var step1 = modal.querySelector('[data-ccwf-step="1"]');
         var step2 = modal.querySelector('[data-ccwf-step="2"]');
@@ -695,87 +836,142 @@ define(['core/templates'], function(Templates) {
             }
         };
 
+        /**
+         * Preview payload: delta, chosen shift mode, targets and the follow-dependants flag.
+         *
+         * @param {number} delta Validated delta in seconds.
+         * @param {object[]} targets Structured targets (may be empty).
+         * @return {object}
+         */
+        var buildPayload = function(delta, targets) {
+            var payload = {delta: delta};
+            var modeEl = form ? form.querySelector('input[name="shiftmode_choice"]:checked') : null;
+            if (modeEl) {
+                payload.shiftmode = modeEl.value;
+            }
+            if (targets.length > 0) {
+                payload.targets = targets;
+            }
+            // Include followdeps so the preview expands dependents.
+            if (opts.getFollowdeps && opts.getFollowdeps()) {
+                payload.followdeps = 1;
+            }
+            return payload;
+        };
+
+        /**
+         * Validate the inputs, fetch the preview and show step 2 (#42, #43, #44).
+         *
+         * Errors go to the step-1 error line when the dialog has a configuration step, otherwise
+         * (manage page: configuration on the page) into the preview body.
+         *
+         * @param {HTMLElement|null} previewBtn Button to disable while loading, if any.
+         */
+        var startPreview = function(previewBtn) {
+            var targets = opts.getTargets ? opts.getTargets() : [];
+            // Fall back to getCmids for manage.php bulk-selection.
+            var previewcmids = [];
+            if (targets.length === 0 && opts.getCmids) {
+                previewcmids = opts.getCmids();
+            }
+            var delta = opts.getDelta();
+            lastExpected = null;
+            lastPlan = null;
+            var errEl = step1 && previewBtn ? step1.querySelector('[data-ccwf-step1-error]') : null;
+            var previewBodyEl = step2 ? step2.querySelector('[data-ccwf-preview-body]') : null;
+            var execBtnEl = step2 ? step2.querySelector('[data-ccwf-action="execute"]') : null;
+            var showError = function(text) {
+                if (errEl) {
+                    errEl.textContent = text;
+                    errEl.classList.remove('d-none');
+                } else if (previewBodyEl) {
+                    Templates.replaceNodeContents(previewBodyEl, '<div class="alert alert-danger small mb-0" role="alert">' +
+                        escHtml(text) + '</div>', '');
+                    if (execBtnEl) {
+                        execBtnEl.style.display = 'none';
+                    }
+                    showStep('2');
+                }
+            };
+            if (errEl) {
+                errEl.textContent = '';
+                errEl.classList.add('d-none');
+            }
+            if (targets.length === 0 && previewcmids.length === 0) {
+                showError(lbl.errNoselect);
+                return;
+            }
+            // Invalid raw input is never sent and never treated as zero (Local #43).
+            if (delta === null || delta === 0) {
+                showError(delta === null ? lbl.errInvaliddelta : lbl.errNodelta);
+                return;
+            }
+            var payload = buildPayload(delta, targets);
+            if (previewBtn) {
+                previewBtn.disabled = true;
+                previewBtn.textContent = '\u2026';
+            } else if (previewBodyEl) {
+                if (execBtnEl) {
+                    execBtnEl.style.display = 'none';
+                }
+                Templates.replaceNodeContents(previewBodyEl, '<div class="text-center py-3">' +
+                    '<div class="spinner-border spinner-border-sm text-primary" role="status"></div>' +
+                    '<p class="small text-muted mt-2 mb-0">' + escHtml(lbl.msgLoading) + '</p></div>', '');
+                showStep('2');
+            }
+            fetchPreview(courseid, 'shift_dates', payload, previewcmids)
+                .then(function(preview) {
+                    if (previewBtn) {
+                        previewBtn.disabled = false;
+                        previewBtn.textContent = lbl.btnPreview;
+                    }
+                    lastExpected = expectedFromPreview(preview);
+                    lastPlan = planFromPreview(preview);
+                    var canExec = lastPlan !== null && ((preview.summary.changes || 0) > 0
+                        || (preview.summary.skipped || 0) > 0);
+                    var html = renderPreviewHtml(preview, lbl);
+
+                    // Scantext checkbox — only shown when changes exist.
+                    var scantextRow = (opts.getScanText !== undefined && canExec)
+                        ? '<div class="d-flex align-items-start gap-2 mt-3">' +
+                          '<input type="checkbox" class="form-check-input flex-shrink-0" id="ccwf-scantext-cb"' +
+                          ' style="margin:0;float:none;margin-top:0.15rem">' +
+                          '<label class="form-check-label small" for="ccwf-scantext-cb"' +
+                          ' style="margin-left:1.25rem">' +
+                          escHtml(lbl.lblScanText) +
+                          '</label></div>'
+                        : '';
+
+                    if (previewBodyEl) {
+                        Templates.replaceNodeContents(previewBodyEl, html + scantextRow, '');
+                        wirePreviewToggles(previewBodyEl);
+                    }
+                    if (execBtnEl) {
+                        // Always reset disabled state when re-entering step2.
+                        execBtnEl.disabled = false;
+                        execBtnEl.style.display = canExec ? '' : 'none';
+                    }
+                    setTitle(modal.getAttribute('data-label-preview') || '');
+                    showStep('2');
+                    return null;
+                })
+                .catch(function() {
+                    // A failed preview request is shown, never silently ignored (#55).
+                    if (previewBtn) {
+                        previewBtn.disabled = false;
+                        previewBtn.textContent = lbl.btnPreview;
+                    }
+                    showError(lbl.errGeneric);
+                    return null;
+                });
+        };
+
         // Step 1 → preview
         if (step1) {
             var previewBtn = step1.querySelector('[data-ccwf-action="preview"]');
             if (previewBtn) {
                 previewBtn.addEventListener('click', function() {
-                    var targets = opts.getTargets ? opts.getTargets() : [];
-                    // Fall back to getCmids for manage.php bulk-selection.
-                    var previewcmids = [];
-                    if (targets.length === 0 && opts.getCmids) {
-                        previewcmids = opts.getCmids();
-                    }
-                    var delta = opts.getDelta();
-                    // Validate inline — never open an empty modal.
-                    var errEl = step1.querySelector('[data-ccwf-step1-error]');
-                    if (errEl) {
-                        errEl.textContent = '';
-                        errEl.classList.add('d-none');
-                    }
-                    if (targets.length === 0 && previewcmids.length === 0) {
-                        if (errEl) {
-                            errEl.textContent = lbl.errNoselect;
-                            errEl.classList.remove('d-none');
-                        }
-                        return;
-                    }
-                    if (delta === 0) {
-                        if (errEl) {
-                            errEl.textContent = lbl.errNodelta;
-                            errEl.classList.remove('d-none');
-                        }
-                        return;
-                    }
-                    var payload = {delta: delta};
-                    if (targets.length > 0) {
-                        payload.targets = targets;
-                    }
-                    // Include followdeps so the preview expands dependents.
-                    if (opts.getFollowdeps && opts.getFollowdeps()) {
-                        payload.followdeps = 1;
-                    }
-                    previewBtn.disabled = true;
-                    previewBtn.textContent = '\u2026';
-                    fetchPreview(courseid, 'shift_dates', payload, previewcmids)
-                        .then(function(preview) {
-                            previewBtn.disabled = false;
-                            previewBtn.textContent = lbl.btnPreview;
-                    var canExec = (preview.summary.changes || 0) > 0
-                        || (preview.summary.skipped || 0) > 0;
-                            var html = renderPreviewHtml(preview);
-
-                            // Scantext checkbox — only shown when changes exist.
-                            var scantextRow = (opts.getScanText !== undefined && canExec)
-                                ? '<div class="d-flex align-items-start gap-2 mt-3">' +
-                                  '<input type="checkbox" class="form-check-input flex-shrink-0" id="ccwf-scantext-cb"' +
-                                  ' style="margin:0;float:none;margin-top:0.15rem">' +
-                                  '<label class="form-check-label small" for="ccwf-scantext-cb"' +
-                                  ' style="margin-left:1.25rem">' +
-                                  (modal.getAttribute('data-label-scantext') || 'Check texts for date references') +
-                                  '</label></div>'
-                                : '';
-
-                            if (step2) {
-                                var previewBodyEl = step2.querySelector('[data-ccwf-preview-body]');
-                                Templates.replaceNodeContents(previewBodyEl, html + scantextRow, '');
-                                wirePreviewToggles(previewBodyEl);
-                                var execBtn = step2.querySelector('[data-ccwf-action="execute"]');
-                                if (execBtn) {
-                                    // Always reset disabled state when re-entering step2.
-                                    execBtn.disabled = false;
-                                    execBtn.style.display = canExec ? '' : 'none';
-                                }
-                            }
-                            setTitle(modal.getAttribute('data-label-preview') || '');
-                            showStep('2');
-                            return null;
-                        })
-                        .catch(function() {
-                            previewBtn.disabled = false;
-                            previewBtn.textContent = lbl.btnPreview;
-                            return null;
-                        });
+                    startPreview(previewBtn);
                 });
             }
         }
@@ -800,7 +996,18 @@ define(['core/templates'], function(Templates) {
                     execBtn.disabled = true;
 
                     // Push cmids + delta into form hidden fields.
-                    var deltaS = opts.getDelta();
+                    // The delta the preview validated and pinned, not a re-read of the inputs (#42, #44).
+                    var deltaS = lastPlan ? lastPlan.delta : null;
+                    if (deltaS === null || deltaS === 0) {
+                        // Inputs changed to an invalid value after the preview: no request (Local #43).
+                        execBtn.disabled = false;
+                        var invalidBody = step2.querySelector('[data-ccwf-preview-body]');
+                        if (invalidBody) {
+                            Templates.replaceNodeContents(invalidBody, '<div class="alert alert-danger small mb-0" role="alert">' +
+                                escHtml(deltaS === null ? lbl.errInvaliddelta : lbl.errNodelta) + '</div>', '');
+                        }
+                        return;
+                    }
                     // Populate cmids form field for manage.php legacy path.
                     if (opts.getCmids) {
                         var legacycmids = opts.getCmids();
@@ -840,7 +1047,7 @@ define(['core/templates'], function(Templates) {
                     var shiftResult = null;
                     var successHtml = '';
 
-                    doShift(form, doScan)
+                    doShift(form, doScan, lastExpected, lastPlan)
                         .then(function(result) {
                             shiftResult = result;
                             if (!result.success) {
@@ -868,7 +1075,14 @@ define(['core/templates'], function(Templates) {
                                       s.error + ' ' + escHtml(lbl.msgErrors) +
                                       '</strong>'
                                     : '') +
-                                '</div>';
+                                // Actual outcome per item, not only the successes (#42 B1.4).
+                                (s.noop > 0 ? ', ' + s.noop + ' ' + escHtml(lbl.lblResultNoop || '') : '') +
+                                (s.skipped > 0 ? ', ' + s.skipped + ' ' + escHtml(lbl.lblResultSkipped || '') : '') +
+                                '</div>' +
+                                (result.warning
+                                    ? '<div class="alert alert-warning py-2 mb-2 small" role="status"' +
+                                      ' data-region="local_coursectrl-shift-warning">' + escHtml(result.warning) + '</div>'
+                                    : '');
 
                             if (doScan === 0) {
                                 if (previewBody) {
@@ -907,8 +1121,12 @@ define(['core/templates'], function(Templates) {
                             if (!data || !shiftResult) {
                                 return null;
                             }
-                            var deltaSec = opts.getDelta();
-                            var hitsHtml = renderHitsHtml(data.hits, deltaSec, false, lbl);
+                            var deltaSec = deltaS;
+                            // A failed scan is not "no dates in texts" (Local #74).
+                            var hitsHtml = data.scanstatus === 'failed'
+                                ? '<div class="alert alert-warning small mb-0" role="alert">' +
+                                    escHtml(lbl.lblScanFailed) + '</div>'
+                                : renderHitsHtml(data.hits, deltaSec, false, lbl);
                             if (step3) {
                                 var hitsBodyEl = step3.querySelector('[data-ccwf-hits-body]');
                                 var shiftResultEl = step3.querySelector('[data-ccwf-shift-result]');
@@ -922,7 +1140,7 @@ define(['core/templates'], function(Templates) {
                                 if (applyBtn3raw) {
                                     var applyBtn3 = applyBtn3raw.cloneNode(true);
                                     applyBtn3raw.parentNode.replaceChild(applyBtn3, applyBtn3raw);
-                                    var applyDelta = opts.getDelta();
+                                    var applyDelta = deltaS;
                                     applyBtn3.addEventListener('click', function() {
                                         var ids = [];
                                         step3.querySelectorAll('.ccwf-hit-cb:checked').forEach(function(cb) {
@@ -965,6 +1183,10 @@ define(['core/templates'], function(Templates) {
                 });
             }
         }
+
+        return {preview: function() {
+            startPreview(null);
+        }};
     };
 
     /**
@@ -1007,9 +1229,11 @@ define(['core/templates'], function(Templates) {
 
     return {
         /**
-         * Run the shift workflow.
+         * Run the shift workflow. Bind it once per dialog; the result's preview() starts the preview
+         * from the page's own inputs (manage page).
          *
          * @param {object} opts Workflow options (see runWorkflow docs).
+         * @return {{preview: Function}}
          */
         run: runWorkflow,
         /**
@@ -1025,6 +1249,15 @@ define(['core/templates'], function(Templates) {
          * @return {string} HTML string.
          */
         renderHits: renderHitsHtml,
+        /**
+         * Read the localised UI labels from an element's data-attributes.
+         *
+         * @param {HTMLElement|null} el Element carrying the data-lbl-* attributes.
+         * @return {object} Label map accepted by renderHits().
+         */
+        readLabels: readLabels,
+        planFromPreview: planFromPreview,
+        shiftWallClock: shiftWallClock,
         /**
          * Wire context-expand toggle buttons inside a panel.
          *

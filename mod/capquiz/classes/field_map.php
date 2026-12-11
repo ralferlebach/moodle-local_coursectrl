@@ -27,7 +27,7 @@ namespace coursectrlmod_capquiz;
 /**
  * Static field descriptor source for mod_capquiz.
  */
-final class field_map {
+final class field_map extends \local_coursectrl\local\contract\abstract_field_map {
     /**
      * Return the date field descriptors handled by this adapter.
      *
@@ -35,28 +35,7 @@ final class field_map {
      */
     public static function get_date_fields(): array {
         return [
-            'timedue' => [
-                'name'          => 'timedue',
-                'label_key'     => 'field_timedue',
-                'sql_column'    => 'timedue',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
+            'timedue' => self::date_field('timedue'),
         ];
-    }
-
-    /**
-     * Return only the names of fields that participate in shift_dates.
-     *
-     * @return string[]
-     */
-    public static function get_shiftable_field_names(): array {
-        $result = [];
-        foreach (self::get_date_fields() as $name => $descriptor) {
-            if (!empty($descriptor['shiftable'])) {
-                $result[] = $name;
-            }
-        }
-        return $result;
     }
 }

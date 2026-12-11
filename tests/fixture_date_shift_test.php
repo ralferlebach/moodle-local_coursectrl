@@ -37,7 +37,7 @@ use local_coursectrl\manager\preview_manager;
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\manager\preview_manager::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\manager\batch_manager::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\text\text_datetime_rewriter::class)]
-#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\contract\shift_dates_executor::class)]
+#[\PHPUnit\Framework\Attributes\CoversTrait(\local_coursectrl\local\contract\shift_dates_executor::class)]
 /**
  * Tests for date detection (date_collector) and date shifting (batch_manager/preview_manager).
  *
@@ -67,7 +67,7 @@ final class fixture_date_shift_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $gen = $this->getDataGenerator();
 
-        $assign = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $gen->create_module('assign', [
             'course' => $course->id,
             'name' => 'Testaufgabe',
             'allowsubmissionsfromdate' => self::T_BASE,
@@ -75,7 +75,7 @@ final class fixture_date_shift_test extends \advanced_testcase {
             'cutoffdate' => self::T_BASE + self::WEEK * 2,
             'completion' => 2,
         ]);
-        $quiz = $gen->get_plugin_generator('mod_quiz')->create_instance([
+        $quiz = $gen->create_module('quiz', [
             'course' => $course->id,
             'name' => 'Testquiz',
             'timeopen' => self::T_BASE,
@@ -95,11 +95,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * date_collector findet die assign-Datumsfelder.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_date_collector_finds_assign_dates(): void {
         $this->resetAfterTest();
@@ -118,11 +113,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * date_collector findet quiz timeopen/timeclose.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_date_collector_finds_quiz_dates(): void {
         $this->resetAfterTest();
@@ -140,11 +130,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * Date entries carry correct timestamps.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_date_collector_timestamp_values_correct(): void {
         $this->resetAfterTest();
@@ -163,11 +148,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * preview_manager::build() returns preview objects with old/new values.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_preview_shift_dates_returns_changes(): void {
         $this->resetAfterTest();
@@ -192,11 +172,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * Preview shows old_value and new_value for duedate.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_preview_shows_old_and_new_value(): void {
         $this->resetAfterTest();
@@ -229,11 +204,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * batch_manager::execute verschiebt assign-Daten um 7 Tage.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_batch_shift_dates_changes_duedate(): void {
         $this->resetAfterTest();
@@ -257,11 +227,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * batch_manager shifts all date fields of an activity by the given delta.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_batch_shift_all_fields_proportional(): void {
         $this->resetAfterTest();
@@ -285,11 +250,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * batch_manager creates a rollback snapshot after a successful shift.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_batch_creates_snapshot(): void {
         $this->resetAfterTest();
@@ -314,11 +274,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * text_datetime_rewriter verschiebt ein ISO-Datum im Text.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_rewriter_shifts_iso_date_in_text(): void {
         $this->resetAfterTest();
@@ -353,11 +308,6 @@ final class fixture_date_shift_test extends \advanced_testcase {
 
     /**
      * text_datetime_rewriter skips hits that have no normalised timestamp value.
-     * @covers \local_coursectrl\local\analysis\date_collector
-     * @covers \local_coursectrl\manager\preview_manager
-     * @covers \local_coursectrl\manager\batch_manager
-     * @covers \local_coursectrl\local\text\text_datetime_rewriter
-     * @covers \local_coursectrl\local\contract\shift_dates_executor
      */
     public function test_rewriter_skips_unnormalizable_hits(): void {
         $this->resetAfterTest();

@@ -27,7 +27,14 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+// Globals set up by config.php, declared for static analysis.
+global $OUTPUT, $PAGE, $USER;
+
 require_sesskey();
+// Deprecated since 2026121000 (#50): no page of the plugin posts here any more (the preview page
+// it served was removed). Kept with the same checks for old forms until 1.6, then removed.
+debugging('local/coursectrl/execute.php is deprecated; use shift.php or the web service '
+    . 'local_coursectrl_execute_bulk_action.', DEBUG_DEVELOPER);
 
 $courseid    = required_param('courseid', PARAM_INT);
 $action      = required_param('action', PARAM_ALPHANUMEXT);
@@ -95,10 +102,7 @@ $cmids = array_values(array_filter(
 $manager = new \local_coursectrl\manager\batch_manager();
 $batchid = $manager->execute($courseid, $action, $payload, $cmids, (int) $USER->id);
 
-// Invalidate coursemodinfo cache and stale text-hit data so subsequent
-// page loads reflect the changes made by this bulk action.
-rebuild_course_cache($courseid);
-(new \local_coursectrl\manager\textreview_manager())->purge_hits($courseid);
+// Course cache and text hits are refreshed by the batch service itself (#50).
 
 $batch = new \local_coursectrl\local\persistent\batch($batchid);
 $items = \local_coursectrl\local\persistent\batch_item::get_records(['batchid' => $batchid]);

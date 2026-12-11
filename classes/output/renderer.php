@@ -75,17 +75,6 @@ class renderer extends plugin_renderer_base {
     }
 
     /**
-     * Render the bulk-action preview page.
-     *
-     * @param preview_page $page The preview renderable.
-     * @return string HTML.
-     */
-    public function render_preview_page(preview_page $page): string {
-        $data = $page->export_for_template($this);
-        return $this->render_from_template('local_coursectrl/preview', $data);
-    }
-
-    /**
      * Render the bulk-action execution result page.
      *
      * @param result_page $page The result renderable.

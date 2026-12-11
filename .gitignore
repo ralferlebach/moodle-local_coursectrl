@@ -72,3 +72,11 @@ temp/
 # Moodle backup files – only the canonical CCH fixture belongs in the repo
 *.mbz
 !tests/fixtures/cch_fixture_2026.mbz
+node_modules/
+tests/playwright/test-results/
+tests/playwright/playwright-report/
+coverage/
+*.clover
+
+# Build artefact, added to release ZIPs only.
+RELEASE-MANIFEST.json

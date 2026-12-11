@@ -89,15 +89,11 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * R0a: assign duedate set after course end → finds r0_after_course_end risk.
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_r0a_duedate_after_course_end(): void {
         $this->resetAfterTest();
         $course = $this->create_framed_course();
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => '[R0a] Test',
             'duedate' => self::COURSE_END + self::WEEK,
@@ -115,15 +111,11 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * R0b: quiz timeopen set before course start → finds r0_before_course_start risk.
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_r0b_timeopen_before_course_start(): void {
         $this->resetAfterTest();
         $course = $this->create_framed_course();
-        $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $this->getDataGenerator()->create_module('quiz', [
             'course' => $course->id,
             'name' => '[R0b] Test',
             'timeopen' => self::COURSE_START - self::WEEK,
@@ -142,15 +134,11 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * R0c: assign mit duedate in Vergangenheit + completion aktiv → r0_deadline_in_past.
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_r0c_deadline_in_past(): void {
         $this->resetAfterTest();
         $course = $this->create_framed_course();
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => '[R0c] Test',
             'duedate' => mktime(0, 0, 0, 1, 1, 2020),
@@ -170,16 +158,12 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * R3: assign allowsubmissionsfromdate > duedate → temporal_conflict.
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_r3_assign_open_after_due(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $base = mktime(0, 0, 0, 6, 1, 2026);
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => '[R3] assign open after due',
             'allowsubmissionsfromdate' => $base + self::WEEK,
@@ -198,16 +182,12 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * R3: quiz timeopen > timeclose → temporal_conflict.
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_r3_quiz_open_after_close(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $base = mktime(0, 0, 0, 7, 1, 2026);
-        $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $this->getDataGenerator()->create_module('quiz', [
             'course' => $course->id,
             'name' => '[R3] quiz open after close',
             'timeopen' => $base + self::WEEK,
@@ -228,16 +208,12 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * A correctly configured course produces no R0 findings.
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_valid_course_no_r0_warnings(): void {
         $this->resetAfterTest();
         $course = $this->create_framed_course();
         $inside = self::COURSE_START + self::WEEK * 4;
-        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $this->getDataGenerator()->create_module('assign', [
             'course' => $course->id,
             'name' => '[OK] gültig',
             'duedate' => $inside,
@@ -258,10 +234,6 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * risk_assessment_runner produces at least one finding for a course with a circular dependency.
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_risk_runner_detects_cycle(): void {
         $this->resetAfterTest();
@@ -269,10 +241,10 @@ final class fixture_analysis_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $gen = $this->getDataGenerator();
 
-        $a = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $a = $gen->create_module('assign', [
             'course' => $course->id, 'name' => 'CycleA', 'completion' => 2,
         ]);
-        $b = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $b = $gen->create_module('assign', [
             'course' => $course->id, 'name' => 'CycleB', 'completion' => 2,
         ]);
 
@@ -301,10 +273,6 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * risk_assessment_runner results are persisted and retrievable via load_last().
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_risk_results_persisted(): void {
         $this->resetAfterTest();
@@ -320,20 +288,16 @@ final class fixture_analysis_test extends \advanced_testcase {
 
     /**
      * Jeder risk_item hat mindestens type, severity, score.
-     * @covers \local_coursectrl\local\analysis\consistency_runner
-     * @covers \local_coursectrl\local\analysis\risk_assessment_runner
-     * @covers \local_coursectrl\local\analysis\course_frame_checker
-     * @covers \local_coursectrl\local\analysis\dead_end_detector
      */
     public function test_risk_items_have_required_fields(): void {
         $this->resetAfterTest();
         global $DB;
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $gen = $this->getDataGenerator();
-        $a = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $a = $gen->create_module('assign', [
             'course' => $course->id, 'name' => 'FieldTestA', 'completion' => 2,
         ]);
-        $b = $gen->get_plugin_generator('mod_assign')->create_instance([
+        $b = $gen->create_module('assign', [
             'course' => $course->id, 'name' => 'FieldTestB', 'completion' => 2,
         ]);
         $DB->set_field('course_modules', 'availability', json_encode([

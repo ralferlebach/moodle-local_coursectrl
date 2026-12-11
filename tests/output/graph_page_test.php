@@ -50,7 +50,6 @@ final class graph_page_test extends \advanced_testcase {
 
     /**
      * export_for_template returns required scalar keys.
-     * @covers \local_coursectrl\output\graph_page
      */
     public function test_export_includes_required_scalars(): void {
         $this->resetAfterTest();
@@ -69,7 +68,6 @@ final class graph_page_test extends \advanced_testcase {
 
     /**
      * graphjson is valid JSON with the expected structure.
-     * @covers \local_coursectrl\output\graph_page
      */
     public function test_graphjson_is_valid_json(): void {
         $this->resetAfterTest();
@@ -89,7 +87,6 @@ final class graph_page_test extends \advanced_testcase {
 
     /**
      * ganttjson is valid JSON.
-     * @covers \local_coursectrl\output\graph_page
      */
     public function test_ganttjson_is_valid_json(): void {
         $this->resetAfterTest();
@@ -104,7 +101,6 @@ final class graph_page_test extends \advanced_testcase {
 
     /**
      * hasgraph=false when course has no CMs.
-     * @covers \local_coursectrl\output\graph_page
      */
     public function test_empty_course_hasgraph_false(): void {
         $this->resetAfterTest();
@@ -116,7 +112,6 @@ final class graph_page_test extends \advanced_testcase {
 
     /**
      * dashboardurl links to index.php with correct courseid.
-     * @covers \local_coursectrl\output\graph_page
      */
     public function test_dashboardurl_correct(): void {
         $this->resetAfterTest();

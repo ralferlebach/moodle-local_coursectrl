@@ -1,0 +1,197 @@
+{
+  "version": 2,
+  "description": "Golden contract vectors for simulation_state_model (PHP) and local_coursectrl/simulation_state (AMD). Expected values are hand-written, not generated.",
+  "meta": {
+    "pass_required": {"completion_enabled": true, "grade_enabled": true, "has_pass_grade": true, "gradepass_pct": 50, "requires_pass": true},
+    "pass": {"completion_enabled": true, "grade_enabled": true, "has_pass_grade": true, "gradepass_pct": 50, "requires_pass": false},
+    "grade_only": {"completion_enabled": true, "grade_enabled": true, "has_pass_grade": false, "gradepass_pct": 0, "requires_pass": false},
+    "completion_only": {"completion_enabled": true, "grade_enabled": false, "has_pass_grade": false, "gradepass_pct": 0, "requires_pass": false},
+    "none": {"completion_enabled": false, "grade_enabled": false, "has_pass_grade": false, "gradepass_pct": 0, "requires_pass": false}
+  },
+  "sequences": [
+    {
+      "name": "passed on, grade above threshold, passed off: no silent re-pass",
+      "meta": "pass_required",
+      "steps": [
+        {"field": "passed", "value": true,
+         "state": {"completed": false, "passed": true, "grade": 50},
+         "changes": [{"field": "grade", "from": null, "to": 50, "rule": "pass_sets_grade"}]},
+        {"field": "grade", "value": 80,
+         "state": {"completed": false, "passed": true, "grade": 80},
+         "changes": []},
+        {"field": "passed", "value": false,
+         "state": {"completed": false, "passed": false, "grade": null},
+         "changes": [{"field": "grade", "from": 80, "to": null, "rule": "unpass_clears_grade"}]}
+      ]
+    },
+    {
+      "name": "grade 0, empty, 0: null and zero stay distinct",
+      "meta": "pass",
+      "steps": [
+        {"field": "grade", "value": 0, "state": {"completed": false, "passed": false, "grade": 0}, "changes": []},
+        {"field": "grade", "value": null, "state": {"completed": false, "passed": false, "grade": null}, "changes": []},
+        {"field": "grade", "value": 0, "state": {"completed": false, "passed": false, "grade": 0}, "changes": []}
+      ]
+    },
+    {
+      "name": "completion requiring a pass marks passed; unchecking completion keeps the pass",
+      "meta": "pass_required",
+      "steps": [
+        {"field": "completed", "value": true,
+         "state": {"completed": true, "passed": true, "grade": 50},
+         "changes": [
+           {"field": "passed", "from": false, "to": true, "rule": "completion_implies_pass"},
+           {"field": "grade", "from": null, "to": 50, "rule": "pass_sets_grade"}
+         ]},
+        {"field": "completed", "value": false,
+         "state": {"completed": false, "passed": true, "grade": 50},
+         "changes": []}
+      ]
+    },
+    {
+      "name": "threshold minus and plus 0.1 with completion requiring a pass",
+      "meta": "pass_required",
+      "initial": {"completed": true, "passed": true, "grade": 50},
+      "steps": [
+        {"field": "grade", "value": 49.9,
+         "state": {"completed": false, "passed": false, "grade": 49.9},
+         "changes": [
+           {"field": "passed", "from": true, "to": false, "rule": "grade_sets_pass"},
+           {"field": "completed", "from": true, "to": false, "rule": "completion_follows_pass"}
+         ]},
+        {"field": "grade", "value": 50.0,
+         "state": {"completed": false, "passed": true, "grade": 50},
+         "changes": [{"field": "passed", "from": false, "to": true, "rule": "grade_sets_pass"}]},
+        {"field": "grade", "value": 50.1,
+         "state": {"completed": false, "passed": true, "grade": 50.1},
+         "changes": []}
+      ]
+    },
+    {
+      "name": "pass grade without completion requirement leaves completion alone",
+      "meta": "pass",
+      "steps": [
+        {"field": "completed", "value": true, "state": {"completed": true, "passed": false, "grade": null}, "changes": []},
+        {"field": "grade", "value": 70,
+         "state": {"completed": true, "passed": true, "grade": 70},
+         "changes": [{"field": "passed", "from": false, "to": true, "rule": "grade_sets_pass"}]},
+        {"field": "grade", "value": 30,
+         "state": {"completed": true, "passed": false, "grade": 30},
+         "changes": [{"field": "passed", "from": true, "to": false, "rule": "grade_sets_pass"}]}
+      ]
+    },
+    {
+      "name": "grade without pass grade: pass checkbox has no effect",
+      "meta": "grade_only",
+      "steps": [
+        {"field": "passed", "value": true, "state": {"completed": false, "passed": false, "grade": null}, "changes": []},
+        {"field": "grade", "value": 55, "state": {"completed": false, "passed": false, "grade": 55}, "changes": []}
+      ]
+    },
+    {
+      "name": "completion only: grade input has no effect",
+      "meta": "completion_only",
+      "steps": [
+        {"field": "grade", "value": 40, "state": {"completed": false, "passed": false, "grade": null}, "changes": []},
+        {"field": "completed", "value": true, "state": {"completed": true, "passed": false, "grade": null}, "changes": []}
+      ]
+    },
+    {
+      "name": "nothing configured: every action is ignored",
+      "meta": "none",
+      "steps": [
+        {"field": "completed", "value": true, "state": {"completed": false, "passed": false, "grade": null}, "changes": []},
+        {"field": "passed", "value": true, "state": {"completed": false, "passed": false, "grade": null}, "changes": []},
+        {"field": "grade", "value": 60, "state": {"completed": false, "passed": false, "grade": null}, "changes": []}
+      ]
+    },
+    {
+      "name": "mixed states: fail, improve, complete",
+      "meta": "pass_required",
+      "steps": [
+        {"field": "grade", "value": 20, "state": {"completed": false, "passed": false, "grade": 20}, "changes": []},
+        {"field": "grade", "value": 65,
+         "state": {"completed": false, "passed": true, "grade": 65},
+         "changes": [{"field": "passed", "from": false, "to": true, "rule": "grade_sets_pass"}]},
+        {"field": "completed", "value": true, "state": {"completed": true, "passed": true, "grade": 65}, "changes": []},
+        {"field": "grade", "value": null,
+         "state": {"completed": false, "passed": false, "grade": null},
+         "changes": [
+           {"field": "passed", "from": true, "to": false, "rule": "grade_sets_pass"},
+           {"field": "completed", "from": true, "to": false, "rule": "completion_follows_pass"}
+         ]}
+      ]
+    }
+  ],
+  "normalise": [
+    {"name": "completion requiring a pass without pass is withdrawn", "meta": "pass_required",
+     "input": {"completed": true, "passed": false, "grade": null},
+     "state": {"completed": false, "passed": false, "grade": null},
+     "conflicts": [{"field": "completed", "from": true, "to": false, "rule": "completion_requires_pass"}]},
+    {"name": "unchecked pass with an old passing grade does not re-pass (issue #68)", "meta": "pass_required",
+     "input": {"completed": false, "passed": false, "grade": 80},
+     "state": {"completed": false, "passed": false, "grade": null},
+     "conflicts": [{"field": "grade", "from": 80, "to": null, "rule": "unpassed_grade_above_threshold"}]},
+    {"name": "passed with a grade below the pass grade", "meta": "pass_required",
+     "input": {"completed": true, "passed": true, "grade": 30},
+     "state": {"completed": true, "passed": true, "grade": 50},
+     "conflicts": [{"field": "grade", "from": 30, "to": 50, "rule": "passed_grade_below_threshold"}]},
+    {"name": "passed without a grade", "meta": "pass",
+     "input": {"completed": false, "passed": true, "grade": null},
+     "state": {"completed": false, "passed": true, "grade": 50},
+     "conflicts": [{"field": "grade", "from": null, "to": 50, "rule": "passed_without_grade"}]},
+    {"name": "pass value for an activity without pass grade", "meta": "grade_only",
+     "input": {"completed": true, "passed": true, "grade": 20},
+     "state": {"completed": true, "passed": false, "grade": 20},
+     "conflicts": [{"field": "passed", "from": true, "to": false, "rule": "field_not_configured"}]},
+    {"name": "values for an activity without anything configured", "meta": "none",
+     "input": {"completed": true, "passed": true, "grade": 10},
+     "state": {"completed": false, "passed": false, "grade": null},
+     "conflicts": [
+       {"field": "completed", "from": true, "to": false, "rule": "field_not_configured"},
+       {"field": "passed", "from": true, "to": false, "rule": "field_not_configured"},
+       {"field": "grade", "from": 10, "to": null, "rule": "field_not_configured"}
+     ]},
+    {"name": "consistent passed state", "meta": "pass_required",
+     "input": {"completed": true, "passed": true, "grade": 75},
+     "state": {"completed": true, "passed": true, "grade": 75},
+     "conflicts": []},
+    {"name": "completed below the pass grade without completion requirement", "meta": "pass",
+     "input": {"completed": true, "passed": false, "grade": 49.9},
+     "state": {"completed": true, "passed": false, "grade": 49.9},
+     "conflicts": []},
+    {"name": "explicit zero grade stays zero", "meta": "pass",
+     "input": {"completed": false, "passed": false, "grade": 0},
+     "state": {"completed": false, "passed": false, "grade": 0},
+     "conflicts": []}
+  ],
+  "completion_state": [
+    {"meta": "pass_required", "state": {"completed": true, "passed": true, "grade": 75}, "expected": 2},
+    {"meta": "pass", "state": {"completed": true, "passed": false, "grade": 49.9}, "expected": 3},
+    {"meta": "pass", "state": {"completed": true, "passed": false, "grade": null}, "expected": 1},
+    {"meta": "completion_only", "state": {"completed": true, "passed": false, "grade": null}, "expected": 1},
+    {"meta": "grade_only", "state": {"completed": true, "passed": false, "grade": 55}, "expected": 1},
+    {"meta": "pass_required", "state": {"completed": false, "passed": true, "grade": 60}, "expected": 0},
+    {"meta": "none", "state": {"completed": true, "passed": true, "grade": 5}, "expected": null}
+  ],
+  "parse_grade": [
+    {"raw": "", "valid": true, "value": null, "clamped": false},
+    {"raw": null, "valid": true, "value": null, "clamped": false},
+    {"raw": "0", "valid": true, "value": 0, "clamped": false},
+    {"raw": "0.0", "valid": true, "value": 0, "clamped": false},
+    {"raw": "12,5", "valid": true, "value": 12.5, "clamped": false},
+    {"raw": " 7 ", "valid": true, "value": 7, "clamped": false},
+    {"raw": "+5", "valid": true, "value": 5, "clamped": false},
+    {"raw": ".5", "valid": true, "value": 0.5, "clamped": false},
+    {"raw": "49.95", "valid": true, "value": 50, "clamped": false},
+    {"raw": "49.94", "valid": true, "value": 49.9, "clamped": false},
+    {"raw": "101", "valid": true, "value": 100, "clamped": true},
+    {"raw": "-3", "valid": true, "value": 0, "clamped": true},
+    {"raw": "abc", "valid": false, "value": null, "clamped": false},
+    {"raw": "NaN", "valid": false, "value": null, "clamped": false},
+    {"raw": "1e3", "valid": false, "value": null, "clamped": false},
+    {"raw": "1,2,3", "valid": false, "value": null, "clamped": false},
+    {"raw": 42, "valid": true, "value": 42, "clamped": false},
+    {"raw": 12.25, "valid": true, "value": 12.3, "clamped": false}
+  ]
+}

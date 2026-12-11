@@ -39,16 +39,34 @@ namespace local_coursectrl\manager;
 use core\persistent;
 use local_coursectrl\event\batch_created;
 use local_coursectrl\local\dto\shift_target;
+use local_coursectrl\local\dto\validation_result;
 use local_coursectrl\event\batch_executed;
+use local_coursectrl\local\calendar\calendar_refresh;
 use local_coursectrl\local\contract\activity_adapter;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
 use local_coursectrl\local\persistent\snapshot;
+use local_coursectrl\local\shift\availability_dates;
+use local_coursectrl\local\shift\course_change_lock;
+use local_coursectrl\local\shift\entity_state;
+use local_coursectrl\local\shift\shift_plan;
 
 /**
  * Orchestrates course-wide bulk execute calls and rollback persistence.
  */
 class batch_manager {
+    /** @var string System action of the checks page: make hidden course modules visible (#50). */
+    public const ACTION_UNHIDE = 'unhide_cms';
+
+    /** @var shift_plan|null Validated plan of the running shift_dates batch. */
+    private ?shift_plan $plan = null;
+
+    /** @var array<int, array<string, int>> Values the preview showed, by cmid and field (#42). */
+    private array $expected = [];
+
+    /** @var bool Set when a course-module level date would leave the accepted range. */
+    private bool $rangeviolation = false;
+
     /** @var registry Adapter registry used to look up activity adapters. */
     private registry $registry;
 
@@ -92,7 +110,159 @@ class batch_manager {
         array $cmids,
         int $userid
     ): int {
+        // One date change or undo per course at a time (Local #41): a rollback's conflict check
+        // must not be overtaken by a batch on the same course.
+        $lock = course_change_lock::acquire($courseid);
+        if ($lock === null) {
+            throw new \moodle_exception('course_change_running', 'local_coursectrl');
+        }
+        try {
+            if ($action === self::ACTION_UNHIDE) {
+                return $this->execute_unhide_locked($courseid, $cmids, $userid);
+            }
+            return $this->execute_locked($courseid, $action, $payload, $cmids, $userid);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Make hidden course modules visible as an audited, undoable batch (checks page fix, #50).
+     *
+     * Same course binding, lock, batch row, events, snapshots and after-states as a date shift;
+     * the undo restores the previous visibility unless it was changed in between.
+     *
+     * @param int $courseid Course id.
+     * @param int[] $cmids Course modules to show.
+     * @param int $userid Acting user.
+     * @return int Batch id.
+     * @throws \moodle_exception invalidcmid for a module of another course, error_nothing_executable when empty.
+     */
+    private function execute_unhide_locked(int $courseid, array $cmids, int $userid): int {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/lib.php');
+        $requested = array_values(array_unique(array_filter(array_map('intval', $cmids))));
+        if (empty($requested)) {
+            throw new \moodle_exception('error_nothing_executable', 'local_coursectrl', '', 'no_target');
+        }
+        $owned = $this->filter_cmids_to_course($courseid, $requested);
+        if (count($owned) !== count($requested)) {
+            throw new \moodle_exception('invalidcmid', 'local_coursectrl');
+        }
+        $batch = $this->create_batch_row($courseid, $userid, self::ACTION_UNHIDE, ['cmids' => $owned]);
+        $batchid = (int) $batch->get('id');
+        batch_created::create(['context' => \context_course::instance($courseid), 'objectid' => $batchid,
+            'userid' => $userid, 'courseid' => $courseid, 'other' => ['action' => self::ACTION_UNHIDE]])->trigger();
+        $summary = ['total' => count($owned), 'success' => 0, 'noop' => 0, 'skipped' => 0, 'error' => 0];
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            foreach ($owned as $cmid) {
+                $visible = (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST);
+                if ($visible === 1) {
+                    $this->persist_executed_item($batchid, $cmid, entity_state::CM_VISIBILITY, 'noop', ['changed' => []]);
+                    $summary['noop']++;
+                    continue;
+                }
+                $this->persist_snapshot($batchid, $cmid, entity_state::CM_VISIBILITY, ['visible' => $visible]);
+                set_coursemodule_visible($cmid, 1);
+                $this->persist_executed_item($batchid, $cmid, entity_state::CM_VISIBILITY, 'ok', ['changed' => ['visible']]);
+                $summary['success']++;
+            }
+            $this->record_after_states($batchid);
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            try {
+                $transaction->rollback($e);
+            } catch (\Throwable $rethrown) {
+                unset($rethrown);
+            }
+            $batch->set('status', batch::STATUS_FAILED);
+            $batch->update();
+            throw $e;
+        }
+        return $this->finalize_batch($batch, false, [], $batchid, $userid, $courseid, self::ACTION_UNHIDE, $summary);
+    }
+
+    /**
+     * Validate the preview's values: cmid => field => timestamp.
+     *
+     * @param mixed $raw Payload 'expected'.
+     * @return array<int, array<string, int>>
+     * @throws \moodle_exception invalid_expected for a malformed map (nothing is written).
+     */
+    private static function parse_expected($raw): array {
+        if ($raw === null) {
+            return [];
+        }
+        if (!is_array($raw)) {
+            throw new \moodle_exception('invalid_expected', 'local_coursectrl');
+        }
+        $expected = [];
+        foreach ($raw as $cmid => $values) {
+            if (!is_array($values) || (int) $cmid <= 0) {
+                throw new \moodle_exception('invalid_expected', 'local_coursectrl');
+            }
+            foreach ($values as $field => $value) {
+                if (!is_int($value) && !(is_string($value) && ctype_digit($value))) {
+                    throw new \moodle_exception('invalid_expected', 'local_coursectrl');
+                }
+                $expected[(int) $cmid][(string) $field] = (int) $value;
+            }
+        }
+        return $expected;
+    }
+
+    /**
+     * Course-module level fields whose current value differs from what the preview showed.
+     *
+     * @param int $cmid Course module id.
+     * @param int $completionexpected Current completionexpected.
+     * @param string $availability Current availability JSON.
+     * @return string|null First stale field, or null.
+     */
+    private function stale_cm_level_field(int $cmid, int $completionexpected, string $availability): ?string {
+        $current = availability_dates::list($availability);
+        if ($completionexpected > 0) {
+            $current['completionexpected'] = $completionexpected;
+        }
+        foreach ($this->expected[$cmid] ?? [] as $field => $value) {
+            $iscmlevel = $field === 'completionexpected' || strpos($field, 'availability_') === 0;
+            if ($iscmlevel && ($current[$field] ?? null) !== $value) {
+                return $field;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Execute a batch while holding the course lock (see execute()).
+     *
+     * @param int    $courseid target course id.
+     * @param string $action   canonical action identifier.
+     * @param array  $payload  action-specific parameters.
+     * @param int[]  $cmids    target course module ids; empty means "all".
+     * @param int    $userid   acting user id.
+     * @return int batch id.
+     */
+    private function execute_locked(
+        int $courseid,
+        string $action,
+        array $payload,
+        array $cmids,
+        int $userid
+    ): int {
         global $DB;
+
+        // Strict delta validation before anything is written (#43).
+        $this->plan = null;
+        $this->expected = [];
+        if ($action === 'shift_dates') {
+            // Delta, mode and time zone are fixed here and stored with the batch (#43, #44).
+            $this->plan = shift_plan::for_request($payload);
+            $payload = $this->plan->pin_payload($payload);
+            // Values the preview showed, also for course-module level dates (#42).
+            $this->expected = self::parse_expected($payload['expected'] ?? null);
+        }
 
         // Targets-based path: delegate when payload carries structured targets.
         if (!empty($payload['targets'])) {
@@ -119,6 +289,11 @@ class batch_manager {
             }
         }
 
+        // Everything is validated before the batch row and its event exist (#43): a fully
+        // invalid action leaves no trace in the database.
+        $grouping = $this->registry->group_cmids_by_component($courseid, $cmids, $action);
+        $this->assert_executable($action, $payload, $grouping);
+
         $batch = $this->create_batch_row($courseid, $userid, $action, $payload);
         $batchid = (int) $batch->get('id');
 
@@ -130,8 +305,6 @@ class batch_manager {
             'other'    => ['action' => $action],
         ]);
         $createdevent->trigger();
-
-        $grouping = $this->registry->group_cmids_by_component($courseid, $cmids, $action);
         $hasanyfailure = false;
         $successfulbyadapter = [];
         $summary = [
@@ -186,9 +359,15 @@ class batch_manager {
                     ];
                 }
             }
+            $this->record_after_states($batchid);
             $transaction->allow_commit();
         } catch (\Throwable $e) {
-            $transaction->rollback($e);
+            try {
+                $transaction->rollback($e);
+            } catch (\Throwable $rethrown) {
+                // The rollback re-throws the cause; mark the batch failed before passing it on.
+                unset($rethrown);
+            }
             $batch->set('status', batch::STATUS_FAILED);
             $batch->update();
             throw $e;
@@ -317,9 +496,21 @@ class batch_manager {
         string $action,
         array $summary
     ): int {
+        global $DB;
         $batch->set('status', $hasanyfailure ? batch::STATUS_FAILED : batch::STATUS_EXECUTED);
         $batch->update();
-        $this->refresh_calendars($successfulbyadapter, $batchid);
+        // Module events per adapter, and the completion events of course-module level writes
+        // (completionexpected bypasses core). Failures are recorded and retried, never hidden (#53).
+        calendar_refresh::run($successfulbyadapter, $DB->get_fieldset_select(
+            'local_coursectrl_snapshot',
+            'entityid',
+            'batchid = :batchid AND component = :component',
+            ['batchid' => $batchid, 'component' => 'core_coursemodule']
+        ), $batchid, 'execute');
+        // Every entry point gets the same follow-up (#50): course modules were written directly,
+        // so the course cache is rebuilt, and cached text hits are stale after any change.
+        rebuild_course_cache($courseid, true);
+        (new textreview_manager())->purge_hits($courseid);
         $event = batch_executed::create([
             'context'  => \context_course::instance($courseid),
             'objectid' => $batchid,
@@ -335,23 +526,40 @@ class batch_manager {
     }
 
     /**
-     * Trigger calendar refresh for all adapters that had successful operations.
+     * Refuse an action that cannot write anything before any row or event exists (#43).
      *
-     * @param array $successfulbyadapter Map of component -> {adapter, cmids}.
-     * @param int   $batchid            Parent batch id (for debug output).
-     * @return void
+     * An action is executable when at least one routed adapter accepts it, or when shift_dates
+     * targets modules without adapter (course-module level dates). Partially invalid batches
+     * still run and report their errors per item.
+     *
+     * @param string $action Action identifier.
+     * @param array $payload Validated payload.
+     * @param array $grouping Result of registry::group_cmids_by_component().
+     * @throws \moodle_exception error_nothing_executable with the collected error codes.
      */
-    private function refresh_calendars(array $successfulbyadapter, int $batchid): void {
-        foreach ($successfulbyadapter as $entry) {
-            try {
-                $entry['adapter']->refresh_calendar_for_cmids($entry['cmids']);
-            } catch (\Throwable $e) {
-                debugging(
-                    'Course Control Hub: calendar refresh failed for batch ' . $batchid . ': ' . $e->getMessage(),
-                    DEBUG_DEVELOPER
-                );
+    private function assert_executable(string $action, array $payload, array $grouping): void {
+        $codes = [];
+        foreach ($grouping['routed'] as $entry) {
+            $validation = validation_result::from_adapter_array(
+                $entry['adapter']->validate_action($action, $payload, $entry['cmids'])
+            );
+            if ($validation->is_valid()) {
+                return;
+            }
+            foreach ($validation->get_errors() as $error) {
+                $codes[] = (string) ($error['code'] ?? 'invalid_payload');
             }
         }
+        if ($action === 'shift_dates') {
+            foreach ($grouping['skipped'] as $skip) {
+                if (($skip['reason'] ?? 'no_adapter') === 'no_adapter') {
+                    return;
+                }
+            }
+        }
+        $codes = array_values(array_unique($codes));
+        $detail = $codes ? implode(', ', $codes) : 'no_target';
+        throw new \moodle_exception('error_nothing_executable', 'local_coursectrl', '', $detail);
     }
 
     /**
@@ -370,7 +578,9 @@ class batch_manager {
             'action'      => $action,
             'payloadjson' => json_encode($payload),
         ];
-        return $this->persist_row(batch::class, $data);
+        $batch = new batch(0, $data);
+        $batch->create();
+        return $batch;
     }
 
     /**
@@ -412,6 +622,37 @@ class batch_manager {
     }
 
     /**
+     * Record, next to each snapshot of the batch, the state the batch left behind.
+     *
+     * The rollback compares it with the state at restore time and refuses when someone
+     * changed the entity in between (Local #41). Runs inside the batch transaction.
+     *
+     * @param int $batchid Batch id.
+     * @return void
+     */
+    private function record_after_states(int $batchid): void {
+        global $DB;
+        $snapshots = $DB->get_records(
+            'local_coursectrl_snapshot',
+            ['batchid' => $batchid],
+            'id ASC',
+            'id, entityid, component, statejson'
+        );
+        foreach ($snapshots as $snap) {
+            $state = json_decode((string) $snap->statejson, true);
+            if (!is_array($state)) {
+                continue;
+            }
+            $after = entity_state::read((string) $snap->component, (int) $snap->entityid, $this->registry);
+            if ($after === null) {
+                continue;
+            }
+            $state[entity_state::AFTER_KEY] = $after;
+            $DB->set_field('local_coursectrl_snapshot', 'statejson', json_encode($state), ['id' => $snap->id]);
+        }
+    }
+
+    /**
      * Persist an executed batch_item row.
      *
      * @param int $batchid Parent batch id.
@@ -447,8 +688,8 @@ class batch_manager {
      * Single helper for all persistent instantiations in this manager so the
      * (new class(0, $data))->create() pattern is written only once.
      *
-     * @param string $class Persistent subclass name (must be a persistent subclass).
-     * @param \stdClass                $data  Row data.
+     * @param string $class Persistent subclass name.
+     * @param \stdClass $data Row data.
      * @return persistent The created instance.
      */
     private function persist_row(string $class, \stdClass $data): persistent {
@@ -499,17 +740,6 @@ class batch_manager {
         unset($storedpayload['targets']);
         unset($storedpayload['followdeps']);
         $storedpayload['skip_cm_completion'] = true;
-        $batch = $this->create_batch_row($courseid, $userid, $action, $storedpayload);
-        $batchid = (int) $batch->get('id');
-
-        $createdevent = batch_created::create([
-            'context'  => \context_course::instance($courseid),
-            'objectid' => $batchid,
-            'userid'   => $userid,
-            'courseid' => $courseid,
-            'other'    => ['action' => $action],
-        ]);
-        $createdevent->trigger();
 
         // Separate by source.
         $adaptertargets = [];
@@ -531,7 +761,8 @@ class batch_manager {
         foreach ($adaptertargets as $cmid => $fields) {
             $adapter = $this->registry->get_for_cmid($cmid);
             if ($adapter === null) {
-                continue;
+                // An adapter target without an adapter is invalid, not silently ignored (#43).
+                throw new \moodle_exception('error_nothing_executable', 'local_coursectrl', '', 'no_adapter');
             }
             $component = $adapter::component();
             sort($fields);
@@ -546,6 +777,36 @@ class batch_manager {
             }
             $adaptergroups[$groupkey]['cmids'][] = $cmid;
         }
+
+        // Validate every adapter group before the batch row and its event exist (#43).
+        foreach ($adaptergroups as $group) {
+            $grouppayload = $storedpayload;
+            if (!empty($group['fields'])) {
+                $grouppayload['fields'] = $group['fields'];
+            }
+            $validation = validation_result::from_adapter_array(
+                $group['adapter']->validate_action($action, $grouppayload, $group['cmids'])
+            );
+            if (!$validation->is_valid()) {
+                $codes = array_unique(array_map(fn ($e) => (string) ($e['code'] ?? 'invalid_payload'), $validation->get_errors()));
+                throw new \moodle_exception('error_nothing_executable', 'local_coursectrl', '', implode(', ', $codes));
+            }
+        }
+        if (empty($adaptergroups) && empty($cmtargets) && empty($availtargets)) {
+            throw new \moodle_exception('error_nothing_executable', 'local_coursectrl', '', 'no_target');
+        }
+
+        $batch = $this->create_batch_row($courseid, $userid, $action, $storedpayload);
+        $batchid = (int) $batch->get('id');
+
+        $createdevent = batch_created::create([
+            'context'  => \context_course::instance($courseid),
+            'objectid' => $batchid,
+            'userid'   => $userid,
+            'courseid' => $courseid,
+            'other'    => ['action' => $action],
+        ]);
+        $createdevent->trigger();
 
         $hasanyfailure = false;
         $successfulbyadapter = [];
@@ -648,9 +909,15 @@ class batch_manager {
                 );
             }
 
+            $this->record_after_states($batchid);
             $transaction->allow_commit();
         } catch (\Throwable $e) {
-            $transaction->rollback($e);
+            try {
+                $transaction->rollback($e);
+            } catch (\Throwable $rethrown) {
+                // The rollback re-throws the cause; mark the batch failed before passing it on.
+                unset($rethrown);
+            }
             $batch->set('status', batch::STATUS_FAILED);
             $batch->update();
             throw $e;
@@ -704,6 +971,7 @@ class batch_manager {
             return;
         }
 
+        $this->rangeviolation = false;
         $snapshotstate = [
             'completionexpected' => (int) $cm->completionexpected,
             'availability'       => (string) ($cm->availability ?? ''),
@@ -723,8 +991,11 @@ class batch_manager {
             }));
 
         if ($wantcompletion && (int) $cm->completionexpected > 0) {
-            $update->completionexpected = (int) $cm->completionexpected + $delta;
+            $update->completionexpected = $this->shifted((int) $cm->completionexpected, $delta);
             $changed[] = 'completionexpected';
+            if (!shift_plan::in_range($update->completionexpected)) {
+                $this->rangeviolation = true;
+            }
         }
         if ($wantavailability && !empty($cm->availability)) {
             // Pass only the targeted availability field keys so walk_availability_node
@@ -751,15 +1022,51 @@ class batch_manager {
         if (empty($changed)) {
             return;
         }
+        // Changed since the preview (#42): refuse instead of writing over someone else's date.
+        $stale = $this->stale_cm_level_field($cmid, (int) $cm->completionexpected, (string) ($cm->availability ?? ''));
+        if ($stale !== null) {
+            $this->rangeviolation = false;
+            $this->persist_row(batch_item::class, (object) [
+                'batchid'    => $batchid,
+                'entitytype' => 'cm',
+                'entityid'   => $cmid,
+                'component'  => 'core_coursemodule',
+                'status'     => batch_item::STATUS_ERROR,
+                'resultjson' => json_encode(['code' => 'stale_preview', 'field' => $stale, 'changed' => []]),
+            ]);
+            $summary['error']++;
+            $hasanyfailure = true;
+            return;
+        }
+        if ($this->rangeviolation) {
+            // A resulting date outside the accepted range: no write for this course module.
+            $this->rangeviolation = false;
+            $this->persist_row(batch_item::class, (object) [
+                'batchid'    => $batchid,
+                'entitytype' => 'cm',
+                'entityid'   => $cmid,
+                'component'  => 'core_coursemodule',
+                'status'     => batch_item::STATUS_ERROR,
+                'resultjson' => json_encode(['code' => 'date_out_of_range', 'changed' => $changed]),
+            ]);
+            $summary['error']++;
+            $hasanyfailure = true;
+            return;
+        }
 
         try {
             $DB->update_record('course_modules', $update);
-        } catch (\Throwable $e) {
-            debugging(
-                'local_coursectrl: shift_cm_level_dates failed for cmid ' . $cmid .
-                ': ' . $e->getMessage(),
-                DEBUG_DEVELOPER
-            );
+        } catch (\dml_exception $e) {
+            // Reported as an error item, not only as developer debugging (#42 B1.4).
+            $this->persist_row(batch_item::class, (object) [
+                'batchid'    => $batchid,
+                'entitytype' => 'cm',
+                'entityid'   => $cmid,
+                'component'  => 'core_coursemodule',
+                'status'     => batch_item::STATUS_ERROR,
+                'resultjson' => json_encode(['code' => 'write_failed', 'message' => $e->getMessage(), 'changed' => []]),
+            ]);
+            $summary['error']++;
             $hasanyfailure = true;
             return;
         }
@@ -774,6 +1081,17 @@ class batch_manager {
             'resultjson' => json_encode(['changed' => $changed, 'delta' => $delta]),
         ]);
         $summary['success']++;
+    }
+
+    /**
+     * Shift one course-module level timestamp with the batch's plan.
+     *
+     * @param int $old   Current timestamp.
+     * @param int $delta Delta in seconds (used only without a plan).
+     * @return int
+     */
+    private function shifted(int $old, int $delta): int {
+        return $this->plan !== null ? $this->plan->shift($old) : $old + $delta;
     }
 
     /**
@@ -830,7 +1148,10 @@ class batch_manager {
             $idx++;
             // Only shift if either no restriction or this key is targeted.
             if (empty($targetkeys) || in_array($fieldkey, $targetkeys, true)) {
-                $node['t'] = (int) $node['t'] + $delta;
+                $node['t'] = $this->shifted((int) $node['t'], $delta);
+                if (!shift_plan::in_range($node['t'])) {
+                    $this->rangeviolation = true;
+                }
             }
             return $node;
         }

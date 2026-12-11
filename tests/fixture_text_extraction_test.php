@@ -78,9 +78,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * German long format '1. Mai 2026' is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_german_long_date_detected(): void {
         $this->resetAfterTest();
@@ -93,9 +90,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * German numeric format '01.05.2026' is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_german_numeric_date_detected(): void {
         $this->resetAfterTest();
@@ -108,9 +102,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * ISO date format '2026-06-01' is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_iso_date_detected(): void {
         $this->resetAfterTest();
@@ -122,9 +113,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * ISO datetime with T separator '2026-10-15T23:59:00' is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_iso_datetime_t_detected(): void {
         $this->resetAfterTest();
@@ -136,9 +124,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * Weekday plus date 'Freitag, 30.10.2026' is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_date_with_weekday_detected(): void {
         $this->resetAfterTest();
@@ -150,9 +135,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * Historical year numbers (1947, 1994, 1930) are detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_historical_years_detected(): void {
         $this->resetAfterTest();
@@ -165,9 +147,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * English format 'May 1, 2026' is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_english_month_day_year_detected(): void {
         $this->resetAfterTest();
@@ -181,9 +160,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * English format '10 May 2026' (day-month-year without comma) is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_english_dmy_detected(): void {
         $this->resetAfterTest();
@@ -195,9 +171,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * Bare numbers without date context (42, 60, 3, 10) are NOT recognised as dates.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_standalone_numbers_not_dates(): void {
         $this->resetAfterTest();
@@ -215,9 +188,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * The same date in four different notations — at least three are recognised.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_same_date_four_formats_mostly_detected(): void {
         $this->resetAfterTest();
@@ -234,9 +204,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * Y2K date '01.01.2000' is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_y2k_date_detected(): void {
         $this->resetAfterTest();
@@ -247,9 +214,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * Unix epoch boundary date '2038-01-19' is detected.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_unix_epoch_limit_detected(): void {
         $this->resetAfterTest();
@@ -262,9 +226,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * Parser normalisiert ISO-Datum zu "2026-10-15".
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_parser_normalises_iso(): void {
         $this->resetAfterTest();
@@ -277,9 +238,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * Parser normalisiert deutsches Langformat "15. Oktober 2026".
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_parser_normalises_german_long(): void {
         $this->resetAfterTest();
@@ -294,9 +252,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * ISO date with a four-digit year is classified as 'safe'.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_classifier_iso_full_year_safe(): void {
         $this->resetAfterTest();
@@ -310,9 +265,6 @@ final class fixture_text_extraction_test extends \advanced_testcase {
 
     /**
      * Format ohne Jahr → Klassifizierung 'ambiguous' oder 'informational'.
-     * @covers \local_coursectrl\local\text\text_datetime_extractor
-     * @covers \local_coursectrl\local\text\text_datetime_parser
-     * @covers \local_coursectrl\local\text\text_hit_classifier
      */
     public function test_classifier_no_year_not_safe(): void {
         $this->resetAfterTest();

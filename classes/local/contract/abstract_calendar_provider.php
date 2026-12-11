@@ -76,6 +76,9 @@ abstract class abstract_calendar_provider implements calendar_provider {
      */
     protected static bool $allowhttpinrequest = false;
 
+    /** @var provider_response_exception|null Failure of the last unusable answer (Local #76). */
+    protected ?provider_response_exception $lastfailure = null;
+
     /**
      * Permit outbound HTTP fetches for the rest of the current PHP request.
      *
@@ -125,7 +128,8 @@ abstract class abstract_calendar_provider implements calendar_provider {
     /**
      * Perform a GET request using Moodle's \curl wrapper.
      *
-     * Returns the decoded JSON as an array, or null on error.
+     * Returns the decoded JSON as an array, or null on error. A failed answer is kept as a
+     * typed failure that calendar_manager reports with component, error class and period.
      *
      * @param string $url     Full URL to request.
      * @param int    $timeout Timeout in seconds (default 10).
@@ -144,39 +148,81 @@ abstract class abstract_calendar_provider implements calendar_provider {
             'CURLOPT_HTTPHEADER' => ['Accept: application/json'],
         ]);
         $response = $curl->get($url);
-
-        // Fail on any cURL-level network error.
-        if ($curl->get_errno() !== 0) {
-            debugging(
-                'local_coursectrl calendar http_get cURL error ' . $curl->get_errno() .
-                ' for ' . $url,
-                DEBUG_DEVELOPER
-            );
-            return null;
-        }
-
-        // Fail on non-2xx HTTP status codes.
         $info = $curl->get_info();
+        $errno = $curl->get_errno();
         $httpcode = (int) ($info['http_code'] ?? 0);
-        if ($httpcode < 200 || $httpcode >= 300) {
-            debugging(
-                'local_coursectrl calendar http_get HTTP ' . $httpcode .
-                ' for ' . $url,
-                DEBUG_DEVELOPER
-            );
+        $failure = self::classify_response($response, $errno, $httpcode);
+        if ($failure !== null) {
+            $this->lastfailure = $failure;
             return null;
         }
+        return self::evaluate_response($response, $errno, $httpcode, $url);
+    }
 
-        $decoded = json_decode($response, true);
+    /**
+     * The failure of the last unusable answer, if any, and forget it (Local #76, AK1).
+     *
+     * @return provider_response_exception|null
+     */
+    public function take_failure(): ?provider_response_exception {
+        $failure = $this->lastfailure;
+        $this->lastfailure = null;
+        return $failure;
+    }
+
+    /**
+     * Classify a provider HTTP answer: null when usable, otherwise the typed failure.
+     *
+     * @param mixed $response Response body.
+     * @param int   $errno    cURL error number (0 = none, 28 = timeout).
+     * @param int   $httpcode HTTP status code.
+     * @return provider_response_exception|null
+     */
+    public static function classify_response($response, int $errno, int $httpcode): ?provider_response_exception {
+        if ($errno === 28) {
+            return new provider_response_exception('calendarprovider_timeout', 'cURL 28');
+        }
+        if ($errno !== 0) {
+            return new provider_response_exception('calendarprovider_network', 'cURL ' . $errno);
+        }
+        if ($httpcode < 200 || $httpcode >= 300) {
+            return new provider_response_exception('calendarprovider_http', 'HTTP ' . $httpcode);
+        }
+        $decoded = is_string($response) ? json_decode($response, true) : null;
         if (!is_array($decoded)) {
-            debugging(
-                'local_coursectrl calendar http_get invalid JSON (HTTP ' . $httpcode .
-                ') for ' . $url,
-                DEBUG_DEVELOPER
-            );
+            return new provider_response_exception('calendarprovider_json', 'HTTP ' . $httpcode);
+        }
+        return null;
+    }
+
+    /**
+     * Turn a provider HTTP answer into data, or null on any failure (Local #73, AK4).
+     *
+     * Network errors (including timeouts), non-2xx status codes and invalid JSON all give null;
+     * classify_response() names the failure. Nothing here is logged: calendar_manager reports
+     * the failure once, with the provider component, the error class and the period.
+     *
+     * @param mixed  $response Response body.
+     * @param int    $errno    cURL error number (0 = none, 28 = timeout).
+     * @param int    $httpcode HTTP status code.
+     * @param string $url      Requested URL (unused; kept for the public signature).
+     * @return array|null Decoded JSON array or null on failure.
+     */
+    public static function evaluate_response($response, int $errno, int $httpcode, string $url): ?array {
+        if (self::classify_response($response, $errno, $httpcode) !== null) {
             return null;
         }
-        return $decoded;
+        return json_decode($response, true);
+    }
+
+    /**
+     * Scheme, host and path of a URL, without query string or fragment.
+     *
+     * @param string $url URL.
+     * @return string
+     */
+    private static function url_without_query(string $url): string {
+        return preg_replace('/[?#].*$/s', '', $url);
     }
 
     /**

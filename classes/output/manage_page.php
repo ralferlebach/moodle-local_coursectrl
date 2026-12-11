@@ -45,9 +45,8 @@ class manage_page implements renderable, templatable {
      * Constructor.
      *
      * @param inventory_snapshot $snapshot The inventory snapshot.
-     * @param string[]           $supportedcomponents Unused; kept for BC.
      */
-    public function __construct(inventory_snapshot $snapshot, array $supportedcomponents = []) {
+    public function __construct(inventory_snapshot $snapshot) {
         $this->snapshot = $snapshot;
     }
 
@@ -230,6 +229,11 @@ class manage_page implements renderable, templatable {
             'courseid' => $course->id,
             'coursefullname' => format_string($course->fullname),
             'sesskey' => sesskey(),
+            // Shift-mode choice and the zone the plan will use (#44).
+            'shiftmodeprefix' => 'coursectrl-manage',
+            // The form posts to shift.php; it pointed at an unset URL and so to manage.php itself.
+            'shifturl' => (new \moodle_url('/local/coursectrl/shift.php'))->out(false),
+            'shifttimezone' => \core_date::get_user_timezone(),
             'dashboardurl' => (new \moodle_url(
                 '/local/coursectrl/index.php',
                 ['courseid' => $course->id]

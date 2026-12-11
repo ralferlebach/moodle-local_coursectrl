@@ -40,6 +40,10 @@ use local_coursectrl\local\entity\cm_item;
 
 /**
  * Identifies the learner's next actionable steps from simulation results.
+ *
+ * @deprecated since 1.3.0 (2026101800) - use local_coursectrl\local\evidence\activity_evidence_graph_service;
+ *             see docs/evidence-graph.md for the migration.
+ * Removal is planned for 1.5.0.
  */
 class next_step_engine {
     /**

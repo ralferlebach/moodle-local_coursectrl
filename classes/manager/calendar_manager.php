@@ -29,7 +29,10 @@
 
 namespace local_coursectrl\manager;
 
+use local_coursectrl\local\error_policy;
+use local_coursectrl\local\contract\abstract_calendar_provider;
 use local_coursectrl\local\contract\calendar_provider;
+use local_coursectrl\local\contract\provider_response_exception;
 
 /**
  * Orchestrates calendar provider discovery and holiday data aggregation.
@@ -43,6 +46,12 @@ class calendar_manager {
 
     /** @var array<string, array[]> Merged holiday map, keyed by Y-m-d. */
     private array $cache = [];
+
+    /** @var array<string, string> Providers that failed in this request, with the error (Local #76). */
+    private array $failures = [];
+
+    /** @var int Longest range get_holidays_for_range() reads, in months (Local #75). */
+    public const MAX_RANGE_MONTHS = 60;
 
     /**
      * Return all enabled providers.
@@ -66,8 +75,17 @@ class calendar_manager {
      */
     public function get_holidays_for_range(int $from, int $to): array {
         $this->discover();
-        if (empty($this->providers)) {
+        if (empty($this->providers) || $to < $from) {
             return [];
+        }
+        // Every month queries each provider: never walk an unbounded range (Local #75).
+        $limit = strtotime('+' . self::MAX_RANGE_MONTHS . ' months', $from) - 1;
+        if ($to > $limit) {
+            debugging(
+                'local_coursectrl calendar_manager: range cut to ' . self::MAX_RANGE_MONTHS . ' months',
+                DEBUG_DEVELOPER
+            );
+            $to = $limit;
         }
 
         $result = [];
@@ -118,7 +136,7 @@ class calendar_manager {
             \local_coursectrl\task\warm_calendar_cache_adhoc::queue();
         } catch (\Throwable $e) {
             debugging(
-                'local_coursectrl maybe_queue_warmer failed: ' . $e->getMessage(),
+                'local_coursectrl maybe_queue_warmer failed: ' . error_policy::describe($e),
                 DEBUG_DEVELOPER
             );
         }
@@ -170,14 +188,24 @@ class calendar_manager {
         foreach ($this->providers as $provider) {
             try {
                 $data = $provider->get_day_info($year, $month);
+                // An unusable HTTP answer is not thrown; the provider keeps it as a typed failure.
+                $failure = $provider instanceof abstract_calendar_provider ? $provider->take_failure() : null;
+                if ($failure !== null) {
+                    $this->record_failure(get_class($provider), $failure, sprintf('%04d-%02d', $year, $month));
+                }
                 foreach ($data as $datekey => $events) {
                     if (!isset($merged[$datekey])) {
                         $merged[$datekey] = [];
                     }
                     $merged[$datekey] = array_merge($merged[$datekey], $events);
                 }
-            } catch (\Throwable $ignored) {
-                // Skip failing providers gracefully.
+            } catch (\Throwable $e) {
+                // Login, permission and course errors are never hidden behind a calendar gap (#76, AK5).
+                if (error_policy::is_critical($e)) {
+                    throw $e;
+                }
+                // Keep the other providers' data, but report the gap instead of hiding it.
+                $this->record_failure(get_class($provider), $e, sprintf('%04d-%02d', $year, $month));
                 continue;
             }
         }
@@ -211,9 +239,47 @@ class calendar_manager {
                 ) {
                     $this->providers[] = $provider;
                 }
-            } catch (\Throwable $ignored) {
+            } catch (\Throwable $e) {
+                if (error_policy::is_critical($e)) {
+                    throw $e;
+                }
+                $this->record_failure($classname, $e, 'discovery');
                 continue;
             }
+        }
+    }
+
+    /**
+     * Providers that failed in this request.
+     *
+     * @return array<string, string> Error class (and code) keyed by provider class.
+     */
+    public function get_failures(): array {
+        return $this->failures;
+    }
+
+    /**
+     * Remember and report a failing provider (Local #76, AK1).
+     *
+     * The diagnosis names the provider component, the error class/code and the period. The
+     * error message is left out: it can contain URLs with keys, paths or personal data.
+     *
+     * @param string $class Provider class.
+     * @param \Throwable $e Error.
+     * @param string $period Month (YYYY-MM) or "discovery".
+     */
+    private function record_failure(string $class, \Throwable $e, string $period): void {
+        $component = explode('\\', ltrim($class, '\\'))[0];
+        if (!isset($this->failures[$class])) {
+            debugging(
+                'local_coursectrl calendar provider ' . $component . ' failed for ' . $period . ': '
+                    . error_policy::describe($e) . ($e instanceof provider_response_exception ? ' ' . $e->detail : ''),
+                DEBUG_DEVELOPER
+            );
+        }
+        $this->failures[$class] = error_policy::describe($e);
+        if ($e instanceof provider_response_exception) {
+            $this->failures[$class] .= ' ' . $e->detail;
         }
     }
 }

@@ -33,7 +33,6 @@ namespace local_coursectrl\output;
 final class history_page_test extends \advanced_testcase {
     /**
      * Required scalar keys are always present with no batches.
-     * @covers \local_coursectrl\output\history_page
      */
     public function test_export_has_required_keys_when_empty(): void {
         $this->resetAfterTest();
@@ -60,7 +59,6 @@ final class history_page_test extends \advanced_testcase {
 
     /**
      * Without a rollback result hasrollbackresult is false.
-     * @covers \local_coursectrl\output\history_page
      */
     public function test_no_rollback_result_by_default(): void {
         $this->resetAfterTest();
@@ -72,7 +70,6 @@ final class history_page_test extends \advanced_testcase {
 
     /**
      * A successful rollback result is surfaced correctly.
-     * @covers \local_coursectrl\output\history_page
      */
     public function test_successful_rollback_result_exported(): void {
         $this->resetAfterTest();
@@ -101,7 +98,6 @@ final class history_page_test extends \advanced_testcase {
 
     /**
      * A failed rollback result is surfaced with error info.
-     * @covers \local_coursectrl\output\history_page
      */
     public function test_failed_rollback_result_exported(): void {
         $this->resetAfterTest();
@@ -127,7 +123,6 @@ final class history_page_test extends \advanced_testcase {
 
     /**
      * Batch list is populated from the database.
-     * @covers \local_coursectrl\output\history_page
      */
     public function test_batches_loaded_from_db(): void {
         $this->resetAfterTest();
@@ -151,5 +146,28 @@ final class history_page_test extends \advanced_testcase {
         $this->assertSame(1, $data['batchcount']);
         $this->assertSame('shift_dates', $data['batchrows'][0]['action']);
         $this->assertTrue($data['batchrows'][0]['status_executed']);
+    }
+
+    /**
+     * Shift batches show the recorded mode and zone; a batch stored before the mode was recorded is
+     * shown as elapsed time, the semantics of every earlier release (#44 B1.3).
+     */
+    public function test_shift_mode_and_legacy_batches(): void {
+        $this->resetAfterTest();
+        global $DB, $PAGE;
+        force_current_language('en');
+        $base = ['courseid' => 1, 'userid' => 2, 'action' => 'shift_dates', 'status' => 'executed',
+            'timemodified' => time()];
+        $DB->insert_record('local_coursectrl_batch', (object) ($base + ['timecreated' => time() - 10,
+            'payloadjson' => json_encode(['delta' => 86400])]));
+        $DB->insert_record('local_coursectrl_batch', (object) ($base + ['timecreated' => time(),
+            'payloadjson' => json_encode(['delta' => 86400, 'shiftmode' => 'calendar', 'timezone' => 'Europe/Berlin'])]));
+
+        $rows = (new history_page(1))->export_for_template($PAGE->get_renderer('core'))['batchrows'];
+        $this->assertSame('Calendar days (time of day kept) · Time zone: Europe/Berlin', $rows[0]['shiftmodelabel']);
+        $this->assertSame(
+            'Elapsed time ' . get_string('history_mode_legacy', 'local_coursectrl'),
+            $rows[1]['shiftmodelabel']
+        );
     }
 }

@@ -18,7 +18,7 @@
  * Risk prioritiser for the Course Control Hub.
  *
  * Score formula (0-100):
- *   score = severity_base + (probability * 20)
+ *   score = severity_base + status points (confirmed 20, conditional 10, unknown 5)
  *           + min(affected_count * 2, 20)
  *           + min(downstream_count * 3, 20)
  *
@@ -42,6 +42,9 @@ namespace local_coursectrl\local\analysis;
  * ("Remedial path available") instead of a warning or error.
  */
 class risk_prioritizer {
+    /** @var array<string, int> Points per finding status (no probabilities, issue #71). */
+    public const STATUS_POINTS = ['confirmed' => 20, 'conditional' => 10, 'unknown' => 5, 'not_applicable' => 0];
+
     /**
      * Tolerance in percentage points for matching grade condition max to gradepass.
      * If |max - gradepass| <= this value, the pattern is considered remedial.
@@ -82,7 +85,7 @@ class risk_prioritizer {
     /**
      * Score and sort a flat list of risk items.
      *
-     * Each input item must have at minimum: type, severity, probability,
+     * Each input item must have at minimum: type, severity, status (confirmed|conditional|unknown),
      * cmids, affected_count, message_key, message_params.
      * Each output item gains: score (int 0-100), downstream_count (int).
      *
@@ -99,13 +102,14 @@ class risk_prioritizer {
         $scored = [];
         foreach ($risks as $risk) {
             $severity = $risk['severity'] ?? 'notice';
-            $probability = (float)($risk['probability'] ?? 1.0);
+            // Certainty of a structural finding, not a probability (issue #71).
+            $statuspoints = self::STATUS_POINTS[$risk['status'] ?? 'confirmed'] ?? 5;
             $affectedcount = (int)($risk['affected_count'] ?? count($risk['cmids'] ?? []));
             $cmids = $risk['cmids'] ?? [];
             $downstream = $this->count_downstream($cmids, $reverse);
             $base = self::SEVERITY_BASE[$severity] ?? 5;
             $score = $base
-                + (int)round($probability * 20)
+                + $statuspoints
                 + min($affectedcount * 2, 20)
                 + min($downstream * 3, 20);
             $score = min($score, 100);

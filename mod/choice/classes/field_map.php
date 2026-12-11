@@ -30,7 +30,7 @@ namespace coursectrlmod_choice;
 /**
  * Static field descriptor source for mod_choice.
  */
-final class field_map {
+final class field_map extends \local_coursectrl\local\contract\abstract_field_map {
     /**
      * Return the date field descriptors handled by this adapter.
      *
@@ -38,35 +38,19 @@ final class field_map {
      */
     public static function get_date_fields(): array {
         return [
-            'timeopen' => [
-                'name'          => 'timeopen',
-                'label_key'     => 'field_timeopen',
-                'sql_column'    => 'timeopen',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
-            'timeclose' => [
-                'name'          => 'timeclose',
-                'label_key'     => 'field_timeclose',
-                'sql_column'    => 'timeclose',
-                'shiftable'     => true,
-                'nullable_zero' => true,
-            ],
+            'timeopen' => self::date_field('timeopen'),
+            'timeclose' => self::date_field('timeclose'),
         ];
     }
 
     /**
-     * Return only the names of fields that participate in shift_dates.
+     * Order pairs [earlier, later] that a shift must not invert.
      *
-     * @return string[]
+     * @return array<int, array{0: string, 1: string}>
      */
-    public static function get_shiftable_field_names(): array {
-        $result = [];
-        foreach (self::get_date_fields() as $name => $descriptor) {
-            if (!empty($descriptor['shiftable'])) {
-                $result[] = $name;
-            }
-        }
-        return $result;
+    public static function get_date_order(): array {
+        return [
+            ['timeopen', 'timeclose'],
+        ];
     }
 }

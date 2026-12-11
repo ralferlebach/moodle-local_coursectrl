@@ -140,7 +140,7 @@ class text_datetime_extractor {
         $timeopten = '(?:[,\s]+(?:at\s+)?(?P<hour>\d{1,2}):(?P<minute>\d{2})(?:\s*(?P<ampm>[AaPp][Mm]))?)?';
 
         return [
-            // ISO 8601: 2026-04-15 or 2026-04-15T14:00.
+            // ISO 8601 dates with an optional time of day, for example 15 April 2026 at 14:00.
             'iso_ymd' => '/\b(?P<year>\d{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>[0-2]\d|3[01])'
                 . '(?:[T\s](?P<hour>\d{2}):(?P<minute>\d{2})(?::(?P<second>\d{2}))?)?/u',
 

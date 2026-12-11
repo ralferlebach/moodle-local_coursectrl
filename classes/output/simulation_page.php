@@ -28,12 +28,19 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\analysis\group_resolver;
+use local_coursectrl\local\evidence\activity_evidence_graph_service;
+use local_coursectrl\local\evidence\course_structure;
+use local_coursectrl\local\evidence\evidence_graph;
+use local_coursectrl\local\evidence\hypothetical_profile_context;
 use local_coursectrl\local\inventory\inventory_snapshot;
 use local_coursectrl\local\simulation\condition_evaluator;
+use local_coursectrl\local\simulation\course_meta;
 use local_coursectrl\local\simulation\learner_state;
-use local_coursectrl\local\simulation\next_step_engine;
-use local_coursectrl\local\simulation\visibility_simulator;
+use local_coursectrl\local\simulation\simulation_request;
+use local_coursectrl\local\simulation\simulation_scenario;
+use local_coursectrl\local\simulation\simulation_state_model;
 use renderable;
 use renderer_base;
 use templatable;
@@ -45,18 +52,30 @@ class simulation_page implements renderable, templatable {
     /** @var inventory_snapshot */
     protected inventory_snapshot $snapshot;
 
-    /** @var learner_state|null Submitted state, or null when form not yet submitted. */
+    /** @var learner_state|null Learner state of the active scenario, or null without a run. */
     protected ?learner_state $state;
+
+    /** @var simulation_request|null Active scenario request (token, messages, errors). */
+    protected ?simulation_request $request;
+
+    /** @var evidence_graph|null Evidence graph of the last export (for tests and consumers). */
+    protected ?evidence_graph $graph = null;
 
     /**
      * Constructor.
      *
      * @param inventory_snapshot $snapshot Course inventory snapshot.
-     * @param learner_state|null $state    Learner state from submitted form, or null.
+     * @param learner_state|null $state Learner state without a stored scenario (tests, legacy callers).
+     * @param simulation_request|null $request Active scenario request; its scenario wins over $state.
      */
-    public function __construct(inventory_snapshot $snapshot, ?learner_state $state = null) {
+    public function __construct(
+        inventory_snapshot $snapshot,
+        ?learner_state $state = null,
+        ?simulation_request $request = null
+    ) {
         $this->snapshot = $snapshot;
         $this->state = $state;
+        $this->request = $request;
     }
 
     /**
@@ -73,32 +92,13 @@ class simulation_page implements renderable, templatable {
         $dateformat = get_string('strftimedaydatetime', 'core_langconfig');
         $now = time();
 
-        // Build grade-item map: gradeitemid → {cmid, grademax, gradepass}.
-        // Used by condition_evaluator to resolve grade availability conditions.
-        $gradeitemmap = [];
-        $gradeinfobycmid = [];
-        $sql = "SELECT gi.id, gi.iteminstance, gi.grademax, gi.gradepass, gi.itemmodule,
-                       cm.id AS cmid, cm.completionpassgrade
-                  FROM {grade_items} gi
-                  JOIN {modules} m ON m.name = gi.itemmodule
-                  JOIN {course_modules} cm ON cm.module = m.id
-                                          AND cm.instance = gi.iteminstance
-                                          AND cm.course = gi.courseid
-                 WHERE gi.courseid = :courseid AND gi.itemtype = 'mod'";
-        $rows = $DB->get_records_sql($sql, ['courseid' => (int) $courseid]);
-        foreach ($rows as $row) {
-            $gradeitemmap[(int) $row->id] = [
-                'cmid'                => (int) $row->cmid,
-                'grademax'            => (float) ($row->grademax ?? 100.0),
-                'gradepass'           => (float) ($row->gradepass ?? 0.0),
-                'completionpassgrade' => !empty($row->completionpassgrade),
-            ];
-            $gradeinfobycmid[(int) $row->cmid] = [
-                'gradeitemid'         => (int) $row->id,
-                'grademax'            => (float) ($row->grademax ?? 100.0),
-                'gradepass'           => (float) ($row->gradepass ?? 0.0),
-                'completionpassgrade' => !empty($row->completionpassgrade),
-            ];
+        // One source for grade items and per-activity state meta (issue #68).
+        $meta = course_meta::load((int) $courseid);
+        $gradeitemmap = $meta->gradeitemmap;
+        $gradeinfobycmid = $meta->gradeinfobycmid;
+        $scenario = $this->request ? $this->request->scenario : null;
+        if ($scenario !== null) {
+            $this->state = $scenario->to_learner_state($meta->cmmeta);
         }
 
         // Pre-render tooltip strings once (cannot use {{#str}} inside HTML attributes).
@@ -128,8 +128,19 @@ class simulation_page implements renderable, templatable {
                 continue;
             }
 
-            $assumedgrade = $this->state ? $this->state->get_grade($cm->id) : null;
-            $assumedgradestr = $assumedgrade !== null ? number_format($assumedgrade, 1) : '';
+            if ($scenario !== null) {
+                $cmstate = $scenario->get_cm_state((int) $cm->id);
+            } else {
+                $cmstate = [
+                    'completed' => $assumed >= 1,
+                    'passed' => $assumed === 2,
+                    'grade' => $this->state ? $this->state->get_grade($cm->id) : null,
+                ];
+            }
+            $assumedgrade = $cmstate['grade'];
+            // Null (no grade) and 0 (grade zero) stay distinct (issue #68).
+            $assumedgradestr = $assumedgrade !== null ? format_float($assumedgrade, 1, false, true) : '';
+            $cmmeta = $meta->cmmeta[(int) $cm->id] ?? course_meta::meta_for((int) $cm->completion, $gradeinfo);
 
             // Completion column: enabled (active) or disabled (grayed, not configured).
             $completionenabled  = $hascompletion;
@@ -153,6 +164,8 @@ class simulation_page implements renderable, templatable {
                 'cmid'    => $cm->id,
                 'cmname'  => $cm->name,
                 'modname' => $cm->modname,
+                // Name to the course position, magnifier to the activity, cog to its settings (#64).
+                ...$this->link_context((int) $cm->id),
                 // Completion.
                 'completion_enabled'      => $completionenabled,
                 'completion_disabled'     => $completiondisabled,
@@ -169,9 +182,20 @@ class simulation_page implements renderable, templatable {
                 'gradepass_pct'       => ($grademax > 0.0 && $gradepass > 0.0)
                     ? round($gradepass / $grademax * 100.0, 1) : 0.0,
                 // Assumed values.
-                'assumed_complete'    => $assumed >= 1,
-                'assumed_passed'      => $assumed === 2,
+                'assumed_complete'    => !empty($cmstate['completed']),
+                'assumed_passed'      => !empty($cmstate['passed']),
                 'assumed_grade'       => $assumedgradestr,
+                'static_completed'    => !empty($cmstate['completed']) ? '✓' : '–',
+                'static_passed'       => !empty($cmstate['passed']) ? '✓' : '–',
+                'static_grade'        => $assumedgradestr !== '' ? $assumedgradestr : '–',
+                // State meta for the shared state model in JavaScript.
+                'metajson'            => json_encode($cmmeta),
+                // Authoritative state of the scenario in the URL; JavaScript starts from it.
+                'statejson'           => json_encode([
+                    'completed' => !empty($cmstate['completed']),
+                    'passed' => !empty($cmstate['passed']),
+                    'grade' => $cmstate['grade'] === null ? null : (float) $cmstate['grade'],
+                ]),
                 // Tooltip strings (cannot be rendered from inside Mustache attribute).
                 'lbl_completed'       => $lbl['completed'],
                 'lbl_passed'          => $lbl['passed'],
@@ -183,9 +207,10 @@ class simulation_page implements renderable, templatable {
         }
 
         // Simulated timestamp defaults.
+        // Shown and parsed in the user's timezone (make_timestamp in the request parser).
         $simts = $this->state ? $this->state->timestamp : $now;
-        $simdate = date('Y-m-d', $simts);
-        $simtime = date('H:i', $simts);
+        $simdate = userdate($simts, '%Y-%m-%d', 99, false, false);
+        $simtime = userdate($simts, '%H:%M', 99, false, false);
 
         // Group / grouping selections for the scenario form.
         $resolver = new group_resolver($courseid);
@@ -219,13 +244,32 @@ class simulation_page implements renderable, templatable {
 
         if ($hasresults) {
             $evaluator = new condition_evaluator($gradeitemmap);
-            // Pass sections so visibility_simulator can gate CMs by section availability.
-            $sections = $snapshot->sections ?? [];
-            $simulator = new visibility_simulator($evaluator, $sections);
-            $simresults = $simulator->simulate($cms, $this->state);
-            $engine = new next_step_engine();
-            $nextstepids = $engine->find_next_steps($simresults, $cms, $this->state);
-            $blockedids = $engine->find_blocked($simresults);
+            // Shared evidence graph (issue #70): the same engine as deep analysis and Learn Tip.
+            $structure = course_structure::from_snapshot($this->snapshot);
+            $graph = (new activity_evidence_graph_service($structure))->build(
+                new hypothetical_profile_context($structure, $this->state, get_string('sim_scenario', 'local_coursectrl'))
+            );
+            $simresults = [];
+            foreach ($cms as $cmid => $cm) {
+                $node = $graph->get((int) $cmid);
+                if ($node === null) {
+                    continue;
+                }
+                $simresults[$cmid] = [
+                    'cmid' => (int) $cmid,
+                    'name' => $cm->name,
+                    'modname' => $cm->modname,
+                    'teacher_visible' => (bool) $cm->visible,
+                    'accessible' => $node['access_now']['accessible'],
+                    'status' => $node['access_now']['status'],
+                    'has_restrictions' => $cm->availability !== null && $cm->availability !== '',
+                    'reasons' => $node['access_now']['reasons'],
+                    'future' => $node['future_access'],
+                ];
+            }
+            $nextstepids = $graph->next_steps();
+            $blockedids = $graph->blocked();
+            $this->graph = $graph;
 
             foreach ($simresults as $cmid => $result) {
                 $cm = $cms[$cmid] ?? null;
@@ -253,7 +297,8 @@ class simulation_page implements renderable, templatable {
                 // Build OR/AND grouped reasons for structured display.
                 $rawgroups = $evaluator->evaluate_groups(
                     $cms[$cmid]->availability ?? null,
-                    $this->state
+                    $this->state,
+                    $structure->context_for((int) $cmid)
                 );
                 $reasongrouprows = [];
                 foreach ($rawgroups as $gidx => $grp) {
@@ -292,8 +337,12 @@ class simulation_page implements renderable, templatable {
                 // COMPLETION_COMPLETE_PASS=2, FAIL=3, COMPLETE=1, INCOMPLETE=0.
                 $completionstate = $this->state ? $this->state->get_completion($cmid) : 0;
                 $haspassgrade = isset($gradeinfobycmid[$cmid]) && ($gradeinfobycmid[$cmid]['gradepass'] ?? 0) > 0;
+                $futurelabel = $accessible ? '' : $this->future_label($result['future'], $dateformat);
                 $resultrows[] = [
                     'cmid'    => $cmid,
+                    'future_label' => $futurelabel,
+                    'has_future_label' => $futurelabel !== '',
+                    'future_unreachable' => !$accessible && $result['future']['status'] === 'unreachable',
                     'name'    => $result['name'],
                     'modname' => $result['modname'],
                     'accessible'      => $accessible,
@@ -460,7 +509,6 @@ class simulation_page implements renderable, templatable {
                 $secreasonrows = [];
                 $secreasongroups = [];
                 if ($hasresults && $section->availability) {
-                    $evaluator = $evaluator ?? new condition_evaluator($gradeitemmap);
                     $seceval = $evaluator->evaluate($section->availability, $this->state);
                     $secaccessible = $seceval['accessible'];
                     foreach ($seceval['reasons'] as $reason) {
@@ -572,15 +620,16 @@ class simulation_page implements renderable, templatable {
                     }
                     unset($sectrow);
                 }
-                $sectionurl = (new \moodle_url(
-                    '/course/editsection.php',
-                    ['id' => $section->id, 'sr' => 1]
-                ))->out(false);
+                $sectioninfo = get_fast_modinfo($courseid)->get_section_info_by_id((int) $section->id);
+                $sectionlinks = $sectioninfo ? activity_links::for_section($sectioninfo)
+                    : ['position' => '', 'settings' => ''];
+                $sectionurl = $sectionlinks['position'];
                 $sectionresultgroups[] = [
                     'id'               => $section->id,
                     'collapse_id'      => 'ccsec' . $section->id,
                     'name'             => $sectionname,
                     'sectionurl'       => $sectionurl,
+                    'sectionsettingsurl' => $sectionlinks['settings'],
                     'sectionnum'       => $section->sectionnum,
                     'rows'             => $sectionrows,
                     'hasrows'          => !empty($sectionrows),
@@ -589,7 +638,7 @@ class simulation_page implements renderable, templatable {
                     'sec_has_avail'    => !empty($section->availability),
                     'sec_reasons'        => $secreasonrows,
                     'sec_has_reasons'    => !empty($secreasonrows),
-                    'sec_reason_groups'  => $secreasongroups ?? [],
+                    'sec_reason_groups'  => $secreasongroups,
                 ];
             }
         }
@@ -622,10 +671,7 @@ class simulation_page implements renderable, templatable {
                                 'name'    => $cms[$rowcmid]->name ?? 'cmid ' . $rowcmid,
                                 'cmname'  => $cms[$rowcmid]->name ?? 'cmid ' . $rowcmid,
                                 'modname' => $cms[$rowcmid]->modname ?? '',
-                                'cmurl'   => (new \moodle_url(
-                                    '/mod/' . ($cms[$rowcmid]->modname ?? 'assign') . '/view.php',
-                                    ['id' => $rowcmid]
-                                ))->out(false),
+                                ...$this->link_context((int) $rowcmid),
                             ];
                         }
                         // Check subsection children.
@@ -652,10 +698,7 @@ class simulation_page implements renderable, templatable {
                                     'name'    => $cms[$subcmid]->name ?? 'cmid ' . $subcmid,
                                     'cmname'  => $cms[$subcmid]->name ?? 'cmid ' . $subcmid,
                                     'modname' => $cms[$subcmid]->modname ?? '',
-                                    'cmurl'   => (new \moodle_url(
-                                        '/mod/' . ($cms[$subcmid]->modname ?? 'assign') . '/view.php',
-                                        ['id' => $subcmid]
-                                    ))->out(false),
+                                    ...$this->link_context((int) $subcmid),
                                 ];
                             }
                         }
@@ -679,10 +722,7 @@ class simulation_page implements renderable, templatable {
                             'name'    => $cms[$rowcmid]->name ?? 'cmid ' . $rowcmid,
                             'cmname'  => $cms[$rowcmid]->name ?? 'cmid ' . $rowcmid,
                             'modname' => $cms[$rowcmid]->modname ?? '',
-                            'cmurl'   => (new \moodle_url(
-                                '/mod/' . ($cms[$rowcmid]->modname ?? 'assign') . '/view.php',
-                                ['id' => $rowcmid]
-                            ))->out(false),
+                            ...$this->link_context((int) $rowcmid),
                         ];
                     }
                 }
@@ -691,7 +731,9 @@ class simulation_page implements renderable, templatable {
             $blockedids  = array_map(fn($r) => $r['cmid'], $blockedrows);
         }
 
-        return [
+        $scenarioctx = $this->scenario_context((int) $courseid, $cms, $groupnamemap, $groupingnamemap);
+
+        return $scenarioctx + [
             'courseid' => $courseid,
             'coursefullname' => format_string($course->fullname),
             'sesskey' => sesskey(),
@@ -738,6 +780,170 @@ class simulation_page implements renderable, templatable {
                 ['courseid' => $courseid, 'tab' => 'simulation']
             ))->out(false),
         ];
+    }
+
+    /**
+     * Template context of the scenario: messages, errors, overview and links (issues #67–#69).
+     *
+     * @param int $courseid Course id.
+     * @param array $cms CM items keyed by cmid.
+     * @param array $groupnames Group id => name.
+     * @param array $groupingnames Grouping id => name.
+     * @return array
+     */
+    private function scenario_context(int $courseid, array $cms, array $groupnames, array $groupingnames): array {
+        $request = $this->request;
+        $scenario = $request ? $request->scenario : null;
+        $fieldlabels = [
+            'completed' => get_string('sim_label_completed', 'local_coursectrl'),
+            'passed' => get_string('sim_label_passed', 'local_coursectrl'),
+            'grade' => get_string('sim_label_grade_pct', 'local_coursectrl'),
+        ];
+        $messages = [];
+        foreach ($request ? $request->messages : [] as $message) {
+            $code = (string) ($message['code'] ?? '');
+            if ($code === '' || ($message['kind'] ?? '') === 'error') {
+                continue;
+            }
+            $cmid = (int) ($message['cmid'] ?? 0);
+            $a = (object) [
+                'name' => $cmid && isset($cms[$cmid]) ? format_string($cms[$cmid]->name) : (string) $cmid,
+                'field' => $fieldlabels[$message['field'] ?? ''] ?? '',
+                'from' => self::format_value($message['from'] ?? null),
+                'to' => self::format_value($message['to'] ?? null),
+                'id' => (int) ($message['id'] ?? $cmid),
+            ];
+            $key = 'sim_msg_' . $code;
+            $messages[] = [
+                'code' => $code,
+                'kind' => (string) ($message['kind'] ?? 'notice'),
+                'text' => get_string_manager()->string_exists($key, 'local_coursectrl')
+                    ? get_string($key, 'local_coursectrl', $a) : $code,
+            ];
+        }
+        $errors = [];
+        $requestmessages = $request ? $request->messages : [];
+        foreach ($request ? $request->errors : [] as $code) {
+            $fields = '';
+            foreach ($requestmessages as $message) {
+                if (($message['code'] ?? '') === $code && isset($message['fields'])) {
+                    $fields = (string) $message['fields'];
+                }
+            }
+            $key = 'sim_err_' . $code;
+            $errors[] = [
+                'code' => $code,
+                'text' => get_string_manager()->string_exists($key, 'local_coursectrl')
+                    ? get_string($key, 'local_coursectrl', s($fields)) : $code,
+            ];
+        }
+
+        $rulelabels = [];
+        foreach (
+            ['pass_sets_grade', 'unpass_clears_grade', 'grade_sets_pass', 'completion_follows_pass',
+                'completion_implies_pass'] as $rule
+        ) {
+            $rulelabels[$rule] = get_string('sim_rule_' . $rule, 'local_coursectrl');
+        }
+        $rulelabels['grade_invalid'] = get_string('sim_msg_grade_invalid_input', 'local_coursectrl');
+
+        $overview = [];
+        if ($scenario !== null) {
+            $groupnamelist = array_map(fn($id) => format_string($groupnames[$id] ?? (string) $id), $scenario->groupids);
+            $groupingnamelist = array_map(
+                fn($id) => format_string($groupingnames[$id] ?? (string) $id),
+                $scenario->groupingids
+            );
+            $setcount = 0;
+            foreach ($scenario->cms as $state) {
+                if ($state['completed'] || $state['passed'] || $state['grade'] !== null) {
+                    $setcount++;
+                }
+            }
+            $base = ['courseid' => $courseid, 'tab' => 'simulation', 'scenario' => $request->token];
+            $overview = [
+                'scenario_time' => userdate($scenario->timestamp, get_string('strftimedatetime', 'core_langconfig')),
+                'scenario_groups' => empty($groupnamelist) ? '–' : implode(', ', $groupnamelist),
+                'scenario_groupings' => empty($groupingnamelist) ? '–' : implode(', ', $groupingnamelist),
+                'scenario_setcount' => $setcount,
+                'scenario_origin' => get_string('sim_scenario_origin_' . $request->origin, 'local_coursectrl'),
+                'scenario_hash' => substr($scenario->hash(), 0, 12),
+                'scenario_permalink' => (new \moodle_url('/local/coursectrl/checks.php', $base))->out(false),
+                'scenario_downloadurl' => (new \moodle_url(
+                    '/local/coursectrl/checks.php',
+                    $base + ['download' => 'json']
+                ))->out(false),
+            ];
+        }
+
+        return $overview + [
+            'hasscenario' => $scenario !== null,
+            'scenariotoken' => $request ? $request->token : '',
+            'messages' => $messages,
+            'hasmessages' => !empty($messages),
+            'errors' => $errors,
+            'haserrors' => !empty($errors),
+            'rulelabelsjson' => json_encode($rulelabels),
+            'actionurl' => (new \moodle_url('/local/coursectrl/checks.php'))->out(false),
+            'statesopen' => $scenario === null || !empty($messages),
+        ];
+    }
+
+    /**
+     * Short answer to "will it become accessible?" for a locked activity.
+     *
+     * @param array $future future_access DTO.
+     * @param string $dateformat Date format.
+     * @return string
+     */
+    private function future_label(array $future, string $dateformat): string {
+        switch ($future['status']) {
+            case 'scheduled':
+                return get_string(
+                    'sim_future_scheduled',
+                    'local_coursectrl',
+                    userdate((int) $future['earliest_ts'], $dateformat)
+                );
+            case 'scheduled_and_conditional':
+                return get_string(
+                    'sim_future_scheduled_conditional',
+                    'local_coursectrl',
+                    userdate((int) $future['earliest_ts'], $dateformat)
+                );
+            case 'conditional':
+                return get_string('sim_future_conditional', 'local_coursectrl');
+            case 'unreachable':
+                return get_string('sim_future_unreachable', 'local_coursectrl');
+            case 'unknown':
+                return get_string('sim_future_unknown', 'local_coursectrl');
+            default:
+                return '';
+        }
+    }
+
+    /**
+     * Evidence graph of the last export_for_template() call.
+     *
+     * @return evidence_graph|null
+     */
+    public function get_graph(): ?evidence_graph {
+        return $this->graph;
+    }
+
+    /**
+     * Format a state value for messages.
+     *
+     * @param mixed $value Boolean, number or null.
+     * @return string
+     */
+    private static function format_value($value): string {
+        if ($value === null) {
+            return get_string('sim_value_empty', 'local_coursectrl');
+        }
+        if (is_bool($value)) {
+            return get_string($value ? 'yes' : 'no');
+        }
+        return format_float((float) $value, 1, true, true);
     }
 
     /**
@@ -791,10 +997,8 @@ class simulation_page implements renderable, templatable {
      */
     private function build_nextstep_row(int $cmid, array $cms, array $formindex): array {
         $modname = $cms[$cmid]->modname ?? 'assign';
-        $url = (new \moodle_url(
-            '/mod/' . $modname . '/view.php',
-            ['id' => $cmid]
-        ))->out(false);
+        $links = $this->link_context($cmid);
+        $url = $links['cmurl'];
         return [
             'cmid'    => $cmid,
             'name'    => $cms[$cmid]->name ?? 'cmid ' . $cmid,
@@ -802,6 +1006,8 @@ class simulation_page implements renderable, templatable {
             'modname' => $modname,
             'url'     => $url,
             'cmurl'   => $url,
+            'viewurl' => $links['viewurl'],
+            'settingsurl' => $links['settingsurl'],
         ];
     }
 
@@ -835,7 +1041,9 @@ class simulation_page implements renderable, templatable {
             'label' => '',
         ];
 
-        if ($type === 'completion') {
+        if ($type === 'completion' && (int) ($reason['cmid'] ?? 0) < 0) {
+            $base['label'] = get_string('sim_reason_previous_unresolved', 'local_coursectrl');
+        } else if ($type === 'completion') {
             $depcmid = (int) ($reason['cmid'] ?? 0);
             $depcm = $cms[$depcmid] ?? null;
             // Format_string() with the CM context applies activity-specific text
@@ -872,6 +1080,8 @@ class simulation_page implements renderable, templatable {
                     'threshold' => userdate($reason['threshold'], $dateformat),
                 ]
             );
+        } else if ($type === 'group' && !empty($reason['any'])) {
+            $base['label'] = get_string('sim_reason_group_any', 'local_coursectrl');
         } else if ($type === 'group') {
             $gid = (int) ($reason['groupid'] ?? 0);
             $gname = $groups[$gid] ?? null;
@@ -880,6 +1090,9 @@ class simulation_page implements renderable, templatable {
                 'local_coursectrl',
                 (object)['groupid' => $gid, 'groupname' => $gname !== null ? s($gname) : null]
             );
+        } else if ($type === 'grouping' && (int) ($reason['groupingid'] ?? 0) === 0) {
+            $base['label'] = get_string(!empty($reason['activity']) ? 'sim_reason_grouping_activity_missing'
+                : 'sim_reason_grouping_missing', 'local_coursectrl');
         } else if ($type === 'grouping') {
             $ggid = (int) ($reason['groupingid'] ?? 0);
             $ggname = $groupings[$ggid] ?? null;
@@ -911,7 +1124,7 @@ class simulation_page implements renderable, templatable {
                 $dir    = isset($reason['min']) ? '>=' : (isset($reason['max']) ? '<' : '?');
                 $thresh = round((float) ($reason['min'] ?? $reason['max'] ?? 0), 1);
                 $base['label'] = get_string(
-                    'sim_reason_grade_named',
+                    ($reason['detail'] ?? '') === 'no_grade' ? 'sim_reason_grade_none' : 'sim_reason_grade_named',
                     'local_coursectrl',
                     (object)['cmname' => s(format_string($gradecm->name)), 'direction' => $dir, 'threshold' => $thresh]
                 );
@@ -920,10 +1133,32 @@ class simulation_page implements renderable, templatable {
             }
         } else if ($type === 'teacher_hidden') {
             $base['label'] = get_string('sim_reason_hidden', 'local_coursectrl');
+        } else if ($type === 'section_hidden') {
+            $base['label'] = get_string('sim_reason_section_hidden', 'local_coursectrl');
+        } else if ($type === 'section_blocked') {
+            $base['label'] = get_string('sim_reason_section_restricted', 'local_coursectrl');
+        } else if ($type === 'subsection_blocked') {
+            $subcm = $cms[(int) ($reason['cmid'] ?? 0)] ?? null;
+            $base['label'] = get_string(
+                'sim_reason_section_blocked',
+                'local_coursectrl',
+                $subcm ? s(format_string($subcm->name)) : ''
+            );
         } else {
             $base['label'] = get_string('sim_reason_unknown', 'local_coursectrl');
         }
 
         return $base;
+    }
+
+    /**
+     * Link context of an activity: name to its course position, view and settings (#64).
+     *
+     * @param int $cmid Course module id.
+     * @return array{cmurl: string, viewurl: string, settingsurl: string}
+     */
+    private function link_context(int $cmid): array {
+        $links = activity_links::for_cmid((int) $this->snapshot->course->id, $cmid);
+        return ['cmurl' => $links['position'], 'viewurl' => $links['view'], 'settingsurl' => $links['settings']];
     }
 }

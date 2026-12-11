@@ -36,6 +36,9 @@ require_once(__DIR__ . '/../../config.php');
 
 use local_coursectrl\local\navigation\navigation_builder;
 
+// Globals set up by config.php, declared for static analysis.
+global $OUTPUT, $PAGE;
+
 $courseid     = required_param('courseid', PARAM_INT);
 $showpastparam = optional_param('showpast', null, PARAM_INT);
 $onlywithdeps = optional_param('onlywithdeps', 0, PARAM_INT);
@@ -60,7 +63,7 @@ $autoshiftfield = optional_param('shift_field', '', PARAM_ALPHANUMEXT);
 
 $resolved = \local_coursectrl\local\page\course_context_resolver::resolve($courseid);
 if (!$resolved) {
-    \local_coursectrl\local\page\course_context_resolver::render_invalid_course_page($PAGE, $OUTPUT);
+    \local_coursectrl\local\page\course_context_resolver::render_invalid_course_page();
 }
 $course  = $resolved['course'];
 $context = $resolved['context'];

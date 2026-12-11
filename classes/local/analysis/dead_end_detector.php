@@ -97,7 +97,7 @@ class dead_end_detector {
      * @param cm_item[]        $cms       Course modules keyed by cmid.
      * @param dependency_index $depindex  Pre-built dependency index.
      * @return array[] Flat list of risk items. Each item has keys:
-     *                 type, severity, probability, cmids (affected), message_key, message_params.
+     *                 type, severity, status, cmids (affected), message_key, message_params.
      */
     public function detect(array $cms, dependency_index $depindex): array {
         $risks = [];
@@ -154,7 +154,7 @@ class dead_end_detector {
             $risks[] = [
                 'type'          => 'circular_dep_transitive',
                 'severity'      => 'error',
-                'probability'   => 1.0,
+                'status'        => 'confirmed',
                 'cmids'         => $cyclecmids,
                 'message_key'   => 'risk_circular_dep_transitive',
                 'message_params' => ['count' => count($cyclecmids)],
@@ -233,7 +233,7 @@ class dead_end_detector {
                 $risks[] = [
                     'type'           => 'dep_on_hidden',
                     'severity'       => 'error',
-                    'probability'    => 1.0,
+                    'status'         => 'confirmed',
                     'cmids'          => [$cm->id],
                     'related_cmids'  => array_values($hiddenpre),
                     'message_key'    => 'risk_dep_on_hidden',
@@ -247,7 +247,7 @@ class dead_end_detector {
                 $risks[] = [
                     'type'           => 'hidden_with_dependents',
                     'severity'       => 'warning',
-                    'probability'    => 1.0,
+                    'status'         => 'confirmed',
                     'cmids'          => [$cm->id],
                     'related_cmids'  => $depindex->get_dependents($cm->id),
                     'message_key'    => 'risk_hidden_with_dependents',
@@ -298,7 +298,7 @@ class dead_end_detector {
                             $risks[] = [
                                 'type'           => 'deadline_before_dep_window',
                                 'severity'       => 'error',
-                                'probability'    => 1.0,
+                                'status'         => 'confirmed',
                                 'cmids'          => [$cm->id],
                                 'related_cmids'  => [$preqcmid],
                                 'message_key'    => 'risk_deadline_before_dep_window',
@@ -326,7 +326,7 @@ class dead_end_detector {
                 $risks[] = [
                     'type'           => 'completion_required_no_tracking',
                     'severity'       => 'warning',
-                    'probability'    => 1.0,
+                    'status'         => 'confirmed',
                     'cmids'          => [$cm->id],
                     'related_cmids'  => [],
                     'message_key'    => 'risk_completion_required_no_tracking',
@@ -385,7 +385,7 @@ class dead_end_detector {
             $risks[] = [
                 'type'           => 'long_dep_chain',
                 'severity'       => 'notice',
-                'probability'    => 1.0,
+                'status'         => 'confirmed',
                 'cmids'          => array_values($overlong),
                 'related_cmids'  => [],
                 'message_key'    => 'risk_long_dep_chain',

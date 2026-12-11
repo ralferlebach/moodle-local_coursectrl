@@ -143,12 +143,11 @@ class purge_old_batches extends \core\task\scheduled_task {
         );
         $deleted = 0;
         foreach ($courseids as $courseid) {
-            $allids = $db->get_fieldset_select(
-                'local_coursectrl_batch',
-                'id',
-                'courseid = :courseid',
-                ['courseid' => $courseid],
-                'timecreated ASC, id ASC'
+            // Oldest first: get_fieldset_select() has no sort parameter, so the order must be
+            // stated in SQL; otherwise the newest batches could be purged.
+            $allids = $db->get_fieldset_sql(
+                'SELECT id FROM {local_coursectrl_batch} WHERE courseid = :courseid ORDER BY timecreated ASC, id ASC',
+                ['courseid' => $courseid]
             );
             $excess = array_slice($allids, 0, max(0, count($allids) - $maxcount));
             if (empty($excess)) {

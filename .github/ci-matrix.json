@@ -1,0 +1,275 @@
+{
+  "schema": 1,
+  "comment": "Versioned compatibility matrix of the CourseCtrl CI. ci_plan.py validates every cell against the Moodle requirements (no PHP 8.1, PHP and DB ranges per release). dev = development and its pull requests, full = main, tags and pull requests to main.",
+  "moodle": {
+    "MOODLE_405_STABLE": {
+      "php": [
+        "8.2",
+        "8.3"
+      ],
+      "databases": [
+        "pgsql",
+        "mariadb"
+      ]
+    },
+    "MOODLE_500_STABLE": {
+      "php": [
+        "8.2",
+        "8.3",
+        "8.4"
+      ],
+      "databases": [
+        "pgsql",
+        "mariadb"
+      ]
+    },
+    "MOODLE_501_STABLE": {
+      "php": [
+        "8.2",
+        "8.3",
+        "8.4"
+      ],
+      "databases": [
+        "pgsql",
+        "mariadb"
+      ]
+    },
+    "MOODLE_502_STABLE": {
+      "php": [
+        "8.3",
+        "8.4"
+      ],
+      "databases": [
+        "pgsql",
+        "mariadb"
+      ]
+    },
+    "MOODLE_503_STABLE": {
+      "php": [
+        "8.3",
+        "8.4"
+      ],
+      "databases": [
+        "pgsql",
+        "mariadb"
+      ]
+    }
+  },
+  "profiles": {
+    "dev": {
+      "phplint": [
+        "8.2",
+        "8.4"
+      ],
+      "static": [
+        {
+          "moodle": "MOODLE_405_STABLE",
+          "php": "8.3"
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.3"
+        }
+      ],
+      "phpstan": [
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.3"
+        }
+      ],
+      "phpunit": [
+        {
+          "moodle": "MOODLE_405_STABLE",
+          "php": "8.2",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_500_STABLE",
+          "php": "8.3",
+          "database": "mariadb"
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.4",
+          "database": "pgsql",
+          "coverage": true
+        }
+      ],
+      "behat": [
+        {
+          "moodle": "MOODLE_405_STABLE",
+          "php": "8.2",
+          "database": "mariadb"
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.3",
+          "database": "pgsql"
+        }
+      ],
+      "playwright": [
+        "MOODLE_405_STABLE",
+        "MOODLE_503_STABLE"
+      ]
+    },
+    "full": {
+      "phplint": [
+        "8.2",
+        "8.4"
+      ],
+      "static": [
+        {
+          "moodle": "MOODLE_405_STABLE",
+          "php": "8.3"
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.3"
+        }
+      ],
+      "phpstan": [
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.3"
+        }
+      ],
+      "phpunit": [
+        {
+          "moodle": "MOODLE_405_STABLE",
+          "php": "8.2",
+          "database": "mariadb"
+        },
+        {
+          "moodle": "MOODLE_405_STABLE",
+          "php": "8.3",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_500_STABLE",
+          "php": "8.2",
+          "database": "mariadb"
+        },
+        {
+          "moodle": "MOODLE_500_STABLE",
+          "php": "8.3",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_501_STABLE",
+          "php": "8.2",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_501_STABLE",
+          "php": "8.3",
+          "database": "mariadb"
+        },
+        {
+          "moodle": "MOODLE_501_STABLE",
+          "php": "8.4",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_502_STABLE",
+          "php": "8.3",
+          "database": "mariadb"
+        },
+        {
+          "moodle": "MOODLE_502_STABLE",
+          "php": "8.4",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.3",
+          "database": "pgsql",
+          "coverage": true
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.4",
+          "database": "mariadb"
+        }
+      ],
+      "behat": [
+        {
+          "moodle": "MOODLE_405_STABLE",
+          "php": "8.2",
+          "database": "mariadb"
+        },
+        {
+          "moodle": "MOODLE_500_STABLE",
+          "php": "8.3",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_501_STABLE",
+          "php": "8.4",
+          "database": "mariadb"
+        },
+        {
+          "moodle": "MOODLE_502_STABLE",
+          "php": "8.3",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.3",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.4",
+          "database": "mariadb"
+        }
+      ],
+      "playwright": [
+        "MOODLE_405_STABLE",
+        "MOODLE_500_STABLE",
+        "MOODLE_503_STABLE"
+      ]
+    }
+  },
+  "thirdparty": {
+    "mod_questionnaire": {
+      "repository": "https://github.com/PoetOS/moodle-mod_questionnaire.git",
+      "branch": {
+        "MOODLE_405_STABLE": "MOODLE_404_STABLE",
+        "MOODLE_500_STABLE": "MOODLE_503_STABLE",
+        "MOODLE_501_STABLE": "MOODLE_503_STABLE",
+        "MOODLE_502_STABLE": "MOODLE_503_STABLE",
+        "MOODLE_503_STABLE": "MOODLE_503_STABLE"
+      }
+    },
+    "mod_studentquiz": {
+      "repository": "https://github.com/studentquiz/moodle-mod_studentquiz.git",
+      "branch": {
+        "MOODLE_405_STABLE": "main",
+        "MOODLE_500_STABLE": "main",
+        "MOODLE_501_STABLE": "main",
+        "MOODLE_502_STABLE": "main",
+        "MOODLE_503_STABLE": "main"
+      }
+    },
+    "mod_choicegroup": {
+      "repository": "https://github.com/ndunand/moodle-mod_choicegroup.git",
+      "branch": {
+        "MOODLE_405_STABLE": "master",
+        "MOODLE_500_STABLE": "master",
+        "MOODLE_501_STABLE": "master",
+        "MOODLE_502_STABLE": "master",
+        "MOODLE_503_STABLE": "master"
+      }
+    },
+    "mod_capquiz": {
+      "repository": "https://github.com/KQMATH/moodle-mod_capquiz.git",
+      "branch": {
+        "MOODLE_405_STABLE": "MOODLE_405_STABLE",
+        "MOODLE_500_STABLE": null,
+        "MOODLE_501_STABLE": "MOODLE_501_STABLE",
+        "MOODLE_502_STABLE": "MOODLE_502_STABLE",
+        "MOODLE_503_STABLE": "MOODLE_502_STABLE"
+      }
+    }
+  }
+}

@@ -94,12 +94,10 @@ class accessibility_checker {
 
         $issues = [];
 
-        if ($this->mode === 'simulation') {
-            if ($this->evaluator === null) {
-                $this->evaluator = new condition_evaluator();
-            }
-            // Neutral state: now, no completions, no groups.
-            $state = new learner_state(time(), [], [], []);
+        // Neutral state for every evaluating mode: now, no completions, no groups.
+        $state = new learner_state(time(), [], [], []);
+        if ($this->mode !== 'static' && $this->evaluator === null) {
+            $this->evaluator = new condition_evaluator();
         }
 
         foreach ($cms as $cm) {

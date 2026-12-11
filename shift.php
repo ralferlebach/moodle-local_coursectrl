@@ -29,18 +29,26 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+// Globals set up by config.php, declared for static analysis.
+global $OUTPUT, $PAGE, $USER;
+
 require_sesskey();
 
 $courseid   = required_param('courseid', PARAM_INT);
 $actiontype = required_param('action_type', PARAM_ALPHANUMEXT);
 $cmidsraw   = optional_param('cmids', '', PARAM_TEXT);
 $followdeps = optional_param('followdeps', 0, PARAM_INT);
-$deltadays  = optional_param('delta_days', 0, PARAM_INT);
-$deltahours   = optional_param('delta_hours', 0, PARAM_INT);
-$deltaminutes = optional_param('delta_minutes', 0, PARAM_INT);
+// Raw strings: PARAM_INT would silently turn "1.5" or "1e2" into another number (#43).
+$deltadays  = (string) optional_param('delta_days', '', PARAM_RAW);
+$deltahours   = (string) optional_param('delta_hours', '', PARAM_RAW);
+$deltaminutes = (string) optional_param('delta_minutes', '', PARAM_RAW);
 $fieldsraw   = optional_param('fields', '', PARAM_TEXT);
 $targetsraw  = optional_param('targets', '', PARAM_TEXT);
 $scantext   = optional_param('scan_text', 0, PARAM_INT);
+$expectedraw = optional_param('expected', '', PARAM_RAW);
+// Shift mode and time zone as pinned by the preview (#44); absent = documented defaults.
+$shiftmode  = optional_param('shiftmode', \local_coursectrl\local\shift\shift_plan::DEFAULT_MODE, PARAM_RAW);
+$shifttz    = optional_param('timezone', '', PARAM_RAW);
 $formatjson = optional_param('format', '', PARAM_ALPHA) === 'json';
 
 $resolved = \local_coursectrl\local\page\course_context_resolver::resolve($courseid);
@@ -93,7 +101,20 @@ $timelineurl = new moodle_url('/local/coursectrl/timeline.php', ['courseid' => $
 // $payload['targets'] and extend it with entries from expanded CMIDs.
 $payload = [];
 if ($actiontype === 'shift_dates') {
-    $payload['delta'] = ($deltadays * 86400) + ($deltahours * 3600) + ($deltaminutes * 60);
+    $delta = \local_coursectrl\local\shift\shift_plan::parse_delta_parts($deltadays, $deltahours, $deltaminutes);
+    if ($delta === null) {
+        throw new \invalid_parameter_exception(get_string('invalid_delta', 'local_coursectrl'));
+    }
+    $payload['delta'] = $delta;
+    $payload['shiftmode'] = (string) $shiftmode;
+    if ($shifttz !== '') {
+        $payload['timezone'] = (string) $shifttz;
+    }
+    try {
+        \local_coursectrl\local\shift\shift_plan::for_request($payload);
+    } catch (\moodle_exception $e) {
+        throw new \invalid_parameter_exception(get_string($e->errorcode, 'local_coursectrl'));
+    }
     // Parse structured targets and derive the initial cmid list from them.
     $initialtargets = \local_coursectrl\local\dto\shift_target::from_json_array($targetsraw);
     if (!empty($initialtargets)) {
@@ -105,6 +126,11 @@ if ($actiontype === 'shift_dates') {
         $payload['targets'] = array_map(function ($t) {
             return $t->to_array();
         }, $initialtargets);
+    }
+    // Values the preview showed: the adapters refuse to write over dates changed since (#42).
+    $expected = $expectedraw !== '' ? json_decode($expectedraw, true) : null;
+    if (is_array($expected) && !empty($expected)) {
+        $payload['expected'] = $expected;
     }
     $hasvaliddelta = $payload['delta'] !== 0;
     $nothingtodo = empty($cmids) || !$hasvaliddelta;
@@ -179,22 +205,25 @@ if ($nothingtodo) {
 $manager = new \local_coursectrl\manager\batch_manager();
 $batchid = $manager->execute($courseid, $actiontype, $payload, $cmids, (int) $USER->id);
 
-// Rebuild Moodle's coursemodinfo cache so availability-date changes are
-// immediately visible — system-level shifts update course_modules directly
-// and do not go through module APIs that normally trigger cache invalidation.
-rebuild_course_cache($courseid);
-
-// Purge cached text hits so the next text review sees fresh data.
-(new \local_coursectrl\manager\textreview_manager())->purge_hits($courseid);
+// Course cache and text hits are refreshed by the batch service itself (#50).
 
 $batch = new \local_coursectrl\local\persistent\batch($batchid);
+// Calendar refreshes that failed after the committed writes; they are retried by a task (#53).
+$calendarpending = 0;
+foreach (\local_coursectrl\local\calendar\calendar_refresh::recorded($batch) as $sideeffect) {
+    $calendarpending += count($sideeffect['cmids'] ?? []);
+}
 $items = \local_coursectrl\local\persistent\batch_item::get_records(['batchid' => $batchid]);
 
 $summary = ['total' => count($items), 'success' => 0, 'fieldcount' => 0, 'noop' => 0, 'skipped' => 0, 'error' => 0];
+$errorcodes = [];
 foreach ($items as $item) {
     $status = $item->get('status');
     $resultraw = $item->get('resultjson');
     $result = $resultraw ? json_decode($resultraw, true) : [];
+    if (!empty($result['code'])) {
+        $errorcodes[(string) $result['code']] = true;
+    }
     // Distinguish noop (stored as STATUS_SUCCESS but changed=[]) from real changes.
     $changed = $result['changed'] ?? null;
     if ($status === \local_coursectrl\local\persistent\batch_item::STATUS_SUCCESS) {
@@ -237,12 +266,22 @@ if ($formatjson) {
         }
     }
 
+    $errormessage = '';
+    foreach (['stale_preview', 'date_order_violation', 'date_out_of_range', 'write_failed'] as $code) {
+        if (isset($errorcodes[$code])) {
+            $errormessage = get_string('shift_error_' . $code, 'local_coursectrl');
+            break;
+        }
+    }
     header('Content-Type: application/json');
     echo json_encode([
         'success' => $summary['error'] === 0,
+        'error'   => $errormessage,
         'batchid' => $batchid,
         'summary' => $summary,
         'conflicts' => $shiftconflicts,
+        'calendarpending' => $calendarpending,
+        'warning' => $calendarpending > 0 ? get_string('shift_warn_calendar', 'local_coursectrl', $calendarpending) : '',
     ]);
     exit;
 }
@@ -260,7 +299,13 @@ if (
     && $batch->get('status') === 'executed'
 ) {
     $textmanager = new \local_coursectrl\manager\textreview_manager();
-    $textmanager->scan_course($courseid);
+    try {
+        $textmanager->scan_course($courseid);
+    } catch (\Throwable $e) {
+        // The dates are already shifted; a failing text scan must not hide that result.
+        debugging('local_coursectrl text scan after shift failed: ' . get_class($e), DEBUG_DEVELOPER);
+        \core\notification::warning(get_string('shift_lbl_scan_failed', 'local_coursectrl'));
+    }
 
     // Build list of collision warnings from error/skipped batch items.
     $collisionnotices = [];
@@ -293,10 +338,14 @@ if (
 if ($immediateapply && $summary['error'] === 0 && $batch->get('status') === 'executed') {
     redirect(
         $timelineurl,
-        get_string('result_success', 'local_coursectrl'),
+        get_string('result_success', 'local_coursectrl')
+            . ($calendarpending > 0 ? ' ' . get_string('shift_warn_calendar', 'local_coursectrl', $calendarpending) : ''),
         null,
-        \core\output\notification::NOTIFY_SUCCESS
+        $calendarpending > 0 ? \core\output\notification::NOTIFY_WARNING : \core\output\notification::NOTIFY_SUCCESS
     );
+}
+if ($calendarpending > 0) {
+    \core\notification::warning(get_string('shift_warn_calendar', 'local_coursectrl', $calendarpending));
 }
 
 $renderable = new \local_coursectrl\output\result_page(

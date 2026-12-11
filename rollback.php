@@ -24,6 +24,9 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+// Globals set up by config.php, declared for static analysis.
+global $USER;
+
 require_sesskey();
 
 $courseid = required_param('courseid', PARAM_INT);
@@ -47,16 +50,33 @@ $redirecturl = new moodle_url('/local/coursectrl/history.php', [
     'highlight' => $batchid,
 ]);
 if (!empty($result['success'])) {
+    // Restored, but calendar events still wait for a retry: say so instead of a plain success (#53).
+    $pending = (int) ($result['calendarpending'] ?? 0);
     redirect(
         $redirecturl,
-        get_string('rollback_success', 'local_coursectrl'),
+        get_string('rollback_success', 'local_coursectrl')
+            . ($pending > 0 ? ' ' . get_string('shift_warn_calendar', 'local_coursectrl', $pending) : ''),
         null,
-        \core\output\notification::NOTIFY_SUCCESS
+        $pending > 0 ? \core\output\notification::NOTIFY_WARNING : \core\output\notification::NOTIFY_SUCCESS
     );
 }
 
-$message = get_string('rollback_failed', 'local_coursectrl');
-if (!empty($result['error'])) {
-    $message .= ': ' . $result['error'];
+if (($result['error'] ?? '') === 'changed_since_batch') {
+    // Fail closed: the course changed after the batch; nothing was restored.
+    $message = get_string('rollback_changed_since_batch', 'local_coursectrl', (int) $result['failed']);
+} else if (($result['error'] ?? '') === 'snapshot_unverifiable') {
+    // Fail closed: the batch has no recorded post-batch state, so later changes cannot be ruled out.
+    $message = get_string('rollback_snapshot_unverifiable', 'local_coursectrl', (int) $result['failed']);
+} else if (($result['error'] ?? '') === 'course_change_running') {
+    // Another change or undo runs on this course right now; nothing was done.
+    $message = get_string('course_change_running', 'local_coursectrl');
+} else if (($result['error'] ?? '') === 'rollback_incomplete') {
+    // All-or-nothing: nothing was changed, the batch can be retried.
+    $message = get_string('rollback_incomplete', 'local_coursectrl', (int) $result['failed']);
+} else {
+    $message = get_string('rollback_failed', 'local_coursectrl');
+    if (!empty($result['error'])) {
+        $message .= ': ' . s($result['error']);
+    }
 }
 redirect($redirecturl, $message, null, \core\output\notification::NOTIFY_ERROR);

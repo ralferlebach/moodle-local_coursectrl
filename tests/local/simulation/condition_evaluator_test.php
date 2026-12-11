@@ -53,7 +53,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Null/empty availability means accessible=true with no reasons.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_null_availability_is_accessible(): void {
@@ -67,7 +66,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Completion condition passes when cmid is marked complete (state=1).
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_completion_passes_when_complete(): void {
@@ -82,7 +80,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Completion condition fails when cmid is incomplete.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_completion_fails_when_incomplete(): void {
@@ -96,7 +93,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Completion state=2 (pass) satisfies e=1 (any complete).
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_completion_pass_satisfies_e1(): void {
@@ -110,7 +106,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Completion e=2 (must pass) fails when actual state is 1 (complete, no pass flag).
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_completion_e2_fails_when_state_is_1(): void {
@@ -124,7 +119,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Date condition >= past timestamp passes.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_date_from_past_passes(): void {
@@ -138,7 +132,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Date condition >= future timestamp fails.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_date_from_future_fails(): void {
@@ -152,7 +145,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Date condition < future threshold passes (content available before deadline).
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_date_until_future_passes(): void {
@@ -166,7 +158,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Group condition passes when learner is in the required group.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_group_passes_when_member(): void {
@@ -180,7 +171,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Group condition fails when learner is not in the required group.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_group_fails_when_not_member(): void {
@@ -194,7 +184,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Grade condition always returns unknown.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_grade_condition_is_unknown(): void {
@@ -212,7 +201,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Grade above min threshold passes when gradeitemmap resolves the item.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_grade_passes_when_above_min(): void {
@@ -228,7 +216,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Grade below min threshold fails.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_grade_fails_when_below_min(): void {
@@ -244,7 +231,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Grade below max threshold passes (exclusive upper bound).
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_grade_passes_when_below_max(): void {
@@ -259,7 +245,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Grade exactly at max fails (exclusive upper bound).
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_grade_fails_when_at_max(): void {
@@ -273,23 +258,100 @@ final class condition_evaluator_test extends \advanced_testcase {
     }
 
     /**
-     * No grade in learner state → unknown (even with gradeitemmap present).
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
+     * No grade fails like in core (issues #68, #70); unmapped grade items stay unknown.
      * @return void
      */
-    public function test_grade_unknown_when_no_grade_in_state(): void {
+    public function test_grade_without_grade_fails_and_unmapped_item_is_unknown(): void {
         $this->resetAfterTest();
-        $map = [1 => ['cmid' => 10, 'grademax' => 100.0, 'gradepass' => 50.0]];
+        $map = [1 => ['cmid' => 10, 'grademax' => 100.0, 'gradepass' => 50.0], 2 => ['cmid' => null]];
         $ev = new condition_evaluator($map);
         $state = new learner_state(self::NOW); // No grade set.
         $json = $this->avail('&', [['type' => 'grade', 'id' => 1, 'min' => 50]]);
         $result = $ev->evaluate($json, $state);
+        $this->assertSame(condition_evaluator::STATUS_FAIL, $result['status']);
+        $this->assertSame('no_grade', $result['reasons'][0]['detail']);
+        // Zero is a grade: it fails min 50 but passes "any grade".
+        $zero = new learner_state(self::NOW, [], [], [], [10 => 0.0]);
+        $this->assertSame(
+            condition_evaluator::STATUS_PASS,
+            $ev->evaluate($this->avail('&', [['type' => 'grade', 'id' => 1]]), $zero)['status']
+        );
+        $this->assertSame(
+            condition_evaluator::STATUS_UNKNOWN,
+            $ev->evaluate($this->avail('&', [['type' => 'grade', 'id' => 2, 'min' => 1]]), $zero)['status']
+        );
+        $this->assertSame(
+            condition_evaluator::STATUS_UNKNOWN,
+            $ev->evaluate($this->avail('&', [['type' => 'grade', 'id' => 99, 'min' => 1]]), $zero)['status']
+        );
+    }
+
+    /**
+     * Issue #66: "any group" (id 0 or no id) needs at least one membership.
+     *
+     * @return void
+     */
+    public function test_any_group_requires_membership(): void {
+        $ev = new condition_evaluator();
+        foreach ([[[], false], [[3], true], [[3, 4], true]] as [$groups, $expected]) {
+            $state = new learner_state(self::NOW, [], $groups);
+            foreach ([['type' => 'group'], ['type' => 'group', 'id' => 0]] as $leaf) {
+                $result = $ev->evaluate($this->avail('&', [$leaf]), $state);
+                $this->assertSame($expected, $result['accessible'], json_encode([$groups, $leaf]));
+                $this->assertTrue($result['reasons'][0]['any']);
+            }
+        }
+        // Users with moodle/site:accessallgroups pass group conditions.
+        $all = new learner_state(self::NOW, [], [], [], [], true);
+        $this->assertTrue($ev->evaluate($this->avail('&', [['type' => 'group', 'id' => 9]]), $all)['accessible']);
+    }
+
+    /**
+     * Issue #66: activity groupings use the activity's grouping; nothing resolvable is unknown.
+     *
+     * @return void
+     */
+    public function test_grouping_activity_and_unresolved(): void {
+        $ev = new condition_evaluator();
+        $member = new learner_state(self::NOW, [], [3], [7, 8]);
+        $leaf = ['type' => 'grouping', 'activity' => true];
+        $this->assertTrue($ev->evaluate($this->avail('&', [$leaf]), $member, ['groupingid' => 8])['accessible']);
+        $this->assertFalse($ev->evaluate($this->avail('&', [$leaf]), $member, ['groupingid' => 9])['accessible']);
+        $result = $ev->evaluate($this->avail('&', [$leaf]), $member, ['groupingid' => 0]);
         $this->assertSame(condition_evaluator::STATUS_UNKNOWN, $result['status']);
+        $this->assertSame('activity_grouping_missing', $result['reasons'][0]['detail']);
+        $this->assertSame(
+            condition_evaluator::STATUS_UNKNOWN,
+            $ev->evaluate($this->avail('&', [['type' => 'grouping']]), $member)['status']
+        );
+        $this->assertTrue($ev->evaluate($this->avail('&', [['type' => 'grouping', 'id' => 7]]), $member)['accessible']);
+        // NOT any group: passes without groups, fails with one.
+        $none = new learner_state(self::NOW);
+        $this->assertTrue($ev->evaluate($this->avail('!&', [['type' => 'group']]), $none)['accessible']);
+        $this->assertFalse($ev->evaluate($this->avail('!&', [['type' => 'group']]), $member)['accessible']);
+        // OR with an unknown grouping and a passing group passes.
+        $this->assertTrue($ev->evaluate(
+            $this->avail('|', [['type' => 'grouping'], ['type' => 'group', 'id' => 3]]),
+            $member
+        )['accessible']);
+    }
+
+    /**
+     * Completion "previous activity" (cm -1) is resolved through the context.
+     *
+     * @return void
+     */
+    public function test_previous_activity(): void {
+        $ev = new condition_evaluator();
+        $state = new learner_state(self::NOW, [5 => 1]);
+        $json = $this->avail('&', [['type' => 'completion', 'cm' => -1, 'e' => 1]]);
+        $this->assertTrue($ev->evaluate($json, $state, ['previouscmid' => 5])['accessible']);
+        $this->assertFalse($ev->evaluate($json, $state, ['previouscmid' => 6])['accessible']);
+        $this->assertSame(condition_evaluator::STATUS_UNKNOWN, $ev->evaluate($json, $state)['status']);
     }
 
     /**
      * OR operator passes when at least one condition passes.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_or_operator_passes_with_one_match(): void {
@@ -308,7 +370,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * AND operator fails when any condition fails.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_and_operator_fails_with_one_mismatch(): void {
@@ -325,7 +386,6 @@ final class condition_evaluator_test extends \advanced_testcase {
 
     /**
      * Negated AND (!&) passes when at least one child fails.
-     * @covers \local_coursectrl\local\simulation\condition_evaluator
      * @return void
      */
     public function test_nand_operator_accessible_when_one_fails(): void {

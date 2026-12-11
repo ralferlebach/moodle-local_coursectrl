@@ -27,6 +27,7 @@ namespace local_coursectrl\manager;
 use local_coursectrl\local\dto\preview_change;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\manager\preview_manager::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\external\preview_bulk_action::class)]
 /**
  * Verifies course-wide preview aggregation across the three productive
  * adapters (assign, quiz, feedback) introduced in patches 018-022. Uses
@@ -34,51 +35,21 @@ use local_coursectrl\local\dto\preview_change;
  * subplugin discovery chain surfaces here as well.
  *
  * @covers \local_coursectrl\manager\preview_manager
+ * @covers     \local_coursectrl\external\preview_bulk_action
  */
 final class preview_manager_test extends \advanced_testcase {
+    use \local_coursectrl\tests\mixed_course_trait;
+
     /** @var int Reference timestamp used by all date-bearing fixtures. */
     private const BASE_TIME = 1700000000;
 
     /** @var int One-day delta in seconds. */
     private const ONE_DAY = 86400;
 
-    /**
-     * Helper that creates a course with one assign, one quiz and one
-     * feedback instance, all with valid timeopen / due dates set.
-     *
-     * @return array{courseid: int, assign_cmid: int, quiz_cmid: int, feedback_cmid: int}
-     */
-    private function create_mixed_course(): array {
-        $course = $this->getDataGenerator()->create_course();
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
-            'course'   => $course->id,
-            'name'     => 'A1',
-            'duedate'  => self::BASE_TIME,
-        ]);
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
-            'course'    => $course->id,
-            'name'      => 'Q1',
-            'timeopen'  => self::BASE_TIME,
-            'timeclose' => self::BASE_TIME + self::ONE_DAY,
-        ]);
-        $feedback = $this->getDataGenerator()->get_plugin_generator('mod_feedback')->create_instance([
-            'course'    => $course->id,
-            'name'      => 'F1',
-            'timeopen'  => self::BASE_TIME,
-            'timeclose' => self::BASE_TIME + self::ONE_DAY,
-        ]);
-        return [
-            'courseid'      => (int)$course->id,
-            'assign_cmid'   => (int)$assign->cmid,
-            'quiz_cmid'     => (int)$quiz->cmid,
-            'feedback_cmid' => (int)$feedback->cmid,
-        ];
-    }
 
     /**
      * Single-adapter call: build with one assign cmid produces a single
      * preview_change with the four assign date fields.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_single_adapter_assign(): void {
@@ -104,7 +75,6 @@ final class preview_manager_test extends \advanced_testcase {
     /**
      * Multi-adapter routing: build with one assign + one quiz + one
      * feedback cmid produces three correctly typed preview_changes.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_multi_adapter_routing(): void {
@@ -136,7 +106,6 @@ final class preview_manager_test extends \advanced_testcase {
     /**
      * Empty cmids defaults to "all CMs of all supported components" in
      * the course.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_empty_cmids_means_whole_course(): void {
@@ -157,7 +126,6 @@ final class preview_manager_test extends \advanced_testcase {
     /**
      * cmids that have no registered adapter are reported as skipped with
      * reason 'no_adapter', not as errors.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_cmid_without_adapter_is_skipped(): void {
@@ -184,7 +152,6 @@ final class preview_manager_test extends \advanced_testcase {
     /**
      * cmids whose adapter does not advertise the requested action are
      * reported as skipped with reason 'unsupported_action'.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_cmid_with_unsupported_action_is_skipped(): void {
@@ -207,7 +174,6 @@ final class preview_manager_test extends \advanced_testcase {
     /**
      * Validation errors from the adapter end up in 'errors', not in
      * 'changes', and the changes list is empty.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_validation_errors_are_reported(): void {
@@ -230,7 +196,6 @@ final class preview_manager_test extends \advanced_testcase {
     /**
      * The summary block reflects the correct counts for changes, skipped
      * and errors after a mixed run.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_summary_counts(): void {
@@ -261,7 +226,6 @@ final class preview_manager_test extends \advanced_testcase {
      * Cross-component routing: cmids from different adapters in the same
      * call are dispatched to the correct adapter and produce per-component
      * preview_changes whose fields match each adapter's field map.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_cross_component_routing_uses_correct_field_maps(): void {
@@ -283,10 +247,9 @@ final class preview_manager_test extends \advanced_testcase {
     }
 
     /**
-     * The preview result echoes back action and payload for downstream
+     * The preview result echoes back action and pinned payload for downstream
      * consumers (UI, batch_manager) that need to bind a preview to its
      * intended execute call.
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_result_carries_action_and_payload(): void {
@@ -300,7 +263,11 @@ final class preview_manager_test extends \advanced_testcase {
             [$fixture['assign_cmid']]
         );
         $this->assertSame('shift_dates', $result['action']);
-        $this->assertSame(['delta' => 12345], $result['payload']);
+        // The echoed payload is pinned: mode (default elapsed time) and the plan's zone (#44).
+        $this->assertSame(
+            ['delta' => 12345, 'shiftmode' => 'seconds', 'timezone' => \core_date::get_user_timezone()],
+            $result['payload']
+        );
     }
 
     // Target-based preview tests.
@@ -308,7 +275,6 @@ final class preview_manager_test extends \advanced_testcase {
      * Target-based preview for a single adapter field (timeopen) must not
      * include other fields of the same CM (timeclose).
      *
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_target_preview_single_adapter_field(): void {
@@ -340,7 +306,6 @@ final class preview_manager_test extends \advanced_testcase {
      * Target-based preview for completionexpected on an adapter-capable CM
      * must include completionexpected and not duedate.
      *
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_target_preview_cm_level_on_adapter_cm(): void {
@@ -379,34 +344,10 @@ final class preview_manager_test extends \advanced_testcase {
      * When a CMID has both adapter and CM-level targets, both must appear
      * in the preview — not one silently overwriting the other.
      *
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_target_preview_merged_adapter_and_cm_for_same_cmid(): void {
-        $this->resetAfterTest();
-        global $DB;
-        $fixture = $this->create_mixed_course();
-        $DB->set_field('course_modules', 'completionexpected', self::BASE_TIME, ['id' => $fixture['assign_cmid']]);
-
-        $manager = new preview_manager();
-        $payload = [
-            'delta'   => self::ONE_DAY,
-            'targets' => [
-                [
-                    'cmid' => $fixture['assign_cmid'],
-                    'source' => 'adapter',
-                    'field' => 'duedate',
-                    'timestamp' => self::BASE_TIME,
-                ],
-                [
-                    'cmid' => $fixture['assign_cmid'],
-                    'source' => 'cm',
-                    'field' => 'completionexpected',
-                    'timestamp' => self::BASE_TIME,
-                ],
-            ],
-        ];
-        $result = $manager->build($fixture['courseid'], 'shift_dates', $payload);
+        $result = $this->build_adapter_and_cm_targets_for_one_cmid();
 
         // Both fields must survive — no silent overwrite.
         $this->assertCount(1, $result['changes'], 'Single CMID must produce one merged preview change');
@@ -418,34 +359,10 @@ final class preview_manager_test extends \advanced_testcase {
     /**
      * Summary.total reflects the number of unique target CMIDs, not total targets.
      *
-     * @covers \local_coursectrl\manager\preview_manager
      * @return void
      */
     public function test_target_preview_summary_total_equals_unique_cmids(): void {
-        $this->resetAfterTest();
-        global $DB;
-        $fixture = $this->create_mixed_course();
-        $DB->set_field('course_modules', 'completionexpected', self::BASE_TIME, ['id' => $fixture['assign_cmid']]);
-
-        $manager = new preview_manager();
-        $payload = [
-            'delta'   => self::ONE_DAY,
-            'targets' => [
-                [
-                    'cmid' => $fixture['assign_cmid'],
-                    'source' => 'adapter',
-                    'field' => 'duedate',
-                    'timestamp' => self::BASE_TIME,
-                ],
-                [
-                    'cmid' => $fixture['assign_cmid'],
-                    'source' => 'cm',
-                    'field' => 'completionexpected',
-                    'timestamp' => self::BASE_TIME,
-                ],
-            ],
-        ];
-        $result = $manager->build($fixture['courseid'], 'shift_dates', $payload);
+        $result = $this->build_adapter_and_cm_targets_for_one_cmid();
 
         // Two targets for the same CMID → total = 1 unique CMID.
         $this->assertSame(1, $result['summary']['total']);
@@ -461,7 +378,6 @@ final class preview_manager_test extends \advanced_testcase {
      * This exercises the BFS expansion path in preview_bulk_action::execute()
      * by calling it directly with a real course graph.
      *
-     * @covers \local_coursectrl\external\preview_bulk_action
      * @return void
      */
     public function test_followdeps_expands_dependent_activities_in_preview(): void {
@@ -469,12 +385,12 @@ final class preview_manager_test extends \advanced_testcase {
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
-        $assign = $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_instance([
+        $assign = $this->getDataGenerator()->create_module('assign', [
             'course'  => $course->id,
             'name'    => 'ActivityA',
             'duedate' => self::BASE_TIME,
         ]);
-        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance([
+        $quiz = $this->getDataGenerator()->create_module('quiz', [
             'course'   => $course->id,
             'name'     => 'ActivityB',
             'timeopen' => self::BASE_TIME + self::ONE_DAY,
@@ -522,5 +438,26 @@ final class preview_manager_test extends \advanced_testcase {
             $previewcmids,
             'ActivityB (depends on A via completion) must appear in preview when followdeps is set'
         );
+    }
+
+    /**
+     * Preview one assign with an adapter target (duedate) and a CM target (completionexpected).
+     *
+     * @return array preview_manager::build() result.
+     */
+    private function build_adapter_and_cm_targets_for_one_cmid(): array {
+        global $DB;
+        $this->resetAfterTest();
+        $fixture = $this->create_mixed_course();
+        $DB->set_field('course_modules', 'completionexpected', self::BASE_TIME, ['id' => $fixture['assign_cmid']]);
+        $target = ['cmid' => $fixture['assign_cmid'], 'timestamp' => self::BASE_TIME];
+        $payload = [
+            'delta'   => self::ONE_DAY,
+            'targets' => [
+                $target + ['source' => 'adapter', 'field' => 'duedate'],
+                $target + ['source' => 'cm', 'field' => 'completionexpected'],
+            ],
+        ];
+        return (new preview_manager())->build($fixture['courseid'], 'shift_dates', $payload);
     }
 }

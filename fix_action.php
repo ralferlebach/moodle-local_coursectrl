@@ -36,8 +36,8 @@
  *   sesskey   string  Session key (CSRF protection).
  *
  * Supported actions:
- *   unhide_cm — Makes one or more hidden CMs visible via set_coursemodule_visible().
- *               Requires local/coursectrl:bulkaction capability.
+ *   unhide_cm — Makes one or more hidden CMs visible as an audited, undoable batch
+ *               (batch_manager::ACTION_UNHIDE). Requires local/coursectrl:bulkaction.
  *
  * On success: redirects back to checks.php with a success notice.
  * On failure: redirects back with an error notice.
@@ -48,6 +48,8 @@
  */
 
 require_once(__DIR__ . '/../../config.php');
+
+global $USER;
 
 $courseid = required_param('courseid', PARAM_INT);
 $action = required_param('action', PARAM_ALPHANUMEXT);
@@ -90,24 +92,21 @@ $errormsg = '';
 
 switch ($action) {
     case 'unhide_cm':
-        if (empty($cmids)) {
-            $errormsg = get_string('fix_error_cmid_not_found', 'local_coursectrl');
-            break;
-        }
-        $anyok = false;
-        foreach ($cmids as $targetcmid) {
-            $cm = get_coursemodule_from_id('', $targetcmid, $courseid, false, IGNORE_MISSING);
-            if ($cm === false) {
-                continue;
-            }
-            set_coursemodule_visible($targetcmid, 1);
-            $anyok = true;
-        }
-        if ($anyok) {
-            rebuild_course_cache($courseid, true);
+        // Through the audited batch service (#50): course binding, lock, history and undo as for
+        // every other change. A module of another course rejects the whole request.
+        try {
+            (new \local_coursectrl\manager\batch_manager())->execute(
+                $courseid,
+                \local_coursectrl\manager\batch_manager::ACTION_UNHIDE,
+                [],
+                $cmids,
+                (int) $USER->id
+            );
             $success = true;
-        } else {
-            $errormsg = get_string('fix_error_cmid_not_found', 'local_coursectrl');
+        } catch (\moodle_exception $e) {
+            $errormsg = $e->errorcode === 'course_change_running'
+                ? get_string('course_change_running', 'local_coursectrl')
+                : get_string('fix_error_cmid_not_found', 'local_coursectrl');
         }
         break;
 

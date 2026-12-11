@@ -25,6 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['action_shift_dates'] = 'Shift dates';
+$string['field_assesstimefinish'] = 'Assessment end time';
+$string['field_assesstimestart'] = 'Assessment start time';
 $string['field_completionexpected'] = 'Expected completion date';
 $string['field_cutoffdate']    = 'Cut-off date';
 $string['field_duedate']    = 'Due date';

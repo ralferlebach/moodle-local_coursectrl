@@ -28,11 +28,14 @@ require_once(__DIR__ . '/../../config.php');
 
 use local_coursectrl\local\navigation\navigation_builder;
 
+// Globals set up by config.php, declared for static analysis.
+global $OUTPUT, $PAGE;
+
 $courseid = required_param('courseid', PARAM_INT);
 
 $resolved = \local_coursectrl\local\page\course_context_resolver::resolve($courseid);
 if (!$resolved) {
-    \local_coursectrl\local\page\course_context_resolver::render_invalid_course_page($PAGE, $OUTPUT);
+    \local_coursectrl\local\page\course_context_resolver::render_invalid_course_page();
 }
 $course  = $resolved['course'];
 $context = $resolved['context'];

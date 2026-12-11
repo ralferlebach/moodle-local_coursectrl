@@ -50,7 +50,8 @@ class apply_text_changes extends external_api {
                 new external_value(PARAM_INT, 'Text hit row id'),
                 'IDs of confirmed text_hit rows to apply'
             ),
-            'delta' => new external_value(PARAM_INT, 'Seconds to shift (positive = forward)'),
+            // Raw: the web service PARAM_INT check compares loosely and would accept "1e2" as 100.
+            'delta' => new external_value(PARAM_RAW, 'Seconds to shift (positive = forward), whole number'),
         ]);
     }
 
@@ -59,10 +60,10 @@ class apply_text_changes extends external_api {
      *
      * @param int   $courseid Course id.
      * @param int[] $hitids   Confirmed hit row ids.
-     * @param int   $delta    Seconds to shift.
+     * @param int|string $delta Seconds to shift, validated by shift_plan::parse_delta().
      * @return array
      */
-    public static function execute(int $courseid, array $hitids, int $delta): array {
+    public static function execute(int $courseid, array $hitids, $delta): array {
         $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => $courseid,
             'hitids' => $hitids,
@@ -72,12 +73,16 @@ class apply_text_changes extends external_api {
         $context = \context_course::instance($params['courseid']);
         self::validate_context($context);
         require_capability('local/coursectrl:bulkaction', $context);
+        $delta = \local_coursectrl\local\shift\shift_plan::parse_delta($params['delta']);
+        if ($delta === null) {
+            throw new \invalid_parameter_exception(get_string('invalid_delta', 'local_coursectrl'));
+        }
 
         $manager = new textreview_manager();
         $result = $manager->apply_changes(
             $params['courseid'],
             $params['hitids'],
-            $params['delta']
+            $delta
         );
 
         $errors = [];

@@ -58,6 +58,9 @@ final class cm_item extends inventory_item {
     /** @var int Expected completion timestamp (timeline reminder), 0 = unset. */
     public readonly int $completionexpected;
 
+    /** @var int Activity grouping id (course_modules.groupingid), 0 = none. */
+    public readonly int $groupingid;
+
     /**
      * Constructor.
      *
@@ -71,6 +74,7 @@ final class cm_item extends inventory_item {
      * @param string|null $availability       JSON availability tree, or null.
      * @param int         $completion         COMPLETION_TRACKING_* constant.
      * @param int         $completionexpected Expected completion timestamp, 0 = unset.
+     * @param int         $groupingid         Activity grouping id, 0 = none.
      */
     public function __construct(
         int $id,
@@ -82,7 +86,8 @@ final class cm_item extends inventory_item {
         bool $visible,
         ?string $availability,
         int $completion,
-        int $completionexpected = 0
+        int $completionexpected = 0,
+        int $groupingid = 0
     ) {
         $this->id = $id;
         $this->courseid = $courseid;
@@ -94,6 +99,7 @@ final class cm_item extends inventory_item {
         $this->availability = $availability;
         $this->completion = $completion;
         $this->completionexpected = $completionexpected;
+        $this->groupingid = $groupingid;
     }
 
     /**
@@ -132,6 +138,7 @@ final class cm_item extends inventory_item {
             'availability' => $this->availability,
             'completion' => $this->completion,
             'completionexpected' => $this->completionexpected,
+            'groupingid' => $this->groupingid,
         ];
     }
 
@@ -154,7 +161,8 @@ final class cm_item extends inventory_item {
             (bool) ($data['visible'] ?? true),
             isset($data['availability']) ? (string) $data['availability'] : null,
             (int) ($data['completion'] ?? 0),
-            (int) ($data['completionexpected'] ?? 0)
+            (int) ($data['completionexpected'] ?? 0),
+            (int) ($data['groupingid'] ?? 0)
         );
     }
 }

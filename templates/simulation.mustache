@@ -17,202 +17,193 @@
 {{!
     @template local_coursectrl/simulation
 
-    Learner journey simulation: accessibility, blocked activities, next-step form.
+    Learner journey simulation (issues #67-#69).
+
+    One canonical, named input per activity lives in the scenario form (inside <details>,
+    so it works without JavaScript). Quick-edit controls below the results are unnamed
+    proxies of the same client store; without JavaScript they show a static state.
 
     Context variables required for this template:
-    * courseid (int), sesskey (string), selfurl (string)
+    * courseid (int), sesskey (string), actionurl (string)
     * simdate (string), simtime (string)
-    * coursegroups (array) [{id, name, selected}]
-    * hascoursegroups (bool)
-    * coursegroupings (array) [{id, name, selected}]
-    * hascoursegroupings (bool)
-    * cmformrows (array), hascmformrows (bool)
-    * hasresults (bool), resultrows, nextsteprows, blockedrows
+    * coursegroups, hascoursegroups, coursegroupings, hascoursegroupings
+    * cmformrows (array), hascmformrows (bool), statesopen (bool)
+    * rulelabelsjson (string), messages, hasmessages, errors, haserrors
+    * hasscenario (bool), scenario_* overview fields
+    * hasresults (bool), sectionresultgroups, nextstepformrows, blockedrows
 
     Example context (json):
-    {"courseid":2,"sesskey":"x","selfurl":"#","simdate":"2026-06-01","simtime":"09:00",
-     "hascoursegroups":false,"hascoursegroupings":false,"hascmformrows":false}
+    {"courseid":2,"sesskey":"x","actionurl":"#","simdate":"2026-06-01","simtime":"09:00",
+     "rulelabelsjson":"{}","hascoursegroups":false,"hascoursegroupings":false,"hascmformrows":false}
 }}
 
 <div class="local_coursectrl_simulation" data-region="local_coursectrl-simulation"
+     data-rule-labels="{{rulelabelsjson}}"
      data-lbl-more-cond="{{#str}} cond_show_more, local_coursectrl {{/str}}"
      data-lbl-less-cond="{{#str}} cond_show_less, local_coursectrl {{/str}}">
 
-  <form method="get" action="{{selfurl}}" class="mb-4" id="local-coursectrl-simform">
+  {{#haserrors}}
+  <div class="alert alert-danger" role="alert" data-region="local_coursectrl-simerrors">
+    <strong>{{#str}} sim_errors_heading, local_coursectrl {{/str}}</strong>
+    <ul class="mb-0">{{#errors}}<li data-code="{{code}}">{{text}}</li>{{/errors}}</ul>
+  </div>
+  {{/haserrors}}
+  {{#hasmessages}}
+  <div class="alert alert-warning" role="status" data-region="local_coursectrl-simmessages">
+    <strong>{{#str}} sim_messages_heading, local_coursectrl {{/str}}</strong>
+    <ul class="mb-0">{{#messages}}<li data-code="{{code}}" data-kind="{{kind}}">{{text}}</li>{{/messages}}</ul>
+  </div>
+  {{/hasmessages}}
+
+  {{! autocomplete=off: the browser must not restore stale field values on back/forward (issue #69). }}
+  <form method="post" action="{{actionurl}}" class="mb-3" id="local-coursectrl-simform"
+        data-region="local_coursectrl-simform" autocomplete="off">
     <input type="hidden" name="courseid" value="{{courseid}}">
     <input type="hidden" name="sesskey" value="{{sesskey}}">
     <input type="hidden" name="tab" value="simulation">
-    <input type="hidden" name="run" value="1">
+    <input type="hidden" name="simaction" value="run">
+    <input type="hidden" name="scenario" value="" data-region="local_coursectrl-simjson">
 
-    <div class="row g-3 align-items-end">
-
-      <div class="col-auto">
-        <label class="form-label mb-1 small fw-semibold text-nowrap">
+    <div class="d-flex flex-wrap align-items-end mb-2" style="gap:.75rem">
+      <div>
+        <label class="form-label mb-1 small fw-semibold text-nowrap" for="local-coursectrl-simdate">
           {{#str}} sim_datetime, local_coursectrl {{/str}}
         </label>
-        <div class="d-flex gap-1 flex-nowrap">
-          <input type="date" name="simdate" class="form-control form-control-sm"
-                 value="{{simdate}}" style="width:auto">
+        <div class="d-flex flex-nowrap" style="gap:.25rem">
+          <input type="date" name="simdate" id="local-coursectrl-simdate" class="form-control form-control-sm"
+                 value="{{simdate}}" style="width:auto" required>
           <input type="time" name="simtime" class="form-control form-control-sm"
-                 value="{{simtime}}" style="width:auto">
+                 value="{{simtime}}" style="width:auto" aria-label="{{#str}} sim_simtime, local_coursectrl {{/str}}">
         </div>
       </div>
 
       {{#hascoursegroups}}
-      <div class="col-auto">
-        <div class="position-relative d-inline-block" data-region="local_coursectrl-simdropdown">
-          <button type="button"
-                  class="btn btn-sm btn-outline-secondary"
-                  data-action="toggle-simdropdown">
-            {{#str}} sim_select_groups, local_coursectrl {{/str}}
-          </button>
-          <ul class="position-absolute bg-white border rounded shadow-sm p-2 mt-1 d-none"
-              data-region="local_coursectrl-simdropdown-menu"
-              style="z-index:1050;min-width:200px;list-style:none;margin:0;padding-left:0">
-            {{#coursegroups}}
-            <li class="coursectrl-simdrop-item">
-              <input class="form-check-input" type="checkbox"
-                     name="groupids[]" value="{{id}}"
-                     id="simgroup-{{id}}"{{#selected}} checked{{/selected}}>
-              <label class="form-check-label" for="simgroup-{{id}}">{{name}}</label>
-            </li>
-            {{/coursegroups}}
-          </ul>
-        </div>
-      </div>
+      <details class="local-coursectrl-simdetails border rounded px-2 py-1" data-region="local_coursectrl-simdropdown">
+        <summary class="small fw-semibold">{{#str}} sim_select_groups, local_coursectrl {{/str}}</summary>
+        <ul class="list-unstyled mb-1 mt-1">
+          {{#coursegroups}}
+          <li class="form-check">
+            <input class="form-check-input" type="checkbox" name="groupids[]" value="{{id}}"
+                   id="simgroup-{{id}}"{{#selected}} checked{{/selected}}>
+            <label class="form-check-label" for="simgroup-{{id}}">{{name}}</label>
+          </li>
+          {{/coursegroups}}
+        </ul>
+      </details>
       {{/hascoursegroups}}
 
       {{#hascoursegroupings}}
-      <div class="col-auto">
-        <div class="position-relative d-inline-block" data-region="local_coursectrl-simdropdown">
-          <button type="button"
-                  class="btn btn-sm btn-outline-secondary"
-                  data-action="toggle-simdropdown">
-            {{#str}} sim_select_groupings, local_coursectrl {{/str}}
-          </button>
-          <ul class="position-absolute bg-white border rounded shadow-sm p-2 mt-1 d-none"
-              data-region="local_coursectrl-simdropdown-menu"
-              style="z-index:1050;min-width:200px;list-style:none;margin:0;padding-left:0">
-            {{#coursegroupings}}
-            <li class="coursectrl-simdrop-item">
-              <input class="form-check-input" type="checkbox"
-                     name="groupingids[]" value="{{id}}"
-                     id="simgrouping-{{id}}"{{#selected}} checked{{/selected}}>
-              <label class="form-check-label" for="simgrouping-{{id}}">{{name}}</label>
-            </li>
-            {{/coursegroupings}}
-          </ul>
-        </div>
-      </div>
+      <details class="local-coursectrl-simdetails border rounded px-2 py-1" data-region="local_coursectrl-simdropdown">
+        <summary class="small fw-semibold">{{#str}} sim_select_groupings, local_coursectrl {{/str}}</summary>
+        <ul class="list-unstyled mb-1 mt-1">
+          {{#coursegroupings}}
+          <li class="form-check">
+            <input class="form-check-input" type="checkbox" name="groupingids[]" value="{{id}}"
+                   id="simgrouping-{{id}}"{{#selected}} checked{{/selected}}>
+            <label class="form-check-label" for="simgrouping-{{id}}">{{name}}</label>
+          </li>
+          {{/coursegroupings}}
+        </ul>
+      </details>
       {{/hascoursegroupings}}
 
-      {{#hascmformrows}}
-      <div class="col-auto">
-        <div class="position-relative d-inline-block" data-region="local_coursectrl-simdropdown">
-          <button type="button"
-                  class="btn btn-sm btn-outline-secondary"
-                  data-action="toggle-simdropdown">
-            {{#str}} sim_activity_states, local_coursectrl {{/str}}
-          </button>
-          <div class="position-absolute bg-white border rounded shadow-sm mt-1 d-none"
-               data-region="local_coursectrl-simdropdown-menu"
-               style="z-index:1050;min-width:360px;max-height:380px;overflow-y:auto;padding:.5rem">
-            <table class="table table-sm table-borderless mb-0 w-100"
-                   style="table-layout:fixed">
-              <colgroup>
-                <col>
-                <col style="width:2.25rem">
-                <col style="width:2.25rem">
-                <col style="width:5rem">
-              </colgroup>
-              <thead>
-                <tr class="border-bottom">
-                  <th class="py-1 ps-0 small text-muted fw-normal"></th>
-                  <th class="py-1 text-center small text-muted fw-semibold"
-                      title="{{sim_lbl_completed}}">✓</th>
-                  <th class="py-1 text-center small text-muted fw-semibold"
-                      title="{{sim_lbl_passed}}">★</th>
-                  <th class="py-1 text-center small text-muted fw-semibold"
-                      title="{{sim_lbl_grade}}">%</th>
-                </tr>
-              </thead>
-              <tbody>
-                {{#cmformrows}}
-                <tr data-region="local-coursectrl-sim-row"
-                    data-cmid="{{cmid}}"
-                    data-gradepass="{{gradepass_pct}}"
-                    data-completion-requires-pass="{{#completion_requires_pass}}1{{/completion_requires_pass}}{{^completion_requires_pass}}0{{/completion_requires_pass}}">
-                  <td class="py-1 ps-0 small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                    {{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}}
-                    {{cmname}}
-                  </td>
-                  <td class="py-1 text-center align-middle">
-                    {{#completion_enabled}}
-                    <input type="checkbox" class="ms-1"
-                           name="sim_complete[{{cmid}}]" value="1"
-                           data-field="sim_complete"
-                           title="{{lbl_completed}}"
-                           {{#assumed_complete}} checked{{/assumed_complete}}>
-                    {{/completion_enabled}}
-                    {{#completion_disabled}}
-                    <input type="checkbox" class="ms-1"
-                           name="sim_complete[{{cmid}}]" value="1"
-                           title="{{lbl_no_complete}}"
-                           disabled style="opacity:.35;cursor:not-allowed">
-                    {{/completion_disabled}}
-                  </td>
-                  <td class="py-1 text-center align-middle">
-                    {{#passgrade_enabled}}
-                    <input type="checkbox" class="ms-1"
-                           name="sim_passed[{{cmid}}]" value="1"
-                           data-field="sim_passed"
-                           title="{{lbl_passed}}"
-                           {{#assumed_passed}} checked{{/assumed_passed}}>
-                    {{/passgrade_enabled}}
-                    {{#passgrade_disabled}}
-                    <input type="checkbox" class="ms-1"
-                           name="sim_passed[{{cmid}}]" value="1"
-                           title="{{lbl_no_passed}}"
-                           disabled style="opacity:.35;cursor:not-allowed">
-                    {{/passgrade_disabled}}
-                  </td>
-                  <td class="py-1 align-middle">
-                    {{#grade_enabled}}
-                    <input type="number" class="form-control form-control-sm"
-                           name="sim_grade[{{cmid}}]"
-                           data-field="sim_grade"
-                           min="0" max="100" step="0.1"
-                           value="{{assumed_grade}}"
-                           title="{{lbl_grade}}"
-                           style="width:4.5rem">
-                    {{/grade_enabled}}
-                    {{#grade_disabled}}
-                    <input type="number" class="form-control form-control-sm"
-                           name="sim_grade[{{cmid}}]"
-                           min="0" max="100" step="0.1"
-                           value=""
-                           title="{{lbl_no_grade}}"
-                           disabled style="width:4.5rem;opacity:.35">
-                    {{/grade_disabled}}
-                  </td>
-                </tr>
-                {{/cmformrows}}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-      {{/hascmformrows}}
-
-      <div class="col-auto">
-        <button type="submit" class="btn btn-primary btn-sm">
-          <i class="fa fa-play fa-fw"></i>
+      <div>
+        <button type="submit" class="btn btn-primary btn-sm" data-action="local_coursectrl-simrun">
+          <i class="fa fa-play fa-fw" aria-hidden="true"></i>
           {{#str}} sim_run, local_coursectrl {{/str}}
         </button>
       </div>
-
     </div>
+
+    {{#hascmformrows}}
+    <details class="border rounded p-2" data-region="local_coursectrl-simstates"{{#statesopen}} open{{/statesopen}}>
+      <summary class="small fw-semibold">{{#str}} sim_activity_states, local_coursectrl {{/str}}</summary>
+      <div class="table-responsive" style="max-height:420px;overflow-y:auto">
+        <table class="table table-sm table-borderless mb-0">
+          <caption class="visually-hidden sr-only">{{#str}} sim_activity_states, local_coursectrl {{/str}}</caption>
+          <thead>
+            <tr class="border-bottom">
+              <th scope="col" class="py-1 ps-0 small text-muted fw-normal">{{#str}} sim_col_activity, local_coursectrl {{/str}}</th>
+              <th scope="col" class="py-1 text-center small text-muted fw-semibold">{{sim_lbl_completed}}</th>
+              <th scope="col" class="py-1 text-center small text-muted fw-semibold">{{sim_lbl_passed}}</th>
+              <th scope="col" class="py-1 small text-muted fw-semibold">{{sim_lbl_grade}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#cmformrows}}
+            <tr data-region="local-coursectrl-sim-row" data-cmid="{{cmid}}" data-meta="{{metajson}}"
+                data-state="{{statejson}}" data-name="{{cmname}}">
+              <th scope="row" class="py-1 ps-0 small fw-normal">
+                <input type="hidden" name="sim_present[{{cmid}}]" value="1">
+                {{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}}
+                <span id="simcm-{{cmid}}">{{cmname}}</span>
+              </th>
+              <td class="py-1 text-center align-middle">
+                {{#completion_enabled}}
+                <input type="checkbox" name="sim_complete[{{cmid}}]" value="1" data-field="completed"
+                       aria-labelledby="simcm-{{cmid}}" title="{{lbl_completed}}"{{#assumed_complete}} checked{{/assumed_complete}}>
+                {{/completion_enabled}}
+                {{^completion_enabled}}
+                <span class="text-muted small" title="{{lbl_no_complete}}">–</span>
+                {{/completion_enabled}}
+              </td>
+              <td class="py-1 text-center align-middle">
+                {{#passgrade_enabled}}
+                <input type="checkbox" name="sim_passed[{{cmid}}]" value="1" data-field="passed"
+                       aria-labelledby="simcm-{{cmid}}" title="{{lbl_passed}}"{{#assumed_passed}} checked{{/assumed_passed}}>
+                {{/passgrade_enabled}}
+                {{^passgrade_enabled}}
+                <span class="text-muted small" title="{{lbl_no_passed}}">–</span>
+                {{/passgrade_enabled}}
+              </td>
+              <td class="py-1 align-middle">
+                {{#grade_enabled}}
+                <input type="text" inputmode="decimal" class="form-control form-control-sm"
+                       name="sim_grade[{{cmid}}]" data-field="grade" value="{{assumed_grade}}"
+                       aria-labelledby="simcm-{{cmid}}" title="{{lbl_grade}}" style="width:5rem" autocomplete="off">
+                {{/grade_enabled}}
+                {{^grade_enabled}}
+                <span class="text-muted small" title="{{lbl_no_grade}}">–</span>
+                {{/grade_enabled}}
+              </td>
+            </tr>
+            {{/cmformrows}}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {{/hascmformrows}}
+    <div class="small text-muted mt-1" aria-live="polite" data-region="local_coursectrl-simchanges"></div>
   </form>
+
+  <form method="post" action="{{actionurl}}" class="mb-3" data-region="local_coursectrl-simreset">
+    <input type="hidden" name="courseid" value="{{courseid}}">
+    <input type="hidden" name="sesskey" value="{{sesskey}}">
+    <input type="hidden" name="tab" value="simulation">
+    <input type="hidden" name="simaction" value="reset">
+    <button type="submit" class="btn btn-sm btn-outline-secondary">
+      <i class="fa fa-undo fa-fw" aria-hidden="true"></i>
+      {{#str}} sim_scenario_reset, local_coursectrl {{/str}}
+    </button>
+  </form>
+
+  {{#hasscenario}}
+  <div class="card mb-3" data-region="local_coursectrl-simoverview">
+    <div class="card-body py-2 small">
+      <strong>{{#str}} sim_scenario, local_coursectrl {{/str}}</strong>
+      <dl class="row mb-1">
+        <dt class="col-sm-3">{{#str}} sim_datetime, local_coursectrl {{/str}}</dt><dd class="col-sm-9">{{scenario_time}}</dd>
+        <dt class="col-sm-3">{{#str}} sim_groups, local_coursectrl {{/str}}</dt><dd class="col-sm-9">{{scenario_groups}}</dd>
+        <dt class="col-sm-3">{{#str}} sim_groupings, local_coursectrl {{/str}}</dt><dd class="col-sm-9">{{scenario_groupings}}</dd>
+        <dt class="col-sm-3">{{#str}} sim_scenario_setcount, local_coursectrl {{/str}}</dt><dd class="col-sm-9">{{scenario_setcount}}</dd>
+        <dt class="col-sm-3">{{#str}} sim_scenario_origin, local_coursectrl {{/str}}</dt><dd class="col-sm-9">{{scenario_origin}} · <code>{{scenario_hash}}</code></dd>
+      </dl>
+      <a href="{{scenario_permalink}}" class="me-3">{{#str}} sim_scenario_link, local_coursectrl {{/str}}</a>
+      <a href="{{scenario_downloadurl}}">{{#str}} sim_scenario_download, local_coursectrl {{/str}}</a>
+      <div class="text-muted mt-1">{{#str}} sim_scenario_link_help, local_coursectrl {{/str}}</div>
+    </div>
+  </div>
+  {{/hasscenario}}
 
   {{#hasresults}}
   {{! Stats cards }}
@@ -268,7 +259,7 @@
           <tbody>
           <tr class="table-secondary" style="cursor:pointer" data-cc-toggle="{{collapse_id}}">
             <td colspan="3" class="py-1 fw-semibold">
-              <span data-cc-arrow="{{collapse_id}}">&#9660;</span>&nbsp;<a href="{{sectionurl}}" target="_blank" rel="noopener">{{name}}</a>
+              <span data-cc-arrow="{{collapse_id}}">&#9660;</span>&nbsp;{{#sectionurl}}<a href="{{sectionurl}}" target="_blank" rel="noopener" data-link="position">{{name}}</a>{{/sectionurl}}{{^sectionurl}}{{name}}{{/sectionurl}}{{#sectionsettingsurl}}<a href="{{sectionsettingsurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener" title="{{#str}} link_settings, local_coursectrl {{/str}}" aria-label="{{#str}} link_settings, local_coursectrl {{/str}}: {{name}}" data-link="settings"><i class="fa fa-cog" aria-hidden="true"></i></a>{{/sectionsettingsurl}}
             </td>
             <td class="py-1 fw-semibold">
               {{#sec_accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/sec_accessible}}
@@ -310,7 +301,7 @@
             </td>
             <td>{{#tracking_active}}<span class="badge cc-badge-success">{{#str}} sim_tracking_active, local_coursectrl {{/str}}</span>{{/tracking_active}}{{#tracking_hidden}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_hidden, local_coursectrl {{/str}}</span>{{/tracking_hidden}}{{#tracking_off}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_off, local_coursectrl {{/str}}</span>{{/tracking_off}}</td>
             <td>{{#has_completion_tracking}}{{#status_pass}}<span class="badge cc-badge-success">{{#str}} sim_status_pass, local_coursectrl {{/str}}</span>{{/status_pass}}{{#status_fail}}<span class="badge cc-badge-danger">{{#str}} sim_status_fail, local_coursectrl {{/str}}</span>{{/status_fail}}{{#status_unknown}}<span class="badge cc-badge-secondary">{{#str}} sim_status_unknown, local_coursectrl {{/str}}</span>{{/status_unknown}}{{/has_completion_tracking}}{{^has_completion_tracking}}<span class="text-muted small">–</span>{{/has_completion_tracking}}</td>
-            <td>{{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}{{^accessible}}<span class="badge cc-badge-danger">{{#str}} no, core {{/str}}</span>{{/accessible}}{{#isnextstep}}<span class="badge cc-badge-info ms-1">{{#str}} sim_badge_next, local_coursectrl {{/str}}</span>{{/isnextstep}}{{#isblocked}}<span class="badge cc-badge-warning ms-1">{{#str}} sim_badge_blocked, local_coursectrl {{/str}}</span>{{/isblocked}}</td>
+            <td>{{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}{{^accessible}}<span class="badge cc-badge-danger">{{#str}} no, core {{/str}}</span>{{/accessible}}{{#isnextstep}}<span class="badge cc-badge-info ms-1">{{#str}} sim_badge_next, local_coursectrl {{/str}}</span>{{/isnextstep}}{{#isblocked}}<span class="badge cc-badge-warning ms-1">{{#str}} sim_badge_blocked, local_coursectrl {{/str}}</span>{{/isblocked}}{{#has_future_label}}<div class="small {{#future_unreachable}}text-danger{{/future_unreachable}}{{^future_unreachable}}text-muted{{/future_unreachable}}" data-region="local_coursectrl-simfuture">{{future_label}}</div>{{/has_future_label}}</td>
             <td>{{#hasreasons}}<ul class="mb-0 small ps-3">{{#reason_groups}}{{#has_or_before}}<li class="list-unstyled ps-0 text-muted fst-italic">&#8212; {{#str}} sim_or_separator, local_coursectrl {{/str}} &#8212;</li>{{/has_or_before}}{{#conditions}}<li>{{{label}}}</li>{{/conditions}}{{/reason_groups}}</ul>{{/hasreasons}}{{^hasreasons}}<span class="text-muted small">–</span>{{/hasreasons}}</td>
           </tr>
           {{/subsection_rows}}
@@ -324,7 +315,7 @@
             </td>
             <td>{{#tracking_active}}<span class="badge cc-badge-success">{{#str}} sim_tracking_active, local_coursectrl {{/str}}</span>{{/tracking_active}}{{#tracking_hidden}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_hidden, local_coursectrl {{/str}}</span>{{/tracking_hidden}}{{#tracking_off}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_off, local_coursectrl {{/str}}</span>{{/tracking_off}}</td>
             <td>{{#has_completion_tracking}}{{#status_pass}}<span class="badge cc-badge-success">{{#str}} sim_status_pass, local_coursectrl {{/str}}</span>{{/status_pass}}{{#status_fail}}<span class="badge cc-badge-danger">{{#str}} sim_status_fail, local_coursectrl {{/str}}</span>{{/status_fail}}{{#status_unknown}}<span class="badge cc-badge-secondary">{{#str}} sim_status_unknown, local_coursectrl {{/str}}</span>{{/status_unknown}}{{/has_completion_tracking}}{{^has_completion_tracking}}<span class="text-muted small">–</span>{{/has_completion_tracking}}</td>
-            <td>{{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}{{^accessible}}<span class="badge cc-badge-danger">{{#str}} no, core {{/str}}</span>{{/accessible}}{{#isnextstep}}<span class="badge cc-badge-info ms-1">{{#str}} sim_badge_next, local_coursectrl {{/str}}</span>{{/isnextstep}}{{#isblocked}}<span class="badge cc-badge-warning ms-1">{{#str}} sim_badge_blocked, local_coursectrl {{/str}}</span>{{/isblocked}}</td>
+            <td>{{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}{{^accessible}}<span class="badge cc-badge-danger">{{#str}} no, core {{/str}}</span>{{/accessible}}{{#isnextstep}}<span class="badge cc-badge-info ms-1">{{#str}} sim_badge_next, local_coursectrl {{/str}}</span>{{/isnextstep}}{{#isblocked}}<span class="badge cc-badge-warning ms-1">{{#str}} sim_badge_blocked, local_coursectrl {{/str}}</span>{{/isblocked}}{{#has_future_label}}<div class="small {{#future_unreachable}}text-danger{{/future_unreachable}}{{^future_unreachable}}text-muted{{/future_unreachable}}" data-region="local_coursectrl-simfuture">{{future_label}}</div>{{/has_future_label}}</td>
             <td>{{#hasreasons}}<ul class="mb-0 small ps-3">{{#reason_groups}}{{#has_or_before}}<li class="list-unstyled ps-0 text-muted fst-italic">&#8212; {{#str}} sim_or_separator, local_coursectrl {{/str}} &#8212;</li>{{/has_or_before}}{{#conditions}}<li>{{{label}}}</li>{{/conditions}}{{/reason_groups}}</ul>{{/hasreasons}}{{^hasreasons}}<span class="text-muted small">–</span>{{/hasreasons}}</td>
           </tr>
           {{/is_subsection_header}}
@@ -360,59 +351,34 @@
         </thead>
         <tbody>
           {{#nextstepformrows}}
-          <tr class="sim-nextstep-row"
-              data-region="local-coursectrl-sim-row"
-              data-cmid="{{cmid}}"
-              data-gradepass="{{gradepass_pct}}"
-              data-completion-requires-pass="{{#completion_requires_pass}}1{{/completion_requires_pass}}{{^completion_requires_pass}}0{{/completion_requires_pass}}">
+          {{! Unnamed proxies of the canonical inputs above: never submitted (issue #67). }}
+          <tr class="sim-nextstep-row" data-region="local-coursectrl-sim-proxyrow" data-cmid="{{cmid}}">
             <td class="py-1 ps-1 small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-              <i class="fa fa-check fa-fw text-success"></i>
+              <i class="fa fa-check fa-fw text-success" aria-hidden="true"></i>
               {{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}}
-              <a href="{{cmurl}}" target="_blank" rel="noopener noreferrer">{{cmname}}</a>
+              {{#cmurl}}<a href="{{cmurl}}" target="_blank" rel="noopener noreferrer" id="simnext-{{cmid}}" data-link="position">{{cmname}}</a>{{/cmurl}}{{^cmurl}}<span id="simnext-{{cmid}}">{{cmname}}</span>{{/cmurl}}{{#viewurl}}<a href="{{viewurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_view, local_coursectrl {{/str}}" aria-label="{{#str}} link_view, local_coursectrl {{/str}}: {{cmname}}" data-link="view"><i class="fa fa-search" aria-hidden="true"></i></a>{{/viewurl}}{{#settingsurl}}<a href="{{settingsurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_settings, local_coursectrl {{/str}}" aria-label="{{#str}} link_settings, local_coursectrl {{/str}}: {{cmname}}" data-link="settings"><i class="fa fa-cog" aria-hidden="true"></i></a>{{/settingsurl}}
             </td>
             <td class="py-1 text-center align-middle">
               {{#completion_enabled}}
-              <input type="checkbox" class="ms-1"
-                     form="local-coursectrl-simform"
-                     name="sim_complete[{{cmid}}]" value="1"
-                     data-field="sim_complete"
-                     title="{{lbl_completed}}"
-                     {{#assumed_complete}}checked{{/assumed_complete}}>
+              <span data-region="local_coursectrl-simstatic">{{static_completed}}</span>
+              <input type="checkbox" data-proxy-field="completed" aria-labelledby="simnext-{{cmid}}"
+                     title="{{lbl_completed}}" hidden{{#assumed_complete}} checked{{/assumed_complete}}>
               {{/completion_enabled}}
-              {{#completion_disabled}}
-              <input type="checkbox" class="ms-1"
-                     title="{{lbl_no_complete}}"
-                     disabled style="opacity:.35;cursor:not-allowed">
-              {{/completion_disabled}}
             </td>
             <td class="py-1 text-center align-middle">
-              {{#passgrade_visible}}
               {{#passgrade_enabled}}
-              <input type="checkbox" class="ms-1 sim-passed-cb"
-                     form="local-coursectrl-simform"
-                     name="sim_passed[{{cmid}}]" value="1"
-                     data-field="sim_passed"
-                     title="{{lbl_passed}}"
-                     {{#assumed_passed}}checked{{/assumed_passed}}>
+              <span data-region="local_coursectrl-simstatic">{{static_passed}}</span>
+              <input type="checkbox" data-proxy-field="passed" aria-labelledby="simnext-{{cmid}}"
+                     title="{{lbl_passed}}" hidden{{#assumed_passed}} checked{{/assumed_passed}}>
               {{/passgrade_enabled}}
-              {{#passgrade_disabled}}
-              <input type="checkbox" class="ms-1"
-                     title="{{lbl_no_passed}}"
-                     disabled style="opacity:.35;cursor:not-allowed">
-              {{/passgrade_disabled}}
-              {{/passgrade_visible}}
             </td>
             <td class="py-1 align-middle">
-              {{#grade_visible}}
-              <input type="number" class="form-control form-control-sm sim-grade-input"
-                     form="local-coursectrl-simform"
-                     name="sim_grade[{{cmid}}]"
-                     data-field="sim_grade"
-                     min="0" max="100" step="0.1"
-                     value="{{assumed_grade}}"
-                     title="{{lbl_grade}}"
-                     style="width:4.5rem">
-              {{/grade_visible}}
+              {{#grade_enabled}}
+              <span data-region="local_coursectrl-simstatic">{{static_grade}}</span>
+              <input type="text" inputmode="decimal" class="form-control form-control-sm" data-proxy-field="grade"
+                     value="{{assumed_grade}}" aria-labelledby="simnext-{{cmid}}" title="{{lbl_grade}}"
+                     style="width:4.5rem" autocomplete="off" hidden>
+              {{/grade_enabled}}
             </td>
           </tr>
           {{/nextstepformrows}}
@@ -440,7 +406,7 @@
             <td class="py-1 ps-1 small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
               <i class="fa fa-lock fa-fw text-danger"></i>
               {{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}}
-              <a href="{{cmurl}}" target="_blank" rel="noopener noreferrer">{{cmname}}</a>
+              {{#cmurl}}<a href="{{cmurl}}" target="_blank" rel="noopener noreferrer" data-link="position">{{cmname}}</a>{{/cmurl}}{{^cmurl}}{{cmname}}{{/cmurl}}{{#viewurl}}<a href="{{viewurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_view, local_coursectrl {{/str}}" aria-label="{{#str}} link_view, local_coursectrl {{/str}}: {{cmname}}" data-link="view"><i class="fa fa-search" aria-hidden="true"></i></a>{{/viewurl}}{{#settingsurl}}<a href="{{settingsurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_settings, local_coursectrl {{/str}}" aria-label="{{#str}} link_settings, local_coursectrl {{/str}}: {{cmname}}" data-link="settings"><i class="fa fa-cog" aria-hidden="true"></i></a>{{/settingsurl}}
             </td>
           </tr>
           {{/blockedrows}}
@@ -537,53 +503,6 @@ require(['local_coursectrl/simulation'], function(S) {
     });
 })();
 
-// Grade input / passed-checkbox bidirectional synchronisation.
-(function() {
-    function syncRow(row) {
-        var gp = parseFloat(row.getAttribute('data-gradepass') || '0');
-        if (!(gp > 0)) {
-            return;
-        }
-        var gi = row.querySelector('.sim-grade-input');
-        var pc = row.querySelector('.sim-passed-cb');
-        if (!gi || !pc) {
-            return;
-        }
-        // Checking Bestehen → fill grade with threshold.
-        pc.addEventListener('change', function() {
-            if (pc.checked && gi.value === '') {
-                gi.value = gp;
-            }
-        });
-        // Grade >= threshold → auto-check Bestehen.
-        gi.addEventListener('input', function() {
-            var v = parseFloat(gi.value);
-            if (!isNaN(v)) {
-                pc.checked = v >= gp;
-            }
-        });
-    }
-    document.querySelectorAll('.sim-nextstep-row').forEach(syncRow);
-
-    // On submit: if Bestehen checked but grade empty → fill with threshold.
-    var simForm = document.getElementById('local-coursectrl-simform');
-    if (simForm) {
-        simForm.addEventListener('submit', function() {
-            document.querySelectorAll('.sim-nextstep-row').forEach(function(row) {
-                var gp = parseFloat(row.getAttribute('data-gradepass') || '0');
-                if (!(gp > 0)) {
-                    return;
-                }
-                var gi = row.querySelector('.sim-grade-input');
-                var pc = row.querySelector('.sim-passed-cb');
-                if (gi && pc && pc.checked && gi.value === '') {
-                    gi.value = gp;
-                }
-            });
-        });
-    }
-})();
-
 // Condition-list collapse: hide items beyond the first two real conditions.
 (function() {
     var LIMIT = 2;
@@ -617,9 +536,9 @@ require(['local_coursectrl/simulation'], function(S) {
         }
 
         var remaining = realLi.length - LIMIT;
-        var lblMore = simRoot.getAttribute('data-lbl-more-cond') || 'more condition(s)';
+        var lblMore = simRoot.getAttribute('data-lbl-more-cond') || '';
         var lblShow = '+ ' + remaining + ' ' + lblMore;
-        var lblHide = simRoot.getAttribute('data-lbl-less-cond') || '\u2212 show less';
+        var lblHide = simRoot.getAttribute('data-lbl-less-cond') || '';
 
         var btn = document.createElement('button');
         btn.type = 'button';

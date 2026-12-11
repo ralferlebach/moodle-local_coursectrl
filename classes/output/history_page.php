@@ -118,7 +118,10 @@ class history_page implements renderable, templatable {
                 $bid = (int) $item->batchid;
                 $eid = (int) $item->entityid;
                 $itemsbybatch[$bid][] = $item;
-                $allcmids[$eid] = $eid;
+                // Text batches also hold course and section items, whose ids are no cmids (#50).
+                if (($item->entitytype ?? 'cm') === 'cm') {
+                    $allcmids[$eid] = $eid;
+                }
             }
 
             // Query 2: CM name and modname for all entity ids.
@@ -188,7 +191,7 @@ class history_page implements renderable, templatable {
                     $result = $bitem->resultjson ? json_decode($bitem->resultjson, true) : [];
                     $changed = $result['changed'] ?? [];
                     $totalfieldchanges += count($changed);
-                    $cminfo  = $cminfobycmid[$eid] ?? [];
+                    $cminfo  = ($bitem->entitytype ?? 'cm') === 'cm' ? ($cminfobycmid[$eid] ?? []) : [];
                     $modname = $cminfo['modname'] ?? '';
                     $cmname  = $cminfo['name'] ?? '';
                     $cmurl   = $modname && $cmname
@@ -215,7 +218,22 @@ class history_page implements renderable, templatable {
                     ?? get_string('unknownuser', 'local_coursectrl');
 
                 $status = (string) $batch->status;
+                $shiftmodelabel = '';
+                if ((string) $batch->action === 'shift_dates') {
+                    $stored = json_decode((string) $batch->payloadjson, true);
+                    $recorded = \local_coursectrl\local\shift\shift_plan::recorded_mode(is_array($stored) ? $stored : []);
+                    $shiftmodelabel = get_string('shift_lbl_mode_' . $recorded['mode'], 'local_coursectrl')
+                        . ($recorded['timezone'] !== null
+                            ? ' · ' . get_string('shift_timezone_info', 'local_coursectrl', $recorded['timezone']) : '')
+                        . ($recorded['legacy'] ? ' ' . get_string('history_mode_legacy', 'local_coursectrl') : '');
+                }
+                // Calendar refreshes still waiting for their retry, or recovered by it (#53).
+                $calendarentries = \local_coursectrl\local\calendar\calendar_refresh::recorded($batch);
+                $calendarpending = \local_coursectrl\local\calendar\calendar_refresh::pending_count($batch);
                 $rows[] = [
+                    'shiftmodelabel'   => $shiftmodelabel,
+                    'calendarpending'  => $calendarpending > 0,
+                    'calendarrecovered' => $calendarpending === 0 && !empty($calendarentries),
                     'batchid'          => (int) $batch->id,
                     'action'           => (string) $batch->action,
                     'actionlabel'      => get_string('action_' . $batch->action, 'local_coursectrl', null, true)

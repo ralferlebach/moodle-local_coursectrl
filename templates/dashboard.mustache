@@ -28,42 +28,63 @@
     * haserrormore, haswarningmore, hasnoticemore, errormore, warningmore, noticemore
     * checksurl, deepanalysisurl, timelineurl, textreviewurl
     * hasupcomingdates, upcomingdates [{cmname,cmurl,modname,field,timeformatted}]
+    * texthitsstate (unscanned|empty|hits|stale|failed) with flags texthitsunscanned, texthitsempty,
+      texthitsstale, texthitsfailed
     * hastexthits, texthitsscanned, texthits [{matchedtext,normalizedvalue,hasnormalized,cmname,cmurl,fieldname,hascm}]
     * showinventory, isinventoryadmin, hassections, sections (array)
+    * hassectionerrors, sectionerrors [{label}]: sections that failed to build
+    * hasdatagaps, datagapmessage: activity types or calendars whose data is missing
+    * calendartruncated: the calendar shows only part of the course range
 
     Example context (json):
     {"courseid":2,"sectioncount":3,"cmcount":12,"textcount":4,
      "hasproblems":false,"hasupcomingdates":false,"hastexthits":false,
-     "showinventory":false}
+     "showinventory":false,
+     "hassectionerrors":true,"sectionerrors":[{"label":"Calendar"}],
+     "hasdatagaps":true,"datagapmessage":"Dates of mod_quiz could not be read."}
 }}
 
 <div class="local-coursectrl-dashboard" data-region="local_coursectrl-dashboard"
      data-courseid="{{courseid}}"
-     data-texthitsscanned="{{#texthitsscanned}}1{{/texthitsscanned}}{{^texthitsscanned}}0{{/texthitsscanned}}">
+     data-texthitsscanned="{{#texthitsscanned}}1{{/texthitsscanned}}{{^texthitsscanned}}0{{/texthitsscanned}}"
+     data-label-scanfailed="{{#str}}dashboard_texthits_failed, local_coursectrl{{/str}}">
+
+  {{! ── 0. Error boundaries: parts that could not be built (Local #73) ──── }}
+  {{#hassectionerrors}}
+  <div class="alert alert-warning" role="alert" data-region="local_coursectrl-dashboard-sectionerrors">
+    <p class="mb-1">{{#str}}dashboard_section_failed, local_coursectrl{{/str}}</p>
+    <ul class="mb-0">
+      {{#sectionerrors}}<li>{{label}}</li>{{/sectionerrors}}
+    </ul>
+  </div>
+  {{/hassectionerrors}}
+  {{#hasdatagaps}}
+  <div class="alert alert-info" role="status" data-region="local_coursectrl-dashboard-datagaps">{{datagapmessage}}</div>
+  {{/hasdatagaps}}
 
   {{! ── 1. Stat tiles ──────────────────────────────────────────────────── }}
   <div class="row g-2 mb-3">
     <div class="col-6 col-md-3">
-      <div class="card text-center h-100"><div class="card-body py-2">
+      <div class="card text-center h-100" data-region="local_coursectrl-dashboard-tile"><div class="card-body py-2">
         <div class="h4 mb-0">{{sectioncount}}</div>
         <div class="text-muted small">{{#str}}dashboard_sections, local_coursectrl{{/str}}</div>
       </div></div>
     </div>
     <div class="col-6 col-md-3">
-      <div class="card text-center h-100"><div class="card-body py-2">
+      <div class="card text-center h-100" data-region="local_coursectrl-dashboard-tile"><div class="card-body py-2">
         <div class="h4 mb-0">{{cmcount}}</div>
         <div class="text-muted small">{{#str}}dashboard_activities, local_coursectrl{{/str}}</div>
       </div></div>
     </div>
     <div class="col-6 col-md-3">
-      <div class="card text-center h-100"><div class="card-body py-2">
+      <div class="card text-center h-100" data-region="local_coursectrl-dashboard-tile"><div class="card-body py-2">
         <div class="h4 mb-0">{{textcount}}</div>
         <div class="text-muted small">{{#str}}dashboard_texts, local_coursectrl{{/str}}</div>
       </div></div>
     </div>
     <div class="col-6 col-md-3">
       <a href="{{checksurl}}" class="text-decoration-none">
-        <div class="card text-center h-100{{#hasproblems}} border-danger{{/hasproblems}}">
+        <div class="card text-center h-100{{#hasproblems}} border-danger{{/hasproblems}}" data-region="local_coursectrl-dashboard-tile">
           <div class="card-body py-2">
             <div class="h4 mb-0{{#hasproblems}} text-danger{{/hasproblems}}">{{totalproblems}}</div>
             <div class="text-muted small">{{#str}}dashboard_warnings, local_coursectrl{{/str}}</div>
@@ -90,6 +111,9 @@
     </button>
     <div class="local_coursectrl_calblock{{^showcalendar}} d-none{{/showcalendar}}"
          data-region="local_coursectrl-calwrapper">
+      {{#calendartruncated}}
+      <p class="small text-muted mb-1">{{#str}}calendar_truncated, local_coursectrl, {{calendarmaxmonths}}{{/str}}</p>
+      {{/calendartruncated}}
       <div class="d-flex flex-nowrap overflow-auto gap-2 pb-1"
            data-region="local_coursectrl-calrow"
            style="-webkit-overflow-scrolling:touch">
@@ -282,11 +306,14 @@
         </ul>
         {{/hastexthits}}
         {{^hastexthits}}
-        <div class="card-body py-2 small text-muted">
-          {{#texthitsscanned}}{{#str}}no_dates_found, local_coursectrl{{/str}}{{/texthitsscanned}}
-          {{^texthitsscanned}}{{#str}}dashboard_texthits_none, local_coursectrl{{/str}}{{/texthitsscanned}}
+        <div class="card-body py-2 small text-muted" data-region="local_coursectrl-texthits-state" data-state="{{texthitsstate}}">
+          {{#texthitsempty}}{{#str}}dashboard_texthits_empty, local_coursectrl{{/str}}{{/texthitsempty}}
+          {{#texthitsunscanned}}{{#str}}dashboard_texthits_none, local_coursectrl{{/str}}{{/texthitsunscanned}}
+          {{#texthitsstale}}{{#str}}dashboard_texthits_stale, local_coursectrl{{/str}}{{/texthitsstale}}
+          {{#texthitsfailed}}{{#str}}dashboard_texthits_failed, local_coursectrl{{/str}}{{/texthitsfailed}}
         </div>
         {{/hastexthits}}
+        <div class="px-2 small" data-region="local_coursectrl-texthits-status" role="status"></div>
         <div class="card-footer py-2">
           <a href="{{textreviewurl}}" class="btn btn-sm btn-outline-primary">
             <i class="fa fa-pen fa-fw me-1"></i>
@@ -315,7 +342,7 @@
         {{#hasname}}<span class="text-muted ms-2">{{name}}</span>{{/hasname}}
       </span>
       <span>
-        {{^visible}}<span class="badge bg-secondary me-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
+        {{^visible}}<span class="badge cc-badge-secondary me-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
         <span class="badge bg-light border text-muted">{{cmcount}}</span>
       </span>
     </div>
@@ -328,14 +355,14 @@
             {{#haswarnings}}{{#warnings}}<span title="{{message}}">{{icon}}</span> {{/warnings}}{{/haswarnings}}
             {{#pix}}monologo, mod_{{modname}}, {{modname}}{{/pix}}
             <a href="{{activityurl}}" class="fw-semibold">{{name}}</a>
-            {{^visible}}<span class="badge bg-secondary ms-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
+            {{^visible}}<span class="badge cc-badge-secondary ms-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
           </div>
           <a href="{{editurl}}" class="btn btn-outline-secondary btn-sm py-0 px-1"
              title="{{#str}}edit{{/str}}">{{#pix}}t/edit, core{{/pix}}</a>
         </div>
         <div class="small text-muted">
           {{#hasdates}}{{#dates}}<span class="me-2{{#ispast}} text-decoration-line-through{{/ispast}}"><strong>{{field}}</strong> {{formatted}}</span>{{/dates}}{{/hasdates}}
-          {{#hascompletion}}<span class="badge bg-info me-1">{{completionlabel}}</span>{{/hascompletion}}
+          {{#hascompletion}}<span class="badge cc-badge-info me-1">{{completionlabel}}</span>{{/hascompletion}}
           {{#hasprerequisites}}<span class="me-1">{{#str}}dashboard_requires, local_coursectrl{{/str}}</span>{{#prerequisites}}<a href="{{anchor}}" class="badge bg-light border text-dark me-1">⬆ {{name}}</a>{{/prerequisites}}{{/hasprerequisites}}
           {{#hasdependents}}<span class="me-1">{{#str}}dashboard_unlocks, local_coursectrl{{/str}}</span>{{#dependents}}<a href="{{anchor}}" class="badge bg-light border text-dark me-1">⬇ {{name}}</a>{{/dependents}}{{/hasdependents}}
         </div>

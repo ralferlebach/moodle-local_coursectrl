@@ -65,18 +65,18 @@
                 <dd class="col-sm-9">{{summary_total}}</dd>
                 <dt class="col-sm-3">{{#str}}result_col_success, local_coursectrl{{/str}}</dt>
                 <dd class="col-sm-9">
-                    <span class="badge badge-success">{{summary_success}}</span>
+                    <span class="badge cc-badge-success">{{summary_success}}</span>
                 </dd>
                 {{#summary_skipped}}
                     <dt class="col-sm-3">{{#str}}preview_skipped, local_coursectrl{{/str}}</dt>
                     <dd class="col-sm-9">
-                        <span class="badge badge-warning">{{summary_skipped}}</span>
+                        <span class="badge cc-badge-warning">{{summary_skipped}}</span>
                     </dd>
                 {{/summary_skipped}}
                 {{#summary_error}}
                     <dt class="col-sm-3">{{#str}}result_col_error, local_coursectrl{{/str}}</dt>
                     <dd class="col-sm-9">
-                        <span class="badge badge-danger">{{summary_error}}</span>
+                        <span class="badge cc-badge-danger">{{summary_error}}</span>
                     </dd>
                 {{/summary_error}}
             </dl>

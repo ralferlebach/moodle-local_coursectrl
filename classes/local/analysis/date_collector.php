@@ -30,6 +30,8 @@
  */
 
 namespace local_coursectrl\local\analysis;
+
+use local_coursectrl\local\shift\availability_dates;
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\entity\cm_item;
 use local_coursectrl\manager\registry;
@@ -43,6 +45,9 @@ class date_collector {
 
     /** @var availability_parser */
     private availability_parser $availparser;
+
+    /** @var array<string, string> Components whose adapter failed in the last collect(), with the error. */
+    private array $failures = [];
 
     /**
      * Constructor.
@@ -72,6 +77,7 @@ class date_collector {
      * @return array[] Chronologically sorted list of date entries.
      */
     public function collect(array $cms): array {
+        $this->failures = [];
         $entries = [];
 
         foreach ($cms as $cm) {
@@ -89,26 +95,24 @@ class date_collector {
                 ];
             }
 
-            // Availability date conditions.
-            $dateconditions = $this->availparser->get_date_conditions($cm->availability);
-            foreach ($dateconditions as $i => $cond) {
-                if ($cond['timestamp'] > 0) {
-                    $direction = $cond['direction'] === '>=' ? 'from' : 'until';
-                    $entries[] = [
-                        'cmid' => $cm->id,
-                        'name' => $cm->name,
-                        'modname' => $cm->modname,
-                        'component' => $cm->get_component(),
-                        'field' => 'availability_' . $direction . '_' . $i,
-                        'fieldlabel' => field_label_resolver::resolve(
-                            'availability_' . $direction,
-                            '',
-                            'cm'
-                        ) . ($i > 0 ? ' (#' . $i . ')' : ''),
-                        'timestamp' => $cond['timestamp'],
-                        'source' => 'availability',
-                    ];
-                }
+            // Availability date conditions, keyed exactly like preview and execution (#42): a
+            // condition without date is not counted, so a key always names the same condition.
+            foreach (availability_dates::list($cm->availability) as $field => $timestamp) {
+                $i = (int) substr($field, strrpos($field, '_') + 1);
+                $entries[] = [
+                    'cmid' => $cm->id,
+                    'name' => $cm->name,
+                    'modname' => $cm->modname,
+                    'component' => $cm->get_component(),
+                    'field' => $field,
+                    'fieldlabel' => field_label_resolver::resolve(
+                        substr($field, 0, strrpos($field, '_')),
+                        '',
+                        'cm'
+                    ) . ($i > 0 ? ' (#' . $i . ')' : ''),
+                    'timestamp' => $timestamp,
+                    'source' => 'availability',
+                ];
             }
         }
 
@@ -133,7 +137,16 @@ class date_collector {
             try {
                 $descriptions = $adapter->describe_instances($cmids);
             } catch (\Throwable $e) {
-                // Adapter bulk call failed; skip this component gracefully.
+                // Keep the other components' dates, but never hide the gap (Local #76).
+                if (\local_coursectrl\local\error_policy::is_critical($e)) {
+                    throw $e;
+                }
+                $this->failures[$component] = \local_coursectrl\local\error_policy::describe($e);
+                debugging(
+                    'local_coursectrl date_collector: adapter for ' . $component . ' failed: '
+                        . \local_coursectrl\local\error_policy::describe($e),
+                    DEBUG_DEVELOPER
+                );
                 continue;
             }
             foreach ($cmids as $cmid) {
@@ -167,7 +180,7 @@ class date_collector {
     }
 
     /**
-     * Collect and group entries by day (Y-m-d).
+     * Collect and group entries by day (Y-m-d) in the current user's time zone.
      *
      * @param cm_item[] $cms Keyed by cmid.
      * @return array<string, array[]> Keyed by 'Y-m-d' date string.
@@ -175,8 +188,9 @@ class date_collector {
     public function collect_grouped_by_day(array $cms): array {
         $entries = $this->collect($cms);
         $grouped = [];
+        $usertz = \core_date::get_user_timezone_object();
         foreach ($entries as $entry) {
-            $day = date('Y-m-d', $entry['timestamp']);
+            $day = (new \DateTimeImmutable('@' . (int) $entry['timestamp']))->setTimezone($usertz)->format('Y-m-d');
             $grouped[$day][] = $entry;
         }
         return $grouped;
@@ -195,5 +209,17 @@ class date_collector {
             $grouped[$entry['cmid']][] = $entry;
         }
         return $grouped;
+    }
+
+    /**
+     * Components whose adapter failed during the last collect().
+     *
+     * Their dates are missing from the result; callers can tell the user instead of
+     * presenting an incomplete list as complete.
+     *
+     * @return array<string, string> Error class (and code) keyed by component.
+     */
+    public function get_failures(): array {
+        return $this->failures;
     }
 }

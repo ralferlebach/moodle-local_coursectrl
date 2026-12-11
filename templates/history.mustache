@@ -80,7 +80,16 @@
       <div class="d-flex align-items-center justify-content-between gap-2">
         <div class="flex-fill min-width-0">
           <span class="fw-semibold">{{actionlabel}}</span>
-          <span class="badge {{#rolledback}}bg-secondary{{/rolledback}}{{^rolledback}}bg-light text-dark border{{/rolledback}} ms-1">
+          {{#calendarpending}}
+          <span class="badge cc-badge-warning ms-1" data-region="local_coursectrl-history-calendar">{{#str}} history_calendar_pending, local_coursectrl {{/str}}</span>
+          {{/calendarpending}}
+          {{#calendarrecovered}}
+          <span class="badge bg-light text-dark border ms-1" data-region="local_coursectrl-history-calendar">{{#str}} history_calendar_recovered, local_coursectrl {{/str}}</span>
+          {{/calendarrecovered}}
+          {{#shiftmodelabel}}
+          <span class="small text-muted ms-1" data-region="local_coursectrl-history-shiftmode">{{shiftmodelabel}}</span>
+          {{/shiftmodelabel}}
+          <span class="badge {{#rolledback}}cc-badge-secondary{{/rolledback}}{{^rolledback}}bg-light text-dark border{{/rolledback}} ms-1">
             {{status}}
           </span>
           <span class="text-muted small ms-2">

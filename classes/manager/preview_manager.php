@@ -46,6 +46,7 @@
 
 namespace local_coursectrl\manager;
 
+use local_coursectrl\local\shift\shift_plan;
 use local_coursectrl\local\analysis\date_collector;
 use local_coursectrl\local\contract\activity_adapter;
 use local_coursectrl\local\dto\shift_target;
@@ -57,6 +58,9 @@ use local_coursectrl\local\dto\validation_result;
  * Aggregates adapter previews for a course-wide bulk action.
  */
 class preview_manager {
+    /** @var shift_plan|null Validated plan of the previewed shift. */
+    private ?shift_plan $plan = null;
+
     /** @var registry Adapter registry used to look up activity adapters. */
     private registry $registry;
 
@@ -102,6 +106,21 @@ class preview_manager {
      * @return array
      */
     public function build(int $courseid, string $action, array $payload, array $cmids = []): array {
+        // Same strict delta validation as the execution (#42, #43).
+        // An invalid delta is reported per activity by the adapters; course-module level
+        // targets are not previewed with it at all.
+        $this->plan = null;
+        if ($action === 'shift_dates') {
+            try {
+                $this->plan = shift_plan::for_request($payload);
+                // The preview returns the pinned payload; execution sends mode and zone back (#44).
+                $payload = $this->plan->pin_payload($payload);
+            } catch (\moodle_exception $e) {
+                if (!empty($payload['targets'])) {
+                    return $this->invalid_delta_result($courseid, $action, $payload, $e->errorcode);
+                }
+            }
+        }
         // Targets-based path: delegate when payload carries structured targets.
         if (!empty($payload['targets'])) {
             $targets = [];
@@ -342,6 +361,14 @@ class preview_manager {
                     $rawfields
                 );
             }
+            foreach ($preview['errors'] ?? [] as $error) {
+                $errors[] = [
+                    'cmid'      => (int) ($error['cmid'] ?? 0),
+                    'component' => $group['component'],
+                    'code'      => $error['code'] ?? 'preview_failed',
+                    'message'   => $error['message'] ?? '',
+                ];
+            }
         }
 
         // Preview CM-level targets (completionexpected, availability dates).
@@ -434,7 +461,7 @@ class preview_manager {
             $oldval = (int) $cm->completionexpected;
             $previewfields['completionexpected'] = [
                 'old'     => $oldval,
-                'new'     => $oldval + $delta,
+                'new'     => $this->shifted($oldval, $delta),
                 'shifted' => $delta !== 0,
             ];
         }
@@ -446,7 +473,7 @@ class preview_manager {
                 $this->collect_availability_dates($avail, $dates, $delta);
                 foreach ($dates as $desc) {
                     // Filter to only the explicitly targeted availability fields.
-                    if (!empty($availfields) && !in_array($desc['field'], $availfields, true)) {
+                    if (!in_array($desc['field'], $availfields, true)) {
                         continue;
                     }
                     // Key by field name so preview_bulk_action resolves the label correctly.
@@ -502,7 +529,7 @@ class preview_manager {
                     'availability'
                 ),
                 'old'     => $oldval,
-                'new'     => $oldval + $delta,
+                'new'     => $this->shifted($oldval, $delta),
                 'shifted' => $delta !== 0,
             ];
             $idx++;
@@ -613,5 +640,46 @@ class preview_manager {
         }
         sort($result, SORT_NUMERIC);
         return $result;
+    }
+
+    /**
+     * Shift one course-module level timestamp with the preview's plan.
+     *
+     * @param int $old   Current timestamp.
+     * @param int $delta Delta in seconds (used only without a plan).
+     * @return int
+     */
+    private function shifted(int $old, int $delta): int {
+        return $this->plan !== null ? $this->plan->shift($old) : $old + $delta;
+    }
+
+    /**
+     * Result envelope for a targets preview with an invalid delta.
+     *
+     * @param int    $courseid Course id.
+     * @param string $action   Action.
+     * @param array  $payload  Payload with targets.
+     * @param string $code     Error code (invalid_delta, invalid_shiftmode or invalid_timezone).
+     * @return array
+     */
+    private function invalid_delta_result(int $courseid, string $action, array $payload, string $code): array {
+        $cmids = [];
+        foreach ($payload['targets'] as $t) {
+            $cmids[] = shift_target::from_array($t)->get_cmid();
+        }
+        $cmids = $this->filter_cmids_to_course($courseid, array_values(array_unique($cmids)));
+        $errors = array_map(fn (int $cmid) => [
+            'cmid' => $cmid, 'component' => '', 'code' => $code, 'message' => '',
+        ], $cmids);
+        return [
+            'action'  => $action,
+            'payload' => $payload,
+            'changes' => [],
+            'skipped' => [],
+            'errors'  => $errors,
+            'summary' => [
+                'total' => count($cmids), 'changes' => 0, 'fieldcount' => 0, 'skipped' => 0, 'errors' => count($errors),
+            ],
+        ];
     }
 }

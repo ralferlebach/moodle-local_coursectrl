@@ -36,6 +36,16 @@ $tasks = [
         'disabled'  => 0,
     ],
     [
+        'classname' => \local_coursectrl\task\send_reminders::class,
+        'blocking'  => 0,
+        'minute'    => '*/10',
+        'hour'      => '*',
+        'day'       => '*',
+        'month'     => '*',
+        'dayofweek' => '*',
+        'disabled'  => 0,
+    ],
+    [
         'classname' => \local_coursectrl\task\warm_calendar_cache::class,
         'blocking'  => 0,
         'minute'    => '30',

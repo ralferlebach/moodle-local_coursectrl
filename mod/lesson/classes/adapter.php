@@ -24,8 +24,8 @@
 
 namespace coursectrlmod_lesson;
 
-use local_coursectrl\local\contract\batch_attempts_provider;
 use local_coursectrl\local\contract\abstract_activity_adapter;
+use local_coursectrl\local\contract\recovery_facts;
 use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\local\contract\check_helper;
 use local_coursectrl\local\contract\shift_dates_executor;
@@ -33,7 +33,7 @@ use local_coursectrl\local\contract\shift_dates_executor;
 /**
  * Activity adapter wrapping mod_lesson.
  */
-class adapter extends abstract_activity_adapter implements batch_attempts_provider, recovery_provider {
+class adapter extends abstract_activity_adapter implements recovery_provider {
     use shift_dates_executor;
     use check_helper;
 
@@ -232,74 +232,73 @@ class adapter extends abstract_activity_adapter implements batch_attempts_provid
     }
 
     /**
-     * Lesson retakes: retake = 0 allows a single attempt.
+     * Retry facts: retakes and time window with user and group overrides.
      *
-     * @param int $cmid Course module id.
-     * @return array
+     * @param int[] $cmids Course module ids.
+     * @param int|null $userid Learner, null for the structural policy.
+     * @param int $now Time base.
+     * @return array[]
      */
-    public function get_recovery_policy(int $cmid): array {
+    public function get_recovery_facts(array $cmids, ?int $userid, int $now): array {
         global $DB;
-        $row = $DB->get_record_sql(
-            "SELECT l.retake, l.usemaxgrade
-               FROM {course_modules} cm
-               JOIN {lesson} l ON l.id = cm.instance
-              WHERE cm.id = :cmid",
-            ['cmid' => $cmid]
-        );
-        if (!$row) {
-            return ['attempts_allowed' => null, 'reopen' => self::REOPEN_NONE, 'grade_method' => null];
-        }
-        return [
-            'attempts_allowed' => empty($row->retake) ? 1 : 0,
-            'reopen' => self::REOPEN_NONE,
-            'grade_method' => empty($row->usemaxgrade) ? 'average' : 'highest',
-        ];
-    }
-
-    /**
-     * Completed lesson attempts of a user.
-     *
-     * @param int $cmid Course module id.
-     * @param int $userid User id.
-     * @return int|null
-     */
-    public function count_attempts(int $cmid, int $userid): ?int {
-        global $DB;
-        return (int) $DB->count_records_sql(
-            "SELECT COUNT(1)
-               FROM {course_modules} cm
-               JOIN {lesson_grades} g ON g.lessonid = cm.instance
-              WHERE cm.id = :cmid AND g.userid = :userid AND g.completed > 0",
-            ['cmid' => $cmid, 'userid' => $userid]
-        );
-    }
-
-    /**
-     * Attempts of a user for several activities in one query.
-     *
-     * @param int[] $cmids  Course module ids.
-     * @param int   $userid User id.
-     * @return array<int, int>
-     */
-    public function count_attempts_batch(array $cmids, int $userid): array {
-        global $DB;
-        if (empty($cmids)) {
+        if (!$cmids) {
             return [];
         }
         [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
-        $params['userid'] = $userid;
         $rows = $DB->get_records_sql(
-            "SELECT cm.id, COUNT(g.id) AS attempts
+            "SELECT cm.id AS cmid, l.id, l.course, l.retake, l.usemaxgrade, l.available, l.deadline, l.timelimit
                FROM {course_modules} cm
-          LEFT JOIN {lesson_grades} g ON g.lessonid = cm.instance AND g.userid = :userid AND g.completed > 0
-              WHERE cm.id $insql
-           GROUP BY cm.id",
+               JOIN {lesson} l ON l.id = cm.instance
+              WHERE cm.id $insql",
             $params
         );
-        $out = [];
-        foreach ($rows as $row) {
-            $out[(int) $row->id] = (int) $row->attempts;
+        $overrides = [];
+        $attempts = [];
+        if ($userid !== null && $rows) {
+            $ids = array_map(fn ($row) => (int) $row->id, array_values($rows));
+            $overrides = recovery_facts::overrides(
+                'lesson_overrides',
+                'lessonid',
+                $ids,
+                (int) reset($rows)->course,
+                $userid
+            );
+            [$lessonsql, $lessonparams] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED);
+            $attempts = $DB->get_records_sql_menu(
+                "SELECT lessonid, COUNT(1)
+                   FROM {lesson_grades}
+                  WHERE lessonid $lessonsql AND userid = :userid AND completed > 0
+               GROUP BY lessonid",
+                $lessonparams + ['userid' => $userid]
+            );
         }
-        return $out;
+        $facts = [];
+        foreach ($rows as $cmid => $lesson) {
+            $own = $overrides[(int) $lesson->id] ?? [];
+            $retake = recovery_facts::effective($own, 'retake', (int) $lesson->retake);
+            if (
+                $retake === 0 && array_filter($own, fn ($row) => empty($row->userid) && !empty($row->retake))
+                    && !array_filter($own, fn ($row) => !empty($row->userid) && $row->retake !== null)
+            ) {
+                // For this switch 1 is the generous value: one group that may retake is enough.
+                $retake = 1;
+            }
+            $fact = [
+                // The lesson's maxattempts counts tries per question, not runs of the lesson.
+                'attempts_allowed' => $retake ? 0 : 1,
+                'grade_method' => empty($lesson->usemaxgrade) ? 'average' : 'highest',
+                'deadline' => recovery_facts::effective($own, 'deadline', (int) $lesson->deadline) ?: null,
+                'timelimit' => recovery_facts::effective($own, 'timelimit', (int) $lesson->timelimit) ?: null,
+            ];
+            if ($userid !== null) {
+                $fact += recovery_facts::window(
+                    recovery_facts::effective($own, 'available', (int) $lesson->available, true),
+                    recovery_facts::effective($own, 'deadline', (int) $lesson->deadline),
+                    $now
+                ) + ['attempts_used' => (int) ($attempts[$lesson->id] ?? 0)];
+            }
+            $facts[(int) $cmid] = recovery_facts::make($fact);
+        }
+        return $facts;
     }
 }

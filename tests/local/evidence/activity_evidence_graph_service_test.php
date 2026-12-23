@@ -46,7 +46,6 @@ final class activity_evidence_graph_service_test extends \advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
-        recovery::reset_caches();
         $this->course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $this->setAdminUser();
     }
@@ -313,12 +312,13 @@ final class activity_evidence_graph_service_test extends \advanced_testcase {
 
         // An unknown module type is never "finally failed".
         $this->assertSame(recovery::UNKNOWN, recovery::assess(
-            999999,
-            ['grade_enabled' => true, 'has_pass_grade' => true,
-            'gradepass_pct' => 50.0, 'requires_pass' => false],
+            ['grade_enabled' => true, 'has_pass_grade' => true, 'gradepass_pct' => 50.0, 'requires_pass' => false],
             3,
             10.0,
-            new hypothetical_profile_context(course_structure::load((int) $this->course->id), new learner_state())
+            false,
+            false,
+            null,
+            null
         )['status']);
     }
 

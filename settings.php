@@ -266,6 +266,64 @@ if ($hassiteconfig) {
     $setting->set_updatedcallback('local_coursectrl_calendar_settings_changed');
     $settings->add($setting);
 
+    $settings->add(new admin_setting_configcheckbox(
+        'local_coursectrl/impactreport',
+        get_string('settings_impactreport', 'local_coursectrl'),
+        get_string('settings_impactreport_desc', 'local_coursectrl'),
+        1
+    ));
+
+    // Learner tips: signals that may influence the order (Learn Tip #5).
+    $settings->add(new admin_setting_heading(
+        'local_coursectrl/learner_heading',
+        get_string('settings_learner_heading', 'local_coursectrl'),
+        get_string('settings_learner_desc', 'local_coursectrl')
+    ));
+    $settings->add(new admin_setting_configmulticheckbox(
+        'local_coursectrl/learnersignals',
+        get_string('settings_learnersignals', 'local_coursectrl'),
+        get_string('settings_learnersignals_desc', 'local_coursectrl'),
+        ['competency' => 1, 'badge' => 1, 'plugins' => 1],
+        [
+            'competency' => get_string('settings_learnersignals_competency', 'local_coursectrl'),
+            'badge' => get_string('settings_learnersignals_badge', 'local_coursectrl'),
+            'plugins' => get_string('settings_learnersignals_plugins', 'local_coursectrl'),
+        ]
+    ));
+
+    $settings->add(new admin_setting_configtext(
+        'local_coursectrl/reminderleads',
+        get_string('settings_reminderleads', 'local_coursectrl'),
+        get_string('settings_reminderleads_desc', 'local_coursectrl'),
+        '24,3',
+        '/^\s*\d{1,3}(\s*,\s*\d{1,3})*\s*$/'
+    ));
+
+    // The institution's own answer to "are we free on this day?" (day_context, #59).
+    $settings->add(new admin_setting_heading(
+        'local_coursectrl/institution_heading',
+        get_string('settings_institution_heading', 'local_coursectrl'),
+        get_string('settings_institution_desc', 'local_coursectrl')
+    ));
+    $daytypes = [];
+    foreach (['public_holiday', 'institution_closed', 'lecture_free', 'exam_period', 'school_holiday'] as $daytype) {
+        $daytypes[$daytype] = get_string('daytype_' . $daytype, 'local_coursectrl');
+    }
+    $settings->add(new admin_setting_configmulticheckbox(
+        'local_coursectrl/institution_freetypes',
+        get_string('settings_institution_freetypes', 'local_coursectrl'),
+        get_string('settings_institution_freetypes_desc', 'local_coursectrl'),
+        ['public_holiday' => 1, 'institution_closed' => 1],
+        $daytypes
+    ));
+    $settings->add(new admin_setting_configselect(
+        'local_coursectrl/institution_timezone',
+        get_string('settings_institution_timezone', 'local_coursectrl'),
+        get_string('settings_institution_timezone_desc', 'local_coursectrl'),
+        '99',
+        core_date::get_list_of_timezones(null, true)
+    ));
+
     // Manual free days provider.
     $settings->add(new admin_setting_heading(
         'local_coursectrl/calmanual_heading',
@@ -311,7 +369,6 @@ if ($hassiteconfig) {
         [
             'site'     => get_string('settings_calmoodlecal_eventtype_site', 'local_coursectrl'),
             'category' => get_string('settings_calmoodlecal_eventtype_category', 'local_coursectrl'),
-            'user'     => get_string('settings_calmoodlecal_eventtype_user', 'local_coursectrl'),
         ]
     );
     $setting->set_updatedcallback('local_coursectrl_calendar_settings_changed');

@@ -79,6 +79,11 @@ class batch extends persistent {
                 'null'    => NULL_ALLOWED,
                 'default' => null,
             ],
+            'impactjson' => [
+                'type'    => PARAM_RAW,
+                'null'    => NULL_ALLOWED,
+                'default' => null,
+            ],
             'status' => [
                 'type'    => PARAM_ALPHANUMEXT,
                 'default' => self::STATUS_PENDING,

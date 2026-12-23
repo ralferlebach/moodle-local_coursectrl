@@ -4,8 +4,8 @@
 # One workflow for every purpose of this repository: profile "dev" for development and pull
 # requests into it, profile "full" for main, release tags and pull requests into main. The
 # Moodle/PHP/DB cells live in .github/ci-matrix.json. Siblings are fetched from development
-# (else main), third-party modules from a branch per Moodle release; no commit pins. Moodle
-# checks the declared dependencies at install. Feature branches are tested
+# (main only when development does not exist); third-party test modules from checked exact
+# commits. Moodle checks the declared dependencies at install. Feature branches are tested
 # through their pull request, so no commit runs twice in the same context. No schedules.
 ##############################################################################
 
@@ -169,7 +169,7 @@ jobs:
             if [[ -e "plugin/$path" ]]; then echo "::error::stale file still present: $path"; rc=1; fi
           done < plugin/db/removed_files.txt
           exit "$rc"
-      - name: Fetch siblings (development, else main)
+      - name: Fetch siblings (development; main only if development is missing)
         id: fetch
         if: ${{ always() }}
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins" --siblings-only
@@ -524,7 +524,7 @@ jobs:
           node-version: '22'
       - name: Check out Moodle
         run: git clone --depth 1 --branch "$MOODLE_BRANCH" https://github.com/moodle/moodle.git moodle
-      - name: Fetch siblings (development, else main)
+      - name: Fetch siblings (development; main only if development is missing)
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" extra-plugins --siblings-only
       - name: Copy plugin and siblings into Moodle
         run: |
@@ -583,7 +583,8 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    # Release profile only: what the distributed ZIP contains, and the family version lockstep.
+    # Release profile only: what the distributed ZIP contains. Family compatibility is Moodle's
+    # dependency check at install; there is no version-equality rule.
     name: Release checks
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.expected), 'release') }}
@@ -602,20 +603,6 @@ jobs:
             if ! grep -qE "$required" /tmp/files.txt; then echo "::error::missing in the release: $required"; rc=1; fi
           done
           exit "$rc"
-      - name: Family version lockstep (enforced on tags)
-        run: |
-          version_of() { grep -oE "plugin->version[[:space:]]*=[[:space:]]*[0-9]+" "$1" | grep -oE '[0-9]+$'; }
-          own=$(version_of version.php)
-          echo "local_coursectrl: $own"
-          rc=0
-          while IFS=$'\t' read -r name url; do
-            git clone --quiet --depth 1 --branch main "$url" "/tmp/$name"
-            v=$(version_of "/tmp/$name/version.php")
-            echo "$name@main $(git -C "/tmp/$name" rev-parse HEAD): $v"
-            if [[ "$v" != "$own" ]]; then rc=1; fi
-          done < <(jq -r '.siblings | to_entries[] | [.key, .value.repository] | @tsv' .github/coursectrl-family.json)
-          if [[ $rc -ne 0 && "$GITHUB_REF_TYPE" == "tag" ]]; then echo "::error::family versions differ on a release tag"; exit 1; fi
-          if [[ $rc -ne 0 ]]; then echo "::warning::family versions differ (allowed outside tags)"; fi
 
   ci-complete:
     # Stable aggregate check: fails on any failed or cancelled job and on a job of the profile

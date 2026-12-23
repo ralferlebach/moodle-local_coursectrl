@@ -29,6 +29,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\dto\shift_target;
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\analysis\calendar_grid_builder;
@@ -149,6 +150,7 @@ class timeline_page implements renderable, templatable {
                     'entries' => [],
                 ];
             }
+            $links[$entry['cmid']] ??= activity_links::for_cmid((int) $course->id, (int) $entry['cmid']);
             $daygroups[$daykey]['slots'][$timekey]['entries'][] = [
                 'cmid' => $entry['cmid'],
                 'name' => $entry['name'],
@@ -159,14 +161,10 @@ class timeline_page implements renderable, templatable {
                 'timestamp' => (int) $entry['timestamp'],
                 'source' => $entry['source'],
                 'deletable' => in_array($entry['source'], ['adapter', 'cm', 'availability'], true),
-                'activityurl' => (new \moodle_url(
-                    '/mod/' . $entry['modname'] . '/view.php',
-                    ['id' => $entry['cmid']]
-                ))->out(false),
-                'editurl' => (new \moodle_url(
-                    '/course/modedit.php',
-                    ['update' => $entry['cmid'], 'return' => 1]
-                ))->out(false),
+                'positionurl' => $links[$entry['cmid']]['position'],
+                'activityurl' => $links[$entry['cmid']]['view'],
+                'settingsurl' => $links[$entry['cmid']]['settings'],
+                'editurl' => $links[$entry['cmid']]['settings'],
                 'dashboardanchor' => (new \moodle_url(
                     '/local/coursectrl/index.php',
                     ['courseid' => $course->id]
@@ -205,6 +203,7 @@ class timeline_page implements renderable, templatable {
             'courseid' => $course->id,
             'coursefullname' => format_string($course->fullname),
             'sesskey' => sesskey(),
+            'requestkey' => random_string(32),
             // Shift-mode choice and the zone the plan will use (#44).
             'shiftmodeprefix' => 'coursectrl-shift',
             'shifttimezone' => \core_date::get_user_timezone(),
@@ -398,17 +397,14 @@ class timeline_page implements renderable, templatable {
             $hitentitytype = $hit->get('entitytype');
             $hitentityid   = (int) $hit->get('entityid');
             $hitcmname  = '';
-            $hitcmurl   = '';
+            $hitlinks   = ['position' => '', 'view' => '', 'settings' => ''];
             $hitmodname = '';
             if ($hitentitytype === 'cm') {
                 $cmobj = get_coursemodule_from_id('', $hitentityid, 0, false, IGNORE_MISSING);
                 if ($cmobj) {
                     $hitcmname  = $cmobj->name;
                     $hitmodname = $cmobj->modname;
-                    $hitcmurl   = (new \moodle_url(
-                        '/mod/' . $hitmodname . '/view.php',
-                        ['id' => $hitentityid]
-                    ))->out(false);
+                    $hitlinks   = activity_links::for_cmid((int) $cmobj->course, $hitentityid);
                 }
             }
             $rows[] = [
@@ -416,7 +412,9 @@ class timeline_page implements renderable, templatable {
                 'entitytype' => $hitentitytype,
                 'entityid' => $hitentityid,
                 'cmname'  => $hitcmname,
-                'cmurl'   => $hitcmurl,
+                'cmurl'   => $hitlinks['position'],
+                'viewurl' => $hitlinks['view'],
+                'settingsurl' => $hitlinks['settings'],
                 'modname' => $hitmodname,
                 'hascm'   => !empty($hitcmname),
                 'fieldname' => field_label_resolver::resolve(

@@ -39,6 +39,8 @@
 
 namespace local_coursectrl\local\dto;
 
+use local_coursectrl\local\strict_json;
+
 /**
  * Immutable DTO for one (cmid, source, field, timestamp) shift target.
  */
@@ -128,33 +130,52 @@ final class shift_target {
     }
 
     /**
-     * Parse a JSON string into an array of shift_target instances.
+     * Parse the 'targets' of a request strictly.
      *
-     * Entries that are missing the mandatory 'cmid' or 'field' keys are
-     * silently skipped. Returns an empty array when the JSON is malformed
-     * or does not decode to an array.
+     * Every entry needs a positive integer cmid and a field name. The field name decides the
+     * source; an entry that states another source is refused, so a request cannot route a field
+     * past the checks of its real source. Repeated entries are normalised to one.
      *
-     * @param string $json JSON-encoded array of target descriptors.
-     * @return self[]
+     * @param mixed $raw Decoded targets.
+     * @return self[] At least one target.
+     * @throws \moodle_exception invalid_targets
      */
-    public static function from_json_array(string $json): array {
-        $decoded = json_decode($json, true);
-        if (!is_array($decoded)) {
-            return [];
+    public static function parse_list($raw): array {
+        if (!is_array($raw) || !$raw || !array_is_list($raw)) {
+            throw new \moodle_exception('invalid_targets', 'local_coursectrl');
         }
         $targets = [];
-        foreach ($decoded as $item) {
-            if (!is_array($item)) {
-                continue;
+        foreach ($raw as $item) {
+            $cmid = is_array($item) ? ($item['cmid'] ?? null) : null;
+            $field = is_array($item) ? ($item['field'] ?? null) : null;
+            $source = is_array($item) ? ($item['source'] ?? '') : null;
+            $timestamp = is_array($item) ? ($item['timestamp'] ?? 0) : null;
+            $validcmid = is_int($cmid) || (is_string($cmid) && preg_match('/\A[1-9][0-9]{0,17}\z/', $cmid));
+            $validtime = is_int($timestamp) || (is_string($timestamp) && preg_match('/\A[0-9]{1,18}\z/', $timestamp));
+            if (
+                !$validcmid || (int) $cmid <= 0 || !$validtime
+                || !is_string($field) || !preg_match('/\A[a-z][a-z0-9_]*\z/', $field)
+                || ($source !== '' && $source !== self::resolve_source($field))
+            ) {
+                throw new \moodle_exception('invalid_targets', 'local_coursectrl');
             }
-            $cmid = (int) ($item['cmid'] ?? 0);
-            $field = (string) ($item['field'] ?? '');
-            if ($cmid <= 0 || $field === '') {
-                continue;
-            }
-            $targets[] = self::from_array($item);
+            $targets[$cmid . '/' . $field] = new self((int) $cmid, self::resolve_source($field), $field, (int) $timestamp);
         }
-        return $targets;
+        return array_values($targets);
+    }
+
+    /**
+     * Parse the JSON targets of a form post.
+     *
+     * An empty string means that the form sends no targets. Everything else must be a valid,
+     * non-empty list: malformed targets are refused and never read as "no restriction" (#42).
+     *
+     * @param string $json JSON-encoded array of target descriptors, or ''.
+     * @return self[]
+     * @throws \moodle_exception invalid_targets
+     */
+    public static function from_json_array(string $json): array {
+        return $json === '' ? [] : self::parse_list(strict_json::decode_array($json));
     }
 
     /**

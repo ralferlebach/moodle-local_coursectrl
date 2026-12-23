@@ -50,7 +50,6 @@ final class completion_model_test extends \advanced_testcase {
         }
         $this->resetAfterTest();
         $this->setAdminUser();
-        recovery::reset_caches();
         $this->course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
     }
 
@@ -84,6 +83,8 @@ final class completion_model_test extends \advanced_testcase {
             $data->criteria_grade = 1;
             $data->criteria_grade_value = $grade;
             (new \completion_criteria_grade())->update_config($data);
+            // The gradebook creates the course item on first use; reading the model never does.
+            \grade_item::fetch_course_item($this->course->id);
         }
         if ($self) {
             $data->criteria_self = 1;
@@ -228,7 +229,6 @@ final class completion_model_test extends \advanced_testcase {
      */
     private function finding_types(): array {
         rebuild_course_cache((int) $this->course->id, true);
-        recovery::reset_caches();
         $result = (new evidence_findings(course_structure::load((int) $this->course->id)))
             ->analyse([['groupids' => [], 'label' => 'none']], false, time());
         return array_column($result['findings'], 'type');

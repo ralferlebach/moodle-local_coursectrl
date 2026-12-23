@@ -404,4 +404,45 @@ final class calendar_grid_builder_test extends \advanced_testcase {
         $this->assertCount(calendar_grid_builder::MAX_MONTHS, $months);
         $this->assertSame([], $manager->get_failures());
     }
+
+    /**
+     * The calendar uses the days of the viewer, like the lists next to it, not those of the server.
+     *
+     * @dataProvider timezone_provider
+     * @param string $timezone Time zone of the viewer.
+     * @param string $day Day on which 2026-11-30 23:30 UTC falls there.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('timezone_provider')]
+    public function test_days_of_the_viewer(string $timezone, string $day): void {
+        $this->resetAfterTest();
+        $this->setTimezone('Europe/Berlin');
+        $this->setUser($this->getDataGenerator()->create_user(['timezone' => $timezone]));
+        $time = gmmktime(23, 30, 0, 11, 30, 2026);
+        $months = (new calendar_grid_builder())->build($time - 10 * DAYSECS, $time + 10 * DAYSECS, [$this->entry($time)], $time);
+        $found = [];
+        foreach ($months as $month) {
+            $this->assertSame(userdate(strtotime($month['monthkey'] . '-15'), '%B %Y'), $month['monthlabel']);
+            foreach ($month['weeks'] as $week) {
+                $this->assertCount(7, $week['days']);
+                foreach ($week['days'] as $cell) {
+                    if (!empty($cell['hasentries'])) {
+                        $found[] = [$cell['daykey'], $cell['istoday'], $cell['entries'][0]['time']];
+                        $this->assertTrue($month['iscurrentmonth']);
+                    }
+                }
+            }
+        }
+        $this->assertSame([[$day, true, userdate($time, '%H:%M', $timezone)]], $found);
+        $this->assertSame(userdate($time, '%Y-%m-%d', 99, false), $day);
+    }
+
+    /**
+     * Time zones on both sides of the server's.
+     *
+     * @return array[]
+     */
+    public static function timezone_provider(): array {
+        return ['west' => ['America/Los_Angeles', '2026-11-30'], 'server' => ['99', '2026-12-01'],
+            'east' => ['Pacific/Auckland', '2026-12-01']];
+    }
 }

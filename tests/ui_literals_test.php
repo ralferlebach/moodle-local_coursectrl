@@ -43,12 +43,22 @@ final class ui_literals_test extends \basic_testcase {
     }
 
     /**
+     * All templates of a plugin directory, subdirectories included.
+     *
+     * @param string $root Plugin directory.
+     * @return string[]
+     */
+    private static function templates(string $root): array {
+        return array_merge(glob($root . '/templates/*.mustache'), glob($root . '/templates/*/*.mustache'));
+    }
+
+    /**
      * Templates contain no visible text outside string helpers.
      */
     public function test_templates_have_no_literal_text(): void {
         $found = [];
         foreach (self::roots() as $root) {
-            foreach (glob($root . '/templates/*.mustache') as $file) {
+            foreach (self::templates($root) as $file) {
                 $text = file_get_contents($file);
                 $text = preg_replace('/\{\{!.*?\}\}/s', ' ', $text);
                 foreach (['js', 'str', 'cleanstr', 'pix'] as $helper) {
@@ -205,7 +215,7 @@ final class ui_literals_test extends \basic_testcase {
     public function test_template_attributes_and_inline_js_have_no_literal_text(): void {
         $found = [];
         foreach (self::roots() as $root) {
-            foreach (glob($root . '/templates/*.mustache') as $file) {
+            foreach (self::templates($root) as $file) {
                 $text = preg_replace('/\{\{!.*?\}\}/s', ' ', file_get_contents($file));
                 $pattern = '/\s(title|aria-label|aria-description|placeholder|alt|data-lbl-[a-z-]+|data-label-[a-z-]+|'
                     . 'data-err-[a-z-]+|data-msg-[a-z-]+)\s*=\s*"([^"]*)"/i';
@@ -259,5 +269,146 @@ final class ui_literals_test extends \basic_testcase {
             }
         }
         $this->assertSame([1, 2, 3, 4, 7, 8], $found);
+    }
+
+    /**
+     * Prose literals of a JavaScript source wherever they stand: a text kept in a variable, an array
+     * or an object reaches the page as surely as one assigned directly.
+     *
+     * @param string $js Source.
+     * @return array[] See js_literals().
+     */
+    private static function js_prose(string $js): array {
+        return array_values(array_filter(self::js_literals($js), function (array $literal): bool {
+            $text = trim(preg_replace('/<[^>]*>?/s', ' ', $literal['text']));
+            // Words after one another, starting like a sentence or label; class lists and selectors do not.
+            return preg_match('/^\p{Lu}[\p{L}\-]*[ ]+\p{L}/u', $text)
+                && !preg_match('/(?:Error|console\.\w+)\(\s*$/', $literal['before']);
+        }));
+    }
+
+    /**
+     * No indirect user-facing literal in the AMD sources (#39).
+     */
+    public function test_amd_sources_have_no_indirect_text(): void {
+        $found = [];
+        foreach (self::roots() as $root) {
+            foreach (glob($root . '/amd/src/*.js') as $file) {
+                foreach (self::js_prose(file_get_contents($file)) as $literal) {
+                    $found[] = basename($file) . ':' . $literal['line'] . ': ' . trim($literal['text']);
+                }
+            }
+        }
+        $this->assertSame([], $found, 'Indirect user-facing text in AMD sources');
+        $js = "var msg = 'Nothing selected yet';\nvar map = {a: 'btn btn-sm', b: 'Please wait'};\n"
+            . "throw new Error('Never shown here');\nvar s = 'Saved';";
+        $this->assertSame([1, 2], array_column(self::js_prose($js), 'line'));
+    }
+
+    /**
+     * Prose in a PHP source that can reach a page: inline HTML and string literals with words after
+     * one another, except arguments of calls whose text is for developers or administrators' logs.
+     *
+     * @param string $php Source.
+     * @return string[] "line: text".
+     */
+    private static function php_prose(string $php): array {
+        $internal = ['debugging', 'mtrace', 'error_log', 'header', 'external_value', 'external_single_structure',
+            'external_multiple_structure', 'external_function_parameters', 'coding_exception', 'moodle_exception',
+            'invalid_parameter_exception', 'invalidargumentexception', 'runtimeexception', 'unexpectedvalueexception',
+            'get_records_sql', 'get_record_sql', 'get_recordset_sql', 'get_field_sql', 'count_records_sql',
+            'record_exists_sql', 'execute', 'get_fieldset_sql', 'get_records_select', 'delete_records_select'];
+        $tokens = token_get_all($php);
+        $calls = [];
+        $name = '';
+        $line = 1;
+        $found = [];
+        foreach ($tokens as $token) {
+            [$id, $text] = is_array($token) ? $token : [null, $token];
+            $line = is_array($token) ? $token[2] : $line;
+            if ($id === T_WHITESPACE || $id === T_COMMENT || $id === T_DOC_COMMENT) {
+                continue;
+            }
+            if ($text === '(' || $text === '[' || $text === '{' || $id === T_CURLY_OPEN) {
+                $calls[] = $text === '(' ? strtolower(ltrim(strrchr('\\' . $name, '\\'), '\\')) : '';
+            } else if ($text === ')' || $text === ']' || $text === '}') {
+                array_pop($calls);
+            }
+            $name = in_array($id, [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true) ? $text : '';
+            if ($id === T_INLINE_HTML) {
+                $prose = (bool) preg_match('/\p{L}{2,}/u', strip_tags($text));
+            } else if ($id === T_CONSTANT_ENCAPSED_STRING || $id === T_ENCAPSED_AND_WHITESPACE) {
+                $prose = preg_match('/\p{L}{2,}[ ]+(?:\p{L}[ ]+)*\p{L}{2,}/u', strip_tags(stripcslashes($text)))
+                    // Class lists.
+                    && !preg_match('/^.[a-z0-9 :]*[\-_][a-z0-9_: \-]*.$/', $text)
+                    && !array_intersect($internal, $calls)
+                    && !preg_match('/\w+ = [:?0]|\b(SELECT|FROM|WHERE|JOIN|GROUP BY|ORDER BY|ASC|DESC|IS NOT NULL)\b/', $text);
+            } else {
+                $prose = false;
+            }
+            if ($prose) {
+                $found[] = $line . ': ' . trim($text);
+            }
+        }
+        return $found;
+    }
+
+    /**
+     * No literal text in PHP that builds pages, AJAX answers, notifications or findings (#39).
+     *
+     * Left out on purpose: event descriptions (English by Moodle convention, core logs do the same),
+     * scheduled task output and web service documentation.
+     */
+    public function test_php_output_has_no_literal_text(): void {
+        $found = [];
+        foreach (self::roots() as $root) {
+            $files = glob($root . '/*.php');
+            if (is_dir($root . '/classes')) {
+                foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/classes')) as $file) {
+                    if (preg_match('/\.php$/', (string) $file) && !preg_match('#/classes/(event|task)/#', (string) $file)) {
+                        $files[] = (string) $file;
+                    }
+                }
+            }
+            foreach ($files as $file) {
+                foreach (self::php_prose(file_get_contents($file)) as $text) {
+                    $found[] = basename($root) . '/' . basename($file) . ':' . $text;
+                }
+            }
+        }
+        $this->assertSame([], $found, 'Literal text in PHP output');
+
+        $php = "<?php\necho 'Nothing to show';\n\$row = ['label' => \"No date for {\$name}\"];\n"
+            . "debugging('Not for users');\nthrow new \\coding_exception('Not for users');\n"
+            . "\$c = 'btn-sm local_coursectrl';\nhtml_writer::tag('p', 'Choose a date');\n?>\n<p>Hello</p>";
+        $this->assertSame([2, 3, 7, 9], array_map('intval', self::php_prose($php)));
+    }
+
+    /**
+     * A straight quotation mark in a text would end the attribute the text stands in.
+     */
+    public function test_texts_in_attributes_have_no_straight_quotes(): void {
+        global $CFG;
+        $found = [];
+        $checked = 0;
+        foreach (glob($CFG->dirroot . '/local/coursectrl/templates/*.mustache') as $file) {
+            preg_match_all(
+                '/="[^"<>]*\{\{#str\}\}\s*(\w+)\s*,\s*local_coursectrl/',
+                file_get_contents($file),
+                $matches
+            );
+            foreach (array_unique($matches[1]) as $key) {
+                $checked++;
+                foreach (['en', 'de'] as $lang) {
+                    $string = [];
+                    include($CFG->dirroot . '/local/coursectrl/lang/' . $lang . '/local_coursectrl.php');
+                    if (strpos($string[$key] ?? '', '"') !== false) {
+                        $found[] = basename($file) . ': ' . $key . ' (' . $lang . ')';
+                    }
+                }
+            }
+        }
+        $this->assertGreaterThan(30, $checked);
+        $this->assertSame([], $found);
     }
 }

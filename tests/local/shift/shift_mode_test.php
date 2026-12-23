@@ -114,6 +114,73 @@ final class shift_mode_test extends \advanced_testcase {
     }
 
     /**
+     * Calendar mode applies the entered days first, then hours and minutes as elapsed time (E9).
+     *
+     * @dataProvider mixed_provider
+     * @param string $start Local start time in Berlin.
+     * @param int $days Calendar days.
+     * @param int $rest Remaining seconds.
+     * @param string $expected Expected local time.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('mixed_provider')]
+    public function test_mixed_days_and_hours_across_clock_changes(
+        string $start,
+        int $days,
+        int $rest,
+        string $expected
+    ): void {
+        $zone = 'Europe/Berlin';
+        $old = self::ts($start, $zone);
+        $payload = ['delta' => $days * DAYSECS + $rest, 'shiftmode' => 'calendar', 'timezone' => $zone, 'calendardays' => $days];
+        $plan = shift_plan::for_request($payload);
+        $this->assertSame($expected, self::local($plan->shift($old), $zone));
+        // The adapters rebuild the plan from the pinned payload and get the same result.
+        $pinned = $plan->pin_payload([]);
+        $this->assertSame($days, $pinned['calendardays']);
+        $again = shift_plan::from_payload($pinned, ['duedate']);
+        $this->assertSame($plan->shift($old), $again['plan']->shift($old));
+    }
+
+    /**
+     * Mixed deltas. The clock moves at 02:00 on 29.03.2026 and at 03:00 on 25.10.2026.
+     *
+     * @return array
+     */
+    public static function mixed_provider(): array {
+        return [
+            'spring: +1 day -1 hour' => ['2026-03-28 09:00', 1, -HOURSECS, '2026-03-29 08:00'],
+            'spring: +23 hours' => ['2026-03-28 09:00', 0, 23 * HOURSECS, '2026-03-29 09:00'],
+            'autumn: +1 day -1 hour' => ['2026-10-24 09:00', 1, -HOURSECS, '2026-10-25 08:00'],
+            'autumn: +23 hours' => ['2026-10-24 09:00', 0, 23 * HOURSECS, '2026-10-25 07:00'],
+            'spring back: -1 day +1 hour' => ['2026-03-29 09:00', -1, HOURSECS, '2026-03-28 10:00'],
+            'spring: +1 day +30 hours' => ['2026-03-27 09:00', 1, 30 * HOURSECS, '2026-03-29 16:00'],
+            'spring: +1 day -24 hours' => ['2026-03-28 09:00', 1, -DAYSECS, '2026-03-28 08:00'],
+        ];
+    }
+
+    /**
+     * Calendar days are validated like the delta and mean nothing for elapsed time; stored batches
+     * and requests without them use the whole days of the delta, as before.
+     */
+    public function test_calendar_days_are_validated_and_optional(): void {
+        foreach (['1e1', 1.5, '1 ', null, 4000, []] as $bad) {
+            $payload = ['delta' => DAYSECS, 'shiftmode' => 'calendar', 'calendardays' => $bad];
+            $this->assertSame('invalid_delta', shift_plan::from_payload($payload, [])['errors'][0]['code']);
+            try {
+                shift_plan::for_request($payload);
+                $this->fail('accepted ' . json_encode($bad));
+            } catch (\moodle_exception $e) {
+                $this->assertSame('invalid_delta', $e->errorcode);
+            }
+        }
+        $elapsed = shift_plan::for_request(['delta' => DAYSECS, 'shiftmode' => 'seconds', 'calendardays' => 7]);
+        $this->assertSame(self::ts('2026-03-28 09:00', 'UTC') + DAYSECS, $elapsed->shift(self::ts('2026-03-28 09:00', 'UTC')));
+        $this->assertArrayNotHasKey('calendardays', $elapsed->pin_payload(['calendardays' => 7]));
+        $old = shift_plan::for_request(['delta' => 2 * DAYSECS + HOURSECS, 'shiftmode' => 'calendar', 'timezone' => 'UTC']);
+        $this->assertSame(2, $old->pin_payload([])['calendardays']);
+    }
+
+    /**
      * A wall-clock time that does not exist moves forward by the gap and is flagged; an ambiguous
      * one resolves to its first occurrence (summer time), as PHP DateTime does.
      */
@@ -155,7 +222,7 @@ final class shift_mode_test extends \advanced_testcase {
         $plan = shift_plan::for_request(['delta' => '86400', 'shiftmode' => 'calendar']);
         $this->assertSame('Asia/Tokyo', $plan->get_timezone_name());
         $this->assertSame(
-            ['delta' => 86400, 'shiftmode' => 'calendar', 'timezone' => 'Asia/Tokyo'],
+            ['delta' => 86400, 'shiftmode' => 'calendar', 'timezone' => 'Asia/Tokyo', 'calendardays' => 1],
             $plan->pin_payload(['delta' => '86400'])
         );
 

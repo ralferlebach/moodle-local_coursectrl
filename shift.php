@@ -43,12 +43,15 @@ $deltadays  = (string) optional_param('delta_days', '', PARAM_RAW);
 $deltahours   = (string) optional_param('delta_hours', '', PARAM_RAW);
 $deltaminutes = (string) optional_param('delta_minutes', '', PARAM_RAW);
 $fieldsraw   = optional_param('fields', '', PARAM_TEXT);
-$targetsraw  = optional_param('targets', '', PARAM_TEXT);
+// Raw JSON: cleaning could turn malformed targets into other valid ones; parsed strictly below (#42).
+$targetsraw  = optional_param('targets', '', PARAM_RAW);
 $scantext   = optional_param('scan_text', 0, PARAM_INT);
 $expectedraw = optional_param('expected', '', PARAM_RAW);
 // Shift mode and time zone as pinned by the preview (#44); absent = documented defaults.
 $shiftmode  = optional_param('shiftmode', \local_coursectrl\local\shift\shift_plan::DEFAULT_MODE, PARAM_RAW);
 $shifttz    = optional_param('timezone', '', PARAM_RAW);
+// Sent again unchanged when the browser repeats the request: the first batch is returned (#50).
+$requestkey = optional_param('requestkey', '', PARAM_RAW);
 $formatjson = optional_param('format', '', PARAM_ALPHA) === 'json';
 
 $resolved = \local_coursectrl\local\page\course_context_resolver::resolve($courseid);
@@ -71,6 +74,8 @@ $PAGE->set_title(
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_pagelayout('incourse');
 $PAGE->set_pagetype('course-view-' . $course->format);
+// The page type belongs to the course so that its blocks appear; the styles of the plugin need their own scope.
+$PAGE->add_body_class('path-local-coursectrl');
 
 $PAGE->navbar->add(
     get_string('pluginname', 'local_coursectrl'),
@@ -110,13 +115,19 @@ if ($actiontype === 'shift_dates') {
     if ($shifttz !== '') {
         $payload['timezone'] = (string) $shifttz;
     }
+    if ($shiftmode === \local_coursectrl\local\shift\shift_plan::MODE_CALENDAR) {
+        // Days first, then hours and minutes: "+1 day -1 hour" is not "+23 hours" (#44, E9).
+        $payload['calendardays'] = $deltadays === '' ? 0 : (int) $deltadays;
+    }
     try {
         \local_coursectrl\local\shift\shift_plan::for_request($payload);
     } catch (\moodle_exception $e) {
         throw new \invalid_parameter_exception(get_string($e->errorcode, 'local_coursectrl'));
     }
     // Parse structured targets and derive the initial cmid list from them.
-    $initialtargets = \local_coursectrl\local\dto\shift_target::from_json_array($targetsraw);
+    // The timeline form without a selection sends "[]": nothing to do, not "every date".
+    $notargets = trim($targetsraw) === '[]';
+    $initialtargets = $notargets ? [] : \local_coursectrl\local\dto\shift_target::from_json_array($targetsraw);
     if (!empty($initialtargets)) {
         $cmids = array_values(
             array_unique(array_map(function ($t) {
@@ -128,12 +139,13 @@ if ($actiontype === 'shift_dates') {
         }, $initialtargets);
     }
     // Values the preview showed: the adapters refuse to write over dates changed since (#42).
-    $expected = $expectedraw !== '' ? json_decode($expectedraw, true) : null;
-    if (is_array($expected) && !empty($expected)) {
-        $payload['expected'] = $expected;
+    if ($expectedraw !== '') {
+        $payload['expected'] = \local_coursectrl\local\strict_json::decode_array($expectedraw);
+        if ($payload['expected'] === null) {
+            throw new \moodle_exception('invalid_expected', 'local_coursectrl');
+        }
     }
-    $hasvaliddelta = $payload['delta'] !== 0;
-    $nothingtodo = empty($cmids) || !$hasvaliddelta;
+    $nothingtodo = $notargets || empty($cmids) || $payload['delta'] === 0;
 } else if ($actiontype === 'unset_dates') {
     $fields = array_filter(array_map('trim', explode(',', $fieldsraw)));
     $payload['fields'] = array_values($fields);
@@ -202,8 +214,21 @@ if ($nothingtodo) {
 // (for module-specific fields) and shifts CM-level fields (completionexpected,
 // availability dates) for ALL cmids at system level, regardless of adapter.
 
+if ($requestkey !== '') {
+    $payload['requestkey'] = $requestkey;
+}
 $manager = new \local_coursectrl\manager\batch_manager();
-$batchid = $manager->execute($courseid, $actiontype, $payload, $cmids, (int) $USER->id);
+try {
+    $batchid = $manager->execute($courseid, $actiontype, $payload, $cmids, (int) $USER->id);
+} catch (\moodle_exception $e) {
+    if (!$formatjson) {
+        throw $e;
+    }
+    // The dialog shows why the request was refused; nothing was written (#42, #43).
+    header('Content-Type: application/json');
+    echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    exit;
+}
 
 // Course cache and text hits are refreshed by the batch service itself (#50).
 
@@ -211,7 +236,9 @@ $batch = new \local_coursectrl\local\persistent\batch($batchid);
 // Calendar refreshes that failed after the committed writes; they are retried by a task (#53).
 $calendarpending = 0;
 foreach (\local_coursectrl\local\calendar\calendar_refresh::recorded($batch) as $sideeffect) {
-    $calendarpending += count($sideeffect['cmids'] ?? []);
+    if (($sideeffect['state'] ?? '') !== \local_coursectrl\local\calendar\calendar_refresh::STATE_RECOVERED) {
+        $calendarpending += count($sideeffect['cmids'] ?? []);
+    }
 }
 $items = \local_coursectrl\local\persistent\batch_item::get_records(['batchid' => $batchid]);
 

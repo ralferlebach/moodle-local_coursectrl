@@ -133,7 +133,8 @@
   {{/hassimoverlay}}
 
   {{! ── Graph canvas ────────────────────────────────────────────────────── }}
-  <div style="overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch"
+  <div tabindex="0" role="region" aria-label="{{#str}} nav_dependencies, local_coursectrl {{/str}}"
+       style="overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch"
        class="border rounded p-2 bg-white">
     <div data-region="coursectrl-graph-canvas"
          data-graph="{{graphjson}}"

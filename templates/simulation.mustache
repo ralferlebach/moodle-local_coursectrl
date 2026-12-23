@@ -83,7 +83,7 @@
         <ul class="list-unstyled mb-1 mt-1">
           {{#coursegroups}}
           <li class="form-check">
-            <input class="form-check-input" type="checkbox" name="groupids[]" value="{{id}}"
+            <input class="form-check-input" type="checkbox" name="groupids[]" value="{{id}}" data-groupings="{{groupings}}"
                    id="simgroup-{{id}}"{{#selected}} checked{{/selected}}>
             <label class="form-check-label" for="simgroup-{{id}}">{{name}}</label>
           </li>
@@ -93,18 +93,15 @@
       {{/hascoursegroups}}
 
       {{#hascoursegroupings}}
-      <details class="local-coursectrl-simdetails border rounded px-2 py-1" data-region="local_coursectrl-simdropdown">
-        <summary class="small fw-semibold">{{#str}} sim_select_groupings, local_coursectrl {{/str}}</summary>
-        <ul class="list-unstyled mb-1 mt-1">
+      <div class="small" data-region="local_coursectrl-simgroupings">
+        <span class="fw-semibold">{{#str}} sim_groupings_derived, local_coursectrl {{/str}}</span>
+        <span role="status">
           {{#coursegroupings}}
-          <li class="form-check">
-            <input class="form-check-input" type="checkbox" name="groupingids[]" value="{{id}}"
-                   id="simgrouping-{{id}}"{{#selected}} checked{{/selected}}>
-            <label class="form-check-label" for="simgrouping-{{id}}">{{name}}</label>
-          </li>
+          <span class="badge bg-secondary text-white" data-groupingid="{{id}}"{{^selected}} hidden{{/selected}}>{{name}}</span>
           {{/coursegroupings}}
-        </ul>
-      </details>
+          <span data-region="local_coursectrl-simnogrouping"{{#hasderivedgrouping}} hidden{{/hasderivedgrouping}}>{{#str}} sim_groupings_none, local_coursectrl {{/str}}</span>
+        </span>
+      </div>
       {{/hascoursegroupings}}
 
       <div>
@@ -281,7 +278,7 @@
           <tr class="table-secondary" style="cursor:pointer" data-cc-toggle="ccsub{{cmid}}">
             <td colspan="3" class="py-1 ps-1 fw-semibold">
               <span data-cc-arrow="ccsub{{cmid}}">&#9660;</span>&nbsp;
-              <a href="{{url}}" target="_blank" rel="noopener">{{name}}</a>
+              {{#url}}<a href="{{url}}" target="_blank" rel="noopener noreferrer" data-link="position">{{name}}</a>{{/url}}{{^url}}<span>{{name}}</span>{{/url}}
             </td>
             <td class="py-1 fw-semibold">
               {{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}
@@ -294,28 +291,28 @@
           </tr>
           {{#has_subsection_rows}}
           {{#subsection_rows}}
-          <tr class="{{#iscomplete}}cc-sim-completed{{/iscomplete}} cc-subrow" data-cc-subbody="ccsub{{subcmid}}">
+          <tr class="{{#iscomplete}}cc-sim-completed{{/iscomplete}} cc-subrow" data-cc-subbody="ccsub{{subcmid}}" data-simaccess="{{status}}">
             <td class="ps-5 small">
               {{#pix}}monologo, mod_{{modname}}, {{name}}{{/pix}}
-              <a href="{{url}}" target="_blank" rel="noopener">{{name}}</a>
+              {{#url}}<a href="{{url}}" target="_blank" rel="noopener noreferrer" data-link="position">{{name}}</a>{{/url}}{{^url}}<span>{{name}}</span>{{/url}}
             </td>
             <td>{{#tracking_active}}<span class="badge cc-badge-success">{{#str}} sim_tracking_active, local_coursectrl {{/str}}</span>{{/tracking_active}}{{#tracking_hidden}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_hidden, local_coursectrl {{/str}}</span>{{/tracking_hidden}}{{#tracking_off}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_off, local_coursectrl {{/str}}</span>{{/tracking_off}}</td>
             <td>{{#has_completion_tracking}}{{#status_pass}}<span class="badge cc-badge-success">{{#str}} sim_status_pass, local_coursectrl {{/str}}</span>{{/status_pass}}{{#status_fail}}<span class="badge cc-badge-danger">{{#str}} sim_status_fail, local_coursectrl {{/str}}</span>{{/status_fail}}{{#status_unknown}}<span class="badge cc-badge-secondary">{{#str}} sim_status_unknown, local_coursectrl {{/str}}</span>{{/status_unknown}}{{/has_completion_tracking}}{{^has_completion_tracking}}<span class="text-muted small">–</span>{{/has_completion_tracking}}</td>
-            <td>{{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}{{^accessible}}<span class="badge cc-badge-danger">{{#str}} no, core {{/str}}</span>{{/accessible}}{{#isnextstep}}<span class="badge cc-badge-info ms-1">{{#str}} sim_badge_next, local_coursectrl {{/str}}</span>{{/isnextstep}}{{#isblocked}}<span class="badge cc-badge-warning ms-1">{{#str}} sim_badge_blocked, local_coursectrl {{/str}}</span>{{/isblocked}}{{#has_future_label}}<div class="small {{#future_unreachable}}text-danger{{/future_unreachable}}{{^future_unreachable}}text-muted{{/future_unreachable}}" data-region="local_coursectrl-simfuture">{{future_label}}</div>{{/has_future_label}}</td>
+            <td>{{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}{{^accessible}}{{#access_unknown}}<span class="badge cc-badge-secondary">{{#str}} sim_access_unknown, local_coursectrl {{/str}}</span>{{/access_unknown}}{{^access_unknown}}<span class="badge cc-badge-danger">{{#str}} no, core {{/str}}</span>{{/access_unknown}}{{/accessible}}{{#isnextstep}}<span class="badge cc-badge-info ms-1">{{#str}} sim_badge_next, local_coursectrl {{/str}}</span>{{/isnextstep}}{{#isblocked}}<span class="badge cc-badge-warning ms-1">{{#str}} sim_badge_blocked, local_coursectrl {{/str}}</span>{{/isblocked}}{{#has_future_label}}<div class="small {{#future_unreachable}}text-danger{{/future_unreachable}}{{^future_unreachable}}text-muted{{/future_unreachable}}" data-region="local_coursectrl-simfuture">{{future_label}}</div>{{/has_future_label}}</td>
             <td>{{#hasreasons}}<ul class="mb-0 small ps-3">{{#reason_groups}}{{#has_or_before}}<li class="list-unstyled ps-0 text-muted fst-italic">&#8212; {{#str}} sim_or_separator, local_coursectrl {{/str}} &#8212;</li>{{/has_or_before}}{{#conditions}}<li>{{{label}}}</li>{{/conditions}}{{/reason_groups}}</ul>{{/hasreasons}}{{^hasreasons}}<span class="text-muted small">–</span>{{/hasreasons}}</td>
           </tr>
           {{/subsection_rows}}
           {{/has_subsection_rows}}
           {{/is_subsection_header}}
           {{^is_subsection_header}}
-          <tr class="{{#iscomplete}}cc-sim-completed{{/iscomplete}}">
+          <tr class="{{#iscomplete}}cc-sim-completed{{/iscomplete}}" data-simaccess="{{status}}">
             <td class="ps-1">
               {{#pix}}monologo, mod_{{modname}}, {{name}}{{/pix}}
-              <a href="{{url}}" target="_blank" rel="noopener">{{name}}</a>
+              {{#url}}<a href="{{url}}" target="_blank" rel="noopener noreferrer" data-link="position">{{name}}</a>{{/url}}{{^url}}<span>{{name}}</span>{{/url}}
             </td>
             <td>{{#tracking_active}}<span class="badge cc-badge-success">{{#str}} sim_tracking_active, local_coursectrl {{/str}}</span>{{/tracking_active}}{{#tracking_hidden}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_hidden, local_coursectrl {{/str}}</span>{{/tracking_hidden}}{{#tracking_off}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_off, local_coursectrl {{/str}}</span>{{/tracking_off}}</td>
             <td>{{#has_completion_tracking}}{{#status_pass}}<span class="badge cc-badge-success">{{#str}} sim_status_pass, local_coursectrl {{/str}}</span>{{/status_pass}}{{#status_fail}}<span class="badge cc-badge-danger">{{#str}} sim_status_fail, local_coursectrl {{/str}}</span>{{/status_fail}}{{#status_unknown}}<span class="badge cc-badge-secondary">{{#str}} sim_status_unknown, local_coursectrl {{/str}}</span>{{/status_unknown}}{{/has_completion_tracking}}{{^has_completion_tracking}}<span class="text-muted small">–</span>{{/has_completion_tracking}}</td>
-            <td>{{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}{{^accessible}}<span class="badge cc-badge-danger">{{#str}} no, core {{/str}}</span>{{/accessible}}{{#isnextstep}}<span class="badge cc-badge-info ms-1">{{#str}} sim_badge_next, local_coursectrl {{/str}}</span>{{/isnextstep}}{{#isblocked}}<span class="badge cc-badge-warning ms-1">{{#str}} sim_badge_blocked, local_coursectrl {{/str}}</span>{{/isblocked}}{{#has_future_label}}<div class="small {{#future_unreachable}}text-danger{{/future_unreachable}}{{^future_unreachable}}text-muted{{/future_unreachable}}" data-region="local_coursectrl-simfuture">{{future_label}}</div>{{/has_future_label}}</td>
+            <td>{{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}{{^accessible}}{{#access_unknown}}<span class="badge cc-badge-secondary">{{#str}} sim_access_unknown, local_coursectrl {{/str}}</span>{{/access_unknown}}{{^access_unknown}}<span class="badge cc-badge-danger">{{#str}} no, core {{/str}}</span>{{/access_unknown}}{{/accessible}}{{#isnextstep}}<span class="badge cc-badge-info ms-1">{{#str}} sim_badge_next, local_coursectrl {{/str}}</span>{{/isnextstep}}{{#isblocked}}<span class="badge cc-badge-warning ms-1">{{#str}} sim_badge_blocked, local_coursectrl {{/str}}</span>{{/isblocked}}{{#has_future_label}}<div class="small {{#future_unreachable}}text-danger{{/future_unreachable}}{{^future_unreachable}}text-muted{{/future_unreachable}}" data-region="local_coursectrl-simfuture">{{future_label}}</div>{{/has_future_label}}</td>
             <td>{{#hasreasons}}<ul class="mb-0 small ps-3">{{#reason_groups}}{{#has_or_before}}<li class="list-unstyled ps-0 text-muted fst-italic">&#8212; {{#str}} sim_or_separator, local_coursectrl {{/str}} &#8212;</li>{{/has_or_before}}{{#conditions}}<li>{{{label}}}</li>{{/conditions}}{{/reason_groups}}</ul>{{/hasreasons}}{{^hasreasons}}<span class="text-muted small">–</span>{{/hasreasons}}</td>
           </tr>
           {{/is_subsection_header}}

@@ -16,6 +16,7 @@
 
 namespace local_coursectrl\local\evidence;
 
+use local_coursectrl\local\contract\recovery_facts;
 use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\manager\registry;
 
@@ -36,6 +37,9 @@ final class recovery {
     /** @var string The learner can (re)try. */
     public const POSSIBLE = 'possible';
 
+    /** @var string The learner can try again, but not before a known time. */
+    public const POSSIBLE_LATER = 'possible_later';
+
     /** @var string Only a teacher can grant another attempt. */
     public const TEACHER_DEPENDENT = 'teacher_dependent';
 
@@ -45,99 +49,94 @@ final class recovery {
     /** @var string The module's rules are not known. */
     public const UNKNOWN = 'unknown';
 
-    /** @var registry|null Adapter registry (lazy). */
-    private static ?registry $registry = null;
-
-    /** @var array<int, recovery_provider|false> Provider cache per cmid. */
-    private static array $providers = [];
-
     /**
-     * Recovery provider of an activity, if its adapter implements one.
+     * Providers of module types; types without one are missing.
      *
-     * @param int $cmid Course module id.
-     * @return recovery_provider|null
+     * @param string[] $modnames Module names.
+     * @return recovery_provider[] Module name => provider.
      */
-    public static function provider_for_cmid(int $cmid): ?recovery_provider {
-        if (!array_key_exists($cmid, self::$providers)) {
-            self::$registry = self::$registry ?? new registry();
-            $adapter = self::$registry->get_for_cmid($cmid);
-            self::$providers[$cmid] = $adapter instanceof recovery_provider ? $adapter : false;
-        }
-        return self::$providers[$cmid] ?: null;
-    }
-
-    /**
-     * Resolve providers by module name for many activities at once (no per-activity DB lookups).
-     *
-     * @param string[] $modnames cmid => module name.
-     * @return void
-     */
-    public static function prime(array $modnames): void {
-        self::$registry = self::$registry ?? new registry();
-        foreach ($modnames as $cmid => $modname) {
-            if (array_key_exists((int) $cmid, self::$providers)) {
-                continue;
+    public static function providers(array $modnames): array {
+        $registry = new registry();
+        $providers = [];
+        foreach (array_unique($modnames) as $modname) {
+            $adapter = $registry->get_for_component('mod_' . $modname);
+            if ($adapter instanceof recovery_provider) {
+                $providers[$modname] = $adapter;
             }
-            $adapter = self::$registry->get_for_component('mod_' . $modname);
-            self::$providers[(int) $cmid] = $adapter instanceof recovery_provider ? $adapter : false;
         }
-    }
-
-    /**
-     * Reset caches (tests).
-     */
-    public static function reset_caches(): void {
-        self::$registry = null;
-        self::$providers = [];
+        return $providers;
     }
 
     /**
      * Assess recovery of one activity.
      *
-     * @param int $cmid Course module id.
+     * Order: nothing to recover, hidden result, no provider, closed window, running attempt, no rule known,
+     * grade that later attempts cannot change, attempts used up, reopening by a teacher, waiting time.
+     *
      * @param array $meta State meta (simulation_state_model::meta()).
      * @param int|null $completionstate Completion state (null without tracking).
      * @param float|null $grade Grade percentage.
-     * @param learner_context $context Learner context.
-     * @return array{status: string, attempts_used: ?int, attempts_allowed: ?int, reopen: ?string, source: ?string}
+     * @param bool $hidden Whether the grade is hidden from the learner.
+     * @param bool|null $gradepassed Whether the grade reaches the pass grade (null: no grade or pass grade).
+     * @param array|null $facts Facts of the provider (recovery_facts::make()), null without provider.
+     * @param string|null $source Class of the provider.
+     * @return array status, attempts_used, attempts_allowed, reopen, grade_method, opens, open_task, source
      */
-    public static function assess(int $cmid, array $meta, ?int $completionstate, ?float $grade, learner_context $context): array {
+    public static function assess(
+        array $meta,
+        ?int $completionstate,
+        ?float $grade,
+        bool $hidden,
+        ?bool $gradepassed,
+        ?array $facts,
+        ?string $source
+    ): array {
         $result = ['status' => self::UNKNOWN, 'attempts_used' => null, 'attempts_allowed' => null, 'reopen' => null,
-            'source' => null];
+            'grade_method' => null, 'opens' => null, 'open_task' => !empty($facts['open_task']), 'source' => null];
         if (empty($meta['grade_enabled']) && empty($meta['requires_pass'])) {
             $result['status'] = ($completionstate !== null && $completionstate > 0) ? self::NOT_NEEDED : self::NOT_APPLICABLE;
             return $result;
         }
-        $passed = $completionstate === 2 || (!empty($meta['has_pass_grade']) && $grade !== null
-            && $grade >= (float) $meta['gradepass_pct']);
+        $passed = $completionstate === 2 || $gradepassed === true;
         if ($passed || (empty($meta['has_pass_grade']) && $completionstate !== null && $completionstate > 0)) {
             $result['status'] = self::NOT_NEEDED;
             return $result;
         }
+        if ($hidden) {
+            // Attempts or a reopened submission would tell something about the hidden result (#47).
+            return $result;
+        }
         $failed = $completionstate === 3 || ($grade !== null && !empty($meta['has_pass_grade']));
-        $provider = self::provider_for_cmid($cmid);
-        if ($provider === null) {
+        if ($facts === null) {
             $result['status'] = $failed ? self::UNKNOWN : self::POSSIBLE;
             return $result;
         }
-        $policy = $provider->get_recovery_policy($cmid);
-        $allowed = $policy['attempts_allowed'];
-        $used = $context->get_attempts_used($cmid);
+        $allowed = $facts['attempts_allowed'];
+        $used = $facts['attempts_used'];
         $result = array_merge($result, ['attempts_used' => $used, 'attempts_allowed' => $allowed,
-            'reopen' => $policy['reopen'], 'source' => get_class($provider)]);
-        if ($allowed === null) {
-            $result['status'] = self::UNKNOWN;
-        } else if ($allowed === 0) {
-            $result['status'] = self::POSSIBLE;
-        } else if ($used === null) {
-            // Not attempted yet counts as possible; a failed state without attempt data stays open.
-            $result['status'] = $failed ? self::UNKNOWN : self::POSSIBLE;
-        } else if ($used < $allowed) {
-            $result['status'] = self::POSSIBLE;
-        } else if ($policy['reopen'] === recovery_provider::REOPEN_MANUAL) {
+            'reopen' => $facts['reopen'], 'grade_method' => $facts['grade_method'], 'source' => $source]);
+        $usedup = $used !== null && $allowed !== null && $allowed > 0 && $used >= $allowed;
+        if ($facts['window'] === recovery_facts::WINDOW_CLOSED) {
             $result['status'] = self::TEACHER_DEPENDENT;
-        } else {
+        } else if ($facts['can_continue']) {
+            $result['status'] = $facts['window'] === recovery_facts::WINDOW_LATER ? self::POSSIBLE_LATER : self::POSSIBLE;
+        } else if ($allowed === null) {
+            $result['status'] = self::UNKNOWN;
+        } else if ($failed && $facts['grade_method'] === 'first' && (int) $used > 0) {
+            // Only the first attempt counts, and it is made.
             $result['status'] = self::EXHAUSTED;
+        } else if ($usedup) {
+            $result['status'] = $facts['reopen'] === recovery_provider::REOPEN_MANUAL ? self::TEACHER_DEPENDENT
+                : ($facts['final_when_used'] ? self::EXHAUSTED : self::UNKNOWN);
+        } else if ($failed && $facts['reopen'] === recovery_provider::REOPEN_MANUAL) {
+            $result['status'] = self::TEACHER_DEPENDENT;
+        } else if ($failed && $used === null && $allowed > 0) {
+            $result['status'] = self::UNKNOWN;
+        } else {
+            $result['status'] = $facts['window'] === recovery_facts::WINDOW_LATER ? self::POSSIBLE_LATER : self::POSSIBLE;
+        }
+        if ($result['status'] === self::POSSIBLE_LATER) {
+            $result['opens'] = $facts['opens'];
         }
         return $result;
     }

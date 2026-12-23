@@ -30,4 +30,9 @@ if grep -q "No tests executed" ci-logs/phpunit.log; then
   echo "::error::No tests executed - a suite is missing or empty."
   exit 1
 fi
+# Moodle 5.2 and later report deprecated core functions as notices, which do not change the exit code.
+if grep -qE '^Tests:.*(Notices|Deprecations): [1-9]' ci-logs/phpunit.log; then
+  echo "::error::Notices or deprecations in the test run."
+  exit 1
+fi
 exit "$rc"

@@ -90,7 +90,7 @@ final class evidence_findings {
      */
     public function analyse(array $profiles, bool $truncated, int $now): array {
         if (empty($profiles)) {
-            $profiles = [['groupids' => [], 'label' => '(no groups)']];
+            $profiles = [['groupids' => [], 'label' => group_profile_extractor::NO_GROUPS]];
         }
         $runs = [];
         foreach (array_values($profiles) as $index => $profile) {
@@ -331,10 +331,16 @@ final class evidence_findings {
         if ($mode === 'critical' && ($has('recovery.exhausted') || $has('recovery.'))) {
             return 'retake_exhausted';
         }
+        if ($has('condition.contradiction')) {
+            return 'impossible_prerequisite';
+        }
         if ($has('condition.timing_deadlock') || $has('condition.date_passed')) {
             return 'timing_deadlock';
         }
-        if ($groupdependent || $has('condition.group_') || $has('condition.grouping_missing')) {
+        if (
+            $groupdependent || $has('condition.group_') || $has('condition.grouping_missing')
+                || $has('condition.grouping_deleted') || $has('condition.grouping_empty')
+        ) {
             return 'group_conflict';
         }
         if (
@@ -356,7 +362,8 @@ final class evidence_findings {
      * @return array{code: string, cmid: ?int, ts: ?int, groupid: ?int}
      */
     private static function cause(array $blocking): array {
-        $order = ['condition.timing_deadlock', 'condition.date_passed', 'recovery.exhausted', 'prerequisite.no_tracking',
+        $order = ['condition.contradiction', 'condition.group_deleted', 'condition.grouping_deleted', 'condition.grouping_empty',
+            'condition.timing_deadlock', 'condition.date_passed', 'recovery.exhausted', 'prerequisite.no_tracking',
             'prerequisite.missing', 'prerequisite.no_pass_grade', 'prerequisite.already_complete', 'prerequisite.hidden',
             'condition.group_none', 'condition.group_missing', 'condition.grouping_missing', 'prerequisite.unreachable'];
         $best = null;

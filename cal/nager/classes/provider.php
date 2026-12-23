@@ -93,8 +93,8 @@ class provider extends abstract_calendar_provider {
             $url = self::API_BASE . "/{$year}/{$countrycode}";
             $raw = $this->http_get($url);
             $yeardata = $raw !== null ? $this->parse_response($raw) : [];
-            // Only cache non-empty results to avoid poisoning the cache on failure.
-            if (!empty($yeardata)) {
+            // Never cache a missing answer; an answer without holidays is one.
+            if ($raw !== null) {
                 $this->cache_set($cachekey, $yeardata);
             }
         }
@@ -124,7 +124,9 @@ class provider extends abstract_calendar_provider {
             if ($datekey === '' || $name === '') {
                 continue;
             }
-            $daymap[$datekey][] = $this->make_event($name, 'public_holiday');
+            // Holidays of single states carry their ISO 3166-2 codes in "counties".
+            $counties = is_array($item['counties'] ?? null) ? $item['counties'] : [];
+            $daymap[$datekey][] = $this->make_event($name, 'public_holiday', $counties);
         }
         return $daymap;
     }

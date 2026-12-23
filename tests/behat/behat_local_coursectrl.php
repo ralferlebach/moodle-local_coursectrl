@@ -1264,6 +1264,101 @@ class behat_local_coursectrl extends behat_base {
     }
 
     /**
+     * Restrict an activity to a grouping, to its own grouping or to members of any group.
+     *
+     * @Given /^the activity "([^"]*)" in course "([^"]*)" is restricted to (grouping "[^"]*"|its own grouping|any group)$/
+     * @param string $activity Restricted activity.
+     * @param string $shortname Course short name.
+     * @param string $what Kind of restriction.
+     * @return void
+     */
+    public function the_activity_is_restricted_to(string $activity, string $shortname, string $what): void {
+        global $DB;
+        $course = $DB->get_record('course', ['shortname' => $shortname], 'id', MUST_EXIST);
+        $cmid = $this->get_cm_by_activity_name_in_course((int) $course->id, $activity);
+        if ($what === 'any group') {
+            $condition = ['type' => 'group'];
+        } else if ($what === 'its own grouping') {
+            $condition = ['type' => 'grouping', 'activity' => true];
+        } else {
+            $name = trim(substr($what, strlen('grouping ')), '"');
+            $condition = ['type' => 'grouping', 'id' => (int) $DB->get_field(
+                'groupings',
+                'id',
+                ['courseid' => $course->id, 'name' => $name],
+                MUST_EXIST
+            )];
+        }
+        $DB->set_field('course_modules', 'availability', json_encode(['op' => '&', 'showc' => [true],
+            'c' => [$condition]]), ['id' => $cmid]);
+        rebuild_course_cache((int) $course->id, true);
+    }
+
+    /**
+     * Access of an activity in the result table of the simulation.
+     *
+     * @Then /^the simulated access of "([^"]*)" should be "(pass|fail|unknown)"$/
+     * @param string $activity Activity name.
+     * @param string $status Expected status.
+     * @return void
+     */
+    public function the_simulated_access_should_be(string $activity, string $status): void {
+        $name = \behat_context_helper::escape($activity);
+        $badge = ['pass' => 'yes', 'fail' => 'no', 'unknown' => 'sim_access_unknown'][$status];
+        $label = \behat_context_helper::escape(get_string($badge, $status === 'unknown' ? 'local_coursectrl' : 'core'));
+        $xpath = "//tr[@data-simaccess='{$status}'][.//a[normalize-space(.)={$name}]]"
+            . "//span[contains(concat(' ', @class, ' '), ' badge ')][normalize-space(.)={$label}]";
+        $this->find('xpath', $xpath, new ExpectationException(
+            "'{$activity}' is not shown with access '{$status}'.",
+            $this->getSession()
+        ));
+    }
+
+    /**
+     * Course completion criteria, stored through core's criterion classes.
+     *
+     * Rows: activity | name, grade | minimum course grade, self | 1, aggregation | all or any (overall).
+     *
+     * @Given /^the course "([^"]*)" is completed by:$/
+     * @param string $shortname Course short name.
+     * @param \Behat\Gherkin\Node\TableNode $criteria Criteria.
+     * @return void
+     */
+    public function the_course_is_completed_by(string $shortname, \Behat\Gherkin\Node\TableNode $criteria): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/completionlib.php');
+        foreach (['activity', 'grade', 'self'] as $type) {
+            require_once($CFG->dirroot . '/completion/criteria/completion_criteria_' . $type . '.php');
+        }
+        $courseid = (int) $DB->get_field('course', 'id', ['shortname' => $shortname], MUST_EXIST);
+        $DB->delete_records('course_completion_criteria', ['course' => $courseid]);
+        $data = (object) ['id' => $courseid];
+        $overall = COMPLETION_AGGREGATION_ALL;
+        foreach ($criteria->getRows() as [$type, $value]) {
+            if ($type === 'activity') {
+                $data->criteria_activity[$this->get_cm_by_activity_name_in_course($courseid, $value)] = 1;
+            } else if ($type === 'grade') {
+                $data->criteria_grade = 1;
+                $data->criteria_grade_value = (float) $value;
+            } else if ($type === 'self') {
+                $data->criteria_self = 1;
+            } else {
+                $overall = $value === 'any' ? COMPLETION_AGGREGATION_ANY : COMPLETION_AGGREGATION_ALL;
+            }
+        }
+        foreach (['activity', 'grade', 'self'] as $type) {
+            if (isset($data->{'criteria_' . $type})) {
+                $class = '\completion_criteria_' . $type;
+                (new $class())->update_config($data);
+            }
+        }
+        $aggregation = new \completion_aggregation(['course' => $courseid, 'criteriatype' => null]);
+        $aggregation->setMethod($overall);
+        $aggregation->save();
+        \cache::make('core', 'completion')->purge();
+    }
+
+    /**
      * Course module id of an activity by name.
      *
      * @param int $courseid Course id.

@@ -69,6 +69,36 @@ final class activity_links {
     }
 
     /**
+     * View and settings of an activity under the names of the template activity_link.
+     *
+     * @param int $courseid Course id.
+     * @param int $cmid Course module id; an unknown one gives empty links.
+     * @return array{viewurl: string, settingsurl: string}
+     */
+    public static function actions(int $courseid, int $cmid): array {
+        $links = self::for_cmid($courseid, $cmid);
+        return ['viewurl' => $links['view'], 'settingsurl' => $links['settings']];
+    }
+
+    /**
+     * Positions of all activities of a course, for the links on their names.
+     *
+     * @param int $courseid Course id.
+     * @return string[] Course module id => URL, '' when the viewer cannot reach the section.
+     */
+    public static function positions(int $courseid): array {
+        $modinfo = get_fast_modinfo($courseid);
+        $sections = [];
+        $positions = [];
+        foreach ($modinfo->get_cms() as $cm) {
+            $id = (int) $cm->sectionid;
+            $sections[$id] ??= self::section_position_url($cm->get_section_info());
+            $positions[(int) $cm->id] = $sections[$id] !== '' ? $sections[$id] . '#module-' . $cm->id : '';
+        }
+        return $positions;
+    }
+
+    /**
      * Links of a section for the current user.
      *
      * @param \section_info $section Section.

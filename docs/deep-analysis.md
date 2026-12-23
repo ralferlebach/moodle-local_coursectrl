@@ -13,7 +13,7 @@ Since: 1.3.0 (2026101800).
    * **critical**: fails every reachable activity that has a pass grade and uses up all attempts.
 3. **Course completion** – criteria that the constructive learner cannot reach.
 
-The profile set comes from `group_profile_extractor` (groups of group conditions, groups behind grouping conditions and activity groupings, one group for "any group"). When its cap cuts the set short, `is_truncated()` is true and the coverage line says so.
+The profile set comes from `group_profile_extractor` (groups of group conditions of activities and sections, groups behind grouping conditions and activity groupings, one group for "any group"). When its cap cuts the set short, `is_truncated()` is true and the coverage line says so.
 
 ## Finding model
 

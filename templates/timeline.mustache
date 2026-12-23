@@ -35,7 +35,7 @@
 
     Example context (json):
     {"courseid":2,"tab_timeline":true,"days":[],"months":[],"showcalendar":true,
-     "sesskey":"x","shifturl":"#","timelineurl":"#"}
+     "sesskey":"x","requestkey":"Zq3bT8wLk2Xn5Rv7","shifturl":"#","timelineurl":"#"}
 }}
 
 <div class="local_coursectrl_timeline" data-region="local_coursectrl-timeline"
@@ -46,21 +46,21 @@
      data-lbl-entries-selected="{{#str}} textreview_entries_selected, local_coursectrl, {$a} {{/str}}">
 
   {{! ── Tab navigation ──────────────────────────────────────────────────── }}
-  <ul class="nav nav-tabs mb-3" role="tablist">
+  <ul class="nav nav-tabs mb-3">
     <li class="nav-item">
-      <a class="nav-link{{#tab_timeline}} active{{/tab_timeline}}"
+      <a class="nav-link{{#tab_timeline}} active{{/tab_timeline}}"{{#tab_timeline}} aria-current="page"{{/tab_timeline}}
          href="{{timelineurl}}&amp;tab=timeline">
         {{#str}} tab_timeline, local_coursectrl {{/str}}
       </a>
     </li>
     <li class="nav-item">
-      <a class="nav-link{{#tab_textreview}} active{{/tab_textreview}}"
+      <a class="nav-link{{#tab_textreview}} active{{/tab_textreview}}"{{#tab_textreview}} aria-current="page"{{/tab_textreview}}
          href="{{timelineurl}}&amp;tab=textreview">
         {{#str}} tab_textreview, local_coursectrl {{/str}}
       </a>
     </li>
     <li class="nav-item">
-      <a class="nav-link{{#tab_gantt}} active{{/tab_gantt}}"
+      <a class="nav-link{{#tab_gantt}} active{{/tab_gantt}}"{{#tab_gantt}} aria-current="page"{{/tab_gantt}}
          href="{{timelineurl}}&amp;tab=gantt">
         {{#str}} tab_gantt, local_coursectrl {{/str}}
       </a>
@@ -78,7 +78,7 @@
       <p class="small text-muted mb-1">{{#str}}calendar_truncated, local_coursectrl, {{calendarmaxmonths}}{{/str}}</p>
       {{/calendartruncated}}
       <div class="d-flex flex-nowrap overflow-auto gap-2 pb-1"
-           data-region="local_coursectrl-calrow"
+           data-region="local_coursectrl-calrow" tabindex="0" role="region" aria-label="{{#str}} calendar, core_calendar {{/str}}"
            style="-webkit-overflow-scrolling:touch">
         {{#months}}
         <div class="coursectrl-cal-month{{#iscurrentmonth}} month-current{{/iscurrentmonth}}">
@@ -89,9 +89,9 @@
           <div class="coursectrl-cal-week">
             {{#days}}
             <div class="{{cellclass}}"
-                 {{#hasentries}}data-action="jump-to-day" data-daykey="{{daykey}}" data-ispast="{{#ispast}}1{{/ispast}}{{^ispast}}0{{/ispast}}"{{/hasentries}}
+                 {{#istoday}}aria-current="date"{{/istoday}}
                  {{#hasholidays}}title="{{#holidaynames}}{{name}} {{/holidaynames}}"{{/hasholidays}}>
-              {{#inmonth}}{{day}}{{/inmonth}}{{^inmonth}}&nbsp;{{/inmonth}}
+              {{#hasentries}}<a href="#day-{{daykey}}" class="coursectrl-cal-daylink" data-action="jump-to-day" data-daykey="{{daykey}}" data-ispast="{{#ispast}}1{{/ispast}}{{^ispast}}0{{/ispast}}">{{day}}</a>{{/hasentries}}{{^hasentries}}{{#inmonth}}{{day}}{{/inmonth}}{{^inmonth}}&nbsp;{{/inmonth}}{{/hasentries}}
             </div>
             {{/days}}
           </div>
@@ -197,7 +197,7 @@
   {{#hasdays}}
   <div data-region="local_coursectrl-days">
     {{#days}}
-    <div class="card mb-2{{#ispast}} opacity-75{{/ispast}}"
+    <div class="card mb-2"
          data-daykey="{{daykey}}">
       <div class="card-header py-1 d-flex align-items-center gap-2"
            id="day-{{daykey}}">
@@ -224,9 +224,13 @@
         <ul class="list-group list-group-flush">
           {{#entries}}
           <li class="list-group-item d-flex align-items-center justify-content-between py-1 px-0">
-            <span class="text-truncate me-2">
+            <span class="d-flex flex-wrap align-items-center min-width-0 me-2">
+              <span class="d-inline-flex align-items-center min-width-0">
               {{#pix}}monologo, mod_{{modname}}, {{modname}}{{/pix}}
-              <a href="{{activityurl}}" target="_blank" rel="noopener noreferrer">{{name}}</a>
+              {{#positionurl}}<a href="{{positionurl}}" class="text-truncate" title="{{name}}" target="_blank" rel="noopener noreferrer" data-link="position">{{name}}</a>{{/positionurl}}{{^positionurl}}<span class="text-truncate" title="{{name}}">{{name}}</span>{{/positionurl}}
+              {{#activityurl}}<a href="{{activityurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_view, local_coursectrl {{/str}}" aria-label="{{#str}} link_view, local_coursectrl {{/str}}: {{name}}" data-link="view"><i class="fa fa-search" aria-hidden="true"></i></a>{{/activityurl}}
+              {{#settingsurl}}<a href="{{settingsurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_settings, local_coursectrl {{/str}}" aria-label="{{#str}} link_settings, local_coursectrl {{/str}}: {{name}}" data-link="settings"><i class="fa fa-cog" aria-hidden="true"></i></a>{{/settingsurl}}
+              </span>
               <span class="badge bg-light border text-muted ms-1">{{field}}</span>
             </span>
             <span class="d-flex gap-1 flex-shrink-0" style="min-width:4.5rem">
@@ -263,6 +267,7 @@
   {{! ── Shift dialog (existing mechanism) ─────────────────────────────── }}
   {{! Shift workflow modal — 3-step: config → preview → (text review) }}
   <div id="coursectrl-shift-dialog" class="modal fade{{#autoopen}} show{{/autoopen}}" tabindex="-1" role="dialog"
+       aria-labelledby="coursectrl-shift-dialog-title"
        style="{{#autoopen}}display:block{{/autoopen}}{{^autoopen}}display:none{{/autoopen}}" aria-hidden="{{#autoopen}}false{{/autoopen}}{{^autoopen}}true{{/autoopen}}"
        data-label-config="{{#str}} timeline_shift_heading, local_coursectrl {{/str}}"
        data-label-preview="{{#str}} preview_title, local_coursectrl {{/str}}"
@@ -326,15 +331,16 @@
             <input type="hidden" name="targets" id="coursectrl-shift-targets"
                    value="{{autoopen_targets_json}}">
             <input type="hidden" name="action_type" value="shift_dates">
+            <input type="hidden" name="requestkey" value="{{requestkey}}">
             <input type="hidden" name="mode" id="coursectrl-shift-mode"
                    value="{{#autoopen}}{{autoopen_mode}}{{/autoopen}}{{^autoopen}}slot{{/autoopen}}">
             <input type="hidden" name="followdeps"
                    id="coursectrl-shift-followdeps" value="{{#autoopen_following}}1{{/autoopen_following}}{{^autoopen_following}}0{{/autoopen_following}}">
             <div class="modal-body py-2">
               <p id="coursectrl-shift-target" class="small text-muted mb-2"></p>
-              <div class="d-flex gap-3 mb-2" style="width:25rem">
+              <div class="d-flex flex-wrap gap-3 mb-2" style="max-width:25rem">
                 <div class="input-group input-group-sm" style="white-space:nowrap">
-                  <input type="number" name="delta_days" id="coursectrl-shift-delta-days"
+                  <input type="number" name="delta_days" id="coursectrl-shift-delta-days" aria-label="{{#str}}days{{/str}}"
                          class="form-control" style="width:4rem" value="0">
                   <div class="input-group-append">
                     <span class="input-group-text">
@@ -343,7 +349,7 @@
                   </div>
                 </div>
                 <div class="input-group input-group-sm" style="white-space:nowrap">
-                  <input type="number" name="delta_hours" id="coursectrl-shift-delta-hours"
+                  <input type="number" name="delta_hours" id="coursectrl-shift-delta-hours" aria-label="{{#str}}hours{{/str}}"
                          class="form-control" style="width:3.5rem" value="0">
                   <div class="input-group-append">
                     <span class="input-group-text">
@@ -352,7 +358,7 @@
                   </div>
                 </div>
                 <div class="input-group input-group-sm" style="white-space:nowrap">
-                  <input type="number" name="delta_minutes" id="coursectrl-shift-delta-minutes"
+                  <input type="number" name="delta_minutes" id="coursectrl-shift-delta-minutes" aria-label="{{#str}}minutes{{/str}}"
                          class="form-control" style="width:3.5rem" value="0" min="0" max="59">
                   <div class="input-group-append">
                     <span class="input-group-text">
@@ -423,11 +429,12 @@
   </div>
 
   <div id="coursectrl-delete-dialog" class="modal fade" tabindex="-1" role="dialog"
+       aria-labelledby="coursectrl-delete-dialog-title"
        style="display:none" aria-hidden="true">
     <div class="modal-dialog modal-sm" role="document">
       <div class="modal-content">
         <div class="modal-header py-2">
-          <h6 class="modal-title">
+          <h6 class="modal-title" id="coursectrl-delete-dialog-title">
             {{#str}} timeline_delete_heading, local_coursectrl {{/str}}
           </h6>
           <button type="button" class="close btn-close"
@@ -438,6 +445,7 @@
           <input type="hidden" name="courseid" value="{{courseid}}">
           <input type="hidden" name="cmids" id="coursectrl-delete-cmids" value="">
           <input type="hidden" name="action_type" value="unset_dates">
+          <input type="hidden" name="requestkey" value="{{requestkey}}">
           <input type="hidden" name="fields" id="coursectrl-delete-fields" value="">
           <div class="modal-body py-2">
             <p id="coursectrl-delete-target" class="small mb-0"></p>
@@ -539,7 +547,7 @@
                 <td>
                   {{#hascm}}
                     {{#pix}}monologo, mod_{{modname}}, {{modname}}{{/pix}}
-                    <a href="{{cmurl}}" target="_blank" rel="noopener noreferrer">{{cmname}}</a>
+                    {{> local_coursectrl/activity_link }}
                   {{/hascm}}
                   {{^hascm}}
                     <code class="small">{{entitytype}}:{{entityid}}</code>
@@ -598,21 +606,21 @@
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
             <div class="d-flex gap-3" style="width:25rem">
               <div class="input-group input-group-sm" style="white-space:nowrap">
-                <input type="number" name="delta_days" id="coursectrl-textreview-delta-days" class="form-control"
+                <input type="number" name="delta_days" id="coursectrl-textreview-delta-days" aria-label="{{#str}}days{{/str}}" class="form-control"
                        style="width:4rem" value="{{textreview_delta_days}}">
                 <div class="input-group-append">
                   <span class="input-group-text">{{#str}} days {{/str}}</span>
                 </div>
               </div>
               <div class="input-group input-group-sm" style="white-space:nowrap">
-                <input type="number" name="delta_hours" id="coursectrl-textreview-delta-hours" class="form-control"
+                <input type="number" name="delta_hours" id="coursectrl-textreview-delta-hours" aria-label="{{#str}}hours{{/str}}" class="form-control"
                        style="width:3.5rem" value="{{textreview_delta_hours}}">
                 <div class="input-group-append">
                   <span class="input-group-text">{{#str}} hours {{/str}}</span>
                 </div>
               </div>
               <div class="input-group input-group-sm" style="white-space:nowrap">
-                <input type="number" name="delta_minutes" id="coursectrl-textreview-delta-minutes" class="form-control"
+                <input type="number" name="delta_minutes" id="coursectrl-textreview-delta-minutes" aria-label="{{#str}}minutes{{/str}}" class="form-control"
                        style="width:3.5rem" value="{{textreview_delta_minutes}}" min="0" max="59">
                 <div class="input-group-append">
                   <span class="input-group-text">{{#str}} minutes, core {{/str}}</span>
@@ -767,11 +775,11 @@
 
     {{! Textprüfungs-Bestätigungsmodal }}
     <div id="coursectrl-textreview-confirm-modal" class="modal fade"
-         tabindex="-1" role="dialog" style="display:none" aria-hidden="true">
+         tabindex="-1" role="dialog" aria-labelledby="coursectrl-textreview-modal-title" style="display:none" aria-hidden="true">
       <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content">
           <div class="modal-header py-2">
-            <h6 class="modal-title">
+            <h6 class="modal-title" id="coursectrl-textreview-modal-title">
               {{#str}} textreview_modal_title, local_coursectrl {{/str}}
             </h6>
             <button type="button" class="close btn-close"
@@ -807,7 +815,7 @@
   {{#tab_gantt}}
   <div id="tab-gantt">
     {{#gantt_hasdata}}
-    <div class="overflow-auto border rounded p-2"
+    <div class="overflow-auto border rounded p-2" tabindex="0" role="region" aria-label="{{#str}} tab_gantt, local_coursectrl {{/str}}"
          data-region="local_coursectrl-gantt"
          data-gantt="{{gantt_json}}"
          data-lbl-outsection="{{#str}} gantt_outsection_warning, local_coursectrl {{/str}}"

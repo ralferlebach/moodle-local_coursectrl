@@ -44,7 +44,7 @@ use local_coursectrl\local\simulation\learner_state;
  */
 final class activity_evidence_graph_service {
     /** @var int DTO format version. */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /** @var int Lattice value: can never become accessible under this context. */
     public const NEVER = 0;
@@ -82,11 +82,17 @@ final class activity_evidence_graph_service {
     /** @var array<int, int|null> Earliest time each activity can become accessible (fixpoint). */
     private array $earliest = [];
 
-    /** @var array<int, array> Recovery assessments per cmid (engine view, real grades). */
-    private array $recovery = [];
+    /** @var array<int, array|null> Contradicting requirements per activity (structure only). */
+    private array $contradictions = [];
 
-    /** @var array<int, array> Recovery as the learner may see it (hidden grades redacted). */
-    private array $publicrecovery = [];
+    /** @var array|null Structural retry policies, read once for all hypothetical profiles. */
+    private ?array $policies = null;
+
+    /** @var array<int, array> Facts of the module providers per cmid. */
+    private array $facts = [];
+
+    /** @var array<int, array> Recovery assessments per cmid. */
+    private array $recovery = [];
 
     /**
      * Constructor.
@@ -130,17 +136,22 @@ final class activity_evidence_graph_service {
         $this->context = $context;
         $state = $context->get_state();
         $this->recovery = [];
-        $this->publicrecovery = [];
-        recovery::prime(array_map(fn ($cm) => (string) $cm['modname'], $this->structure->cms));
+        [$facts, $sources] = $this->recovery_facts($state->timestamp);
+        $this->facts = $facts;
         foreach ($this->structure->cms as $cmid => $cm) {
             $meta = $this->structure->meta->cmmeta[$cmid] ?? [];
-            $completion = $cm['completion'] > 0 ? $state->get_completion($cmid) : null;
-            // Engine view: the real grade, as core availability uses it.
-            $this->recovery[$cmid] = recovery::assess($cmid, $meta, $completion, $state->get_grade($cmid), $context);
-            // Learner view: a hidden grade must not leak through the recovery status (#61).
-            $this->publicrecovery[$cmid] = $context->is_grade_hidden($cmid)
-                ? recovery::assess($cmid, $meta, $completion, null, $context)
-                : $this->recovery[$cmid];
+            // The state holds nothing the learner may not know, so there is only one view (#47).
+            $completion = $cm['completion'] > 0 && !$state->is_completion_undisclosed($cmid)
+                ? $state->get_completion($cmid) : null;
+            $this->recovery[$cmid] = recovery::assess(
+                $meta,
+                $completion,
+                $state->get_grade($cmid),
+                $context->is_grade_hidden($cmid),
+                $this->grade_passed($cmid, $state),
+                $facts[$cmid] ?? null,
+                $sources[$cm['modname']] ?? null
+            );
         }
 
         // Current access (engine view) of every activity and section.
@@ -192,6 +203,69 @@ final class activity_evidence_graph_service {
             'truncated' => !empty($options['truncated']),
             'activity_count' => count($nodes),
         ]);
+    }
+
+    /**
+     * Recovery facts of all activities, one provider call per module type.
+     *
+     * The structural policy of hypothetical profiles does not depend on the profile and is read
+     * once for all profiles of an analysis.
+     *
+     * @param int $now Time base.
+     * @return array{0: array[], 1: string[]} cmid => facts; module name => provider class.
+     */
+    private function recovery_facts(int $now): array {
+        $userid = $this->context->get_userid();
+        if ($userid === null && $this->policies !== null) {
+            [$facts, $sources] = $this->policies;
+        } else {
+            $cmids = [];
+            foreach ($this->structure->cms as $cmid => $cm) {
+                $cmids[(string) $cm['modname']][] = $cmid;
+            }
+            $facts = [];
+            $sources = [];
+            foreach (recovery::providers(array_keys($cmids)) as $modname => $provider) {
+                $facts += $provider->get_recovery_facts($cmids[$modname], $userid, $now);
+                $sources[$modname] = get_class($provider);
+            }
+            if ($userid === null) {
+                $this->policies = [$facts, $sources];
+            }
+        }
+        if ($userid === null) {
+            foreach ($facts as $cmid => $fact) {
+                $facts[$cmid]['attempts_used'] = $this->context->get_assumed_attempts($cmid);
+            }
+        }
+        return [$facts, $sources];
+    }
+
+    /**
+     * Whether the visible grade of an activity reaches its pass grade.
+     *
+     * @param int $cmid Course module id.
+     * @param learner_state $state State.
+     * @return bool|null Null without grade or pass grade.
+     */
+    private function grade_passed(int $cmid, learner_state $state): ?bool {
+        $meta = $this->structure->meta->cmmeta[$cmid] ?? [];
+        $grade = $state->get_grade($cmid);
+        if (empty($meta['has_pass_grade']) || $grade === null) {
+            return null;
+        }
+        return $this->context->has_passed_grade($cmid) ?? $grade >= (float) $meta['gradepass_pct'];
+    }
+
+    /**
+     * Earliest time a new result of an activity is possible: its opening and a waiting time.
+     *
+     * @param int $cmid Course module id.
+     * @return int|null
+     */
+    private function earliest_result(int $cmid): ?int {
+        $times = array_filter([$this->earliest[$cmid] ?? null, $this->recovery[$cmid]['opens'] ?? null]);
+        return $times ? max($times) : null;
     }
 
     /**
@@ -279,7 +353,81 @@ final class activity_evidence_graph_service {
         }
         $section = $this->section_future((int) $cm['sectionid'], $state, []);
         $own = $this->tree_future($this->cmtrees[$cmid], $state, $this->structure->context_for($cmid));
-        return self::meet([$section, $own]);
+        $result = self::meet([$section, $own]);
+        $contradiction = $result['value'] === self::LATER ? $this->contradiction($cmid) : null;
+        if ($contradiction !== null) {
+            $result['value'] = self::NEVER;
+            $result['kinds']['prerequisite'] = true;
+            $result['blockers'] = [$contradiction];
+        }
+        return $result;
+    }
+
+    /**
+     * Two requirements on the same activity that no single result can meet, e.g. a grade of at
+     * least 75 % and below 50 %, or "completed" and "not completed".
+     *
+     * Only requirements that all have to be met count (AND, of the activity and its section).
+     *
+     * @param int $cmid Course module id.
+     * @return array|null Blocking reason.
+     */
+    private function contradiction(int $cmid): ?array {
+        if (!array_key_exists($cmid, $this->contradictions)) {
+            $leaves = [];
+            self::required_leaves($this->sectiontrees[(int) $this->structure->cms[$cmid]['sectionid']] ?? null, $leaves);
+            self::required_leaves($this->cmtrees[$cmid], $leaves);
+            // Core: "completed" accepts passed and failed completions.
+            $accepted = [0 => [0], 1 => [1, 2, 3], 2 => [2], 3 => [3]];
+            $ranges = [];
+            $states = [];
+            $found = null;
+            foreach ($leaves as $leaf) {
+                $type = (string) $leaf['type'];
+                if ($type === 'grade') {
+                    $id = (int) ($leaf['id'] ?? 0);
+                    [$min, $max] = $ranges[$id] ?? [null, null];
+                    $min = isset($leaf['min']) ? max($min ?? (float) $leaf['min'], (float) $leaf['min']) : $min;
+                    $max = isset($leaf['max']) ? min($max ?? (float) $leaf['max'], (float) $leaf['max']) : $max;
+                    $ranges[$id] = [$min, $max];
+                    if ($min !== null && $max !== null && $min >= $max) {
+                        $found = $this->structure->meta->gradeitemmap[$id]['cmid'] ?? null;
+                        $found = ['type' => 'grade', 'cmid' => $found];
+                    }
+                } else if ($type === 'completion' && (int) ($leaf['cm'] ?? 0) > 0) {
+                    $id = (int) $leaf['cm'];
+                    $states[$id] = array_intersect($states[$id] ?? [0, 1, 2, 3], $accepted[(int) ($leaf['e'] ?? 1)] ?? []);
+                    if (!$states[$id]) {
+                        $found = ['type' => 'completion', 'cmid' => $id];
+                    }
+                }
+            }
+            $this->contradictions[$cmid] = $found === null ? null : $found + ['status' => condition_evaluator::STATUS_FAIL,
+                'future' => self::NEVER, 'code' => 'condition.contradiction'];
+        }
+        return $this->contradictions[$cmid];
+    }
+
+    /**
+     * Leaves of a tree that all have to be met.
+     *
+     * @param array|null $tree Tree.
+     * @param array $out Leaves.
+     */
+    private static function required_leaves(?array $tree, array &$out): void {
+        if ($tree === null) {
+            return;
+        }
+        if (isset($tree['type'])) {
+            $out[] = $tree;
+            return;
+        }
+        $children = (array) ($tree['c'] ?? []);
+        if (($tree['op'] ?? '&') === '&' || (($tree['op'] ?? '') === '|' && count($children) === 1)) {
+            foreach ($children as $child) {
+                self::required_leaves((array) $child, $out);
+            }
+        }
     }
 
     /**
@@ -394,6 +542,10 @@ final class activity_evidence_graph_service {
         }
         $reason = $eval['reason'];
         $type = (string) ($leaf['type'] ?? '');
+        if (($reason['detail'] ?? '') === 'not_disclosed') {
+            return ['value' => self::UNKNOWN, 'earliest' => null, 'latest' => null, 'kinds' => ['prerequisite' => true],
+                'blockers' => [$reason + ['future' => self::UNKNOWN, 'code' => 'condition.grade_hidden']]];
+        }
         $earliest = null;
         $kind = 'prerequisite';
         $code = 'condition.unknown';
@@ -416,21 +568,30 @@ final class activity_evidence_graph_service {
                     $state,
                     $eval['status']
                 );
-                $earliest = $this->earliest[(int) ($reason['cmid'] ?? 0)] ?? null;
+                $earliest = $this->earliest_result((int) ($reason['cmid'] ?? 0));
                 break;
             case 'grade':
                 [$value, $code] = $this->grade_future($reason, $eval['status']);
-                $earliest = isset($reason['cmid']) ? ($this->earliest[(int) $reason['cmid']] ?? null) : null;
+                $earliest = isset($reason['cmid']) ? $this->earliest_result((int) $reason['cmid']) : null;
                 break;
             case 'group':
                 $kind = 'group';
                 $value = self::NEVER;
                 $code = !empty($reason['any']) ? 'condition.group_none' : 'condition.group_missing';
+                if (empty($reason['any']) && !in_array((int) ($leaf['id'] ?? 0), $this->structure->meta->groupids, true)) {
+                    // Deleted, or a group of another course: a configuration error, not a missing membership.
+                    $code = 'condition.group_deleted';
+                }
                 break;
             case 'grouping':
                 $kind = 'group';
                 $value = $eval['status'] === condition_evaluator::STATUS_UNKNOWN ? self::UNKNOWN : self::NEVER;
                 $code = $value === self::UNKNOWN ? 'condition.grouping_unresolved' : 'condition.grouping_missing';
+                $groupingid = (int) ($reason['groupingid'] ?? $leaf['id'] ?? 0);
+                if ($value === self::NEVER && empty($this->structure->meta->groupinggroups[$groupingid])) {
+                    $code = isset($this->structure->meta->groupinggroups[$groupingid]) ? 'condition.grouping_empty'
+                        : 'condition.grouping_deleted';
+                }
                 break;
             default:
                 $kind = 'plugin';
@@ -504,7 +665,10 @@ final class activity_evidence_graph_service {
         if (($reason['detail'] ?? '') === 'no_grade') {
             return [$reachable, $reachable === self::NEVER ? 'prerequisite.unreachable' : 'prerequisite.grade_pending'];
         }
-        if (isset($reason['max']) && $reason['max'] !== null && (float) $reason['grade'] >= (float) $reason['max']) {
+        if (
+            ($reason['detail'] ?? '') === 'above_max'
+                || (isset($reason['max'], $reason['grade']) && (float) $reason['grade'] >= (float) $reason['max'])
+        ) {
             return [self::UNKNOWN, 'prerequisite.grade_above_max'];
         }
         $recovery = $this->recovery[$target]['status'] ?? recovery::UNKNOWN;
@@ -525,6 +689,8 @@ final class activity_evidence_graph_service {
                 return [self::NEVER, 'recovery.exhausted'];
             case recovery::UNKNOWN:
                 return [min($reachable, self::UNKNOWN), 'recovery.unknown'];
+            case recovery::POSSIBLE_LATER:
+                return [$reachable, 'recovery.later'];
             case recovery::TEACHER_DEPENDENT:
                 return [$reachable, 'recovery.teacher_dependent'];
             default:
@@ -638,11 +804,14 @@ final class activity_evidence_graph_service {
         $accessible = $core !== null ? $core['accessible'] : $engineaccessible;
         $evidence = [];
         $uncertain = false;
-        if ($core !== null && $core['accessible'] !== $engineaccessible) {
+        if (
+            $core !== null && $now['status'] !== condition_evaluator::STATUS_UNKNOWN
+                && $core['accessible'] !== $engineaccessible
+        ) {
             $evidence[] = 'core.disagreement';
             $uncertain = true;
         }
-        if ($now['status'] === condition_evaluator::STATUS_UNKNOWN) {
+        if ($core === null && $now['status'] === condition_evaluator::STATUS_UNKNOWN) {
             $uncertain = true;
         }
         if ($now['hidden']) {
@@ -692,8 +861,10 @@ final class activity_evidence_graph_service {
 
         // Question 3: completion and grade.
         $tracking = $cm['completion'] === 0 ? 'none' : ($cm['completion'] === 1 ? 'manual' : 'automatic');
-        $completionstate = $cm['completion'] > 0 ? $state->get_completion($cmid) : null;
+        $disclosed = !$state->is_completion_undisclosed($cmid);
+        $completionstate = $cm['completion'] > 0 && $disclosed ? $state->get_completion($cmid) : null;
         $grade = $state->get_grade($cmid);
+        $gradepassed = $this->grade_passed($cmid, $state);
         $hidden = $this->context->is_grade_hidden($cmid);
         if (empty($meta['grade_enabled'])) {
             $gradestatus = 'not_graded';
@@ -701,36 +872,37 @@ final class activity_evidence_graph_service {
             $gradestatus = 'hidden_or_unavailable';
         } else if ($grade === null) {
             $gradestatus = 'pending';
-        } else if (!empty($meta['has_pass_grade'])) {
-            $gradestatus = $grade >= (float) $meta['gradepass_pct'] ? 'received_passed' : 'received_failed';
+        } else if ($gradepassed !== null) {
+            $gradestatus = $gradepassed ? 'received_passed' : 'received_failed';
         } else {
             $gradestatus = 'received_unknown_pass_status';
         }
         if ($tracking === 'none') {
             $evidence[] = 'completion.no_tracking';
         }
-        $recovery = $this->publicrecovery[$cmid];
+        $recovery = $this->recovery[$cmid];
         if ($recovery['status'] === recovery::UNKNOWN) {
             $evidence[] = 'recovery.unknown';
         } else if ($recovery['status'] === recovery::EXHAUSTED) {
             $evidence[] = 'recovery.exhausted';
         }
 
-        // Public (learner) view: passed only from the completion state or a visible grade (#61).
-        $publicgrade = $hidden ? null : $grade;
+        // Passed only from the completion state or a visible grade (#61).
         $passed = null;
         if (!empty($meta['has_pass_grade'])) {
             if ($completionstate === 2) {
                 $passed = true;
             } else if ($completionstate === 3) {
                 $passed = false;
-            } else if ($publicgrade !== null) {
-                $passed = $publicgrade >= (float) $meta['gradepass_pct'];
+            } else {
+                $passed = $gradepassed;
             }
         }
         $completionblock = [
             'tracking' => $tracking,
             'state' => $completionstate,
+            // False: the result depends on a hidden grade; state is null and nothing is implied.
+            'disclosed' => $disclosed,
             'completed' => $completionstate !== null && $completionstate > 0,
             'passed' => $passed,
             'requires_pass' => !empty($meta['requires_pass']),
@@ -738,7 +910,7 @@ final class activity_evidence_graph_service {
         $gradeblock = [
             'has_item' => !empty($meta['grade_enabled']),
             'status' => $gradestatus,
-            'grade_pct' => $publicgrade,
+            'grade_pct' => $grade,
             'gradepass_pct' => !empty($meta['has_pass_grade']) ? (float) $meta['gradepass_pct'] : null,
         ];
 
@@ -751,9 +923,13 @@ final class activity_evidence_graph_service {
             'access_now' => [
                 'visible' => $cm['visible'] && !$now['hidden'],
                 'accessible' => $accessible,
-                'status' => $now['status'],
+                // In the real context core decides; the engine only explains.
+                'status' => $core === null ? $now['status']
+                    : ($accessible ? condition_evaluator::STATUS_PASS : condition_evaluator::STATUS_FAIL),
                 'source' => $core !== null ? 'core' : 'engine',
-                'reasons' => $now['reasons'],
+                // Whether any restriction applies (own, section or subsection).
+                'restricted' => $this->is_restricted($cmid),
+                'reasons' => array_map(fn (array $reason) => $this->public_reason($reason), $now['reasons']),
             ],
             'future_access' => [
                 'status' => $futurestatus,
@@ -765,12 +941,46 @@ final class activity_evidence_graph_service {
             'grade' => $gradeblock,
             'recovery' => $recovery,
             'outcome' => evidence_graph::compute_outcome($completionblock, $gradeblock, $recovery['status']),
+            // The learner's own dates as the module applies them; null without a provider or a date.
+            'time' => ['deadline' => $this->facts[$cmid]['deadline'] ?? null,
+                'limit' => $this->facts[$cmid]['timelimit'] ?? null, 'provided' => isset($this->facts[$cmid])],
             'prerequisites' => $this->prerequisites($cmid, $state),
             'unlock_impact' => ['direct' => [], 'indirect' => [], 'recommended_unblock_cmid' => null],
             'evidence' => array_values(array_unique($evidence)),
             'certainty' => $uncertain ? 'uncertain' : 'certain',
             'is_criterion' => in_array($cmid, $this->structure->criteriacmids, true),
         ];
+    }
+
+    /**
+     * Whether an activity has a restriction of its own, its section or its subsection activity.
+     *
+     * @param int $cmid Course module id.
+     * @return bool
+     */
+    private function is_restricted(int $cmid): bool {
+        for ($depth = 0; $depth < 5 && isset($this->structure->cms[$cmid]); $depth++) {
+            $sectionid = (int) $this->structure->cms[$cmid]['sectionid'];
+            if ($this->cmtrees[$cmid] !== null || ($this->sectiontrees[$sectionid] ?? null) !== null) {
+                return true;
+            }
+            $cmid = (int) ($this->structure->sections[$sectionid]['parentcmid'] ?? 0);
+        }
+        return false;
+    }
+
+    /**
+     * A reason without the id of an activity the learner cannot see.
+     *
+     * @param array $reason Reason of the evaluator.
+     * @return array
+     */
+    private function public_reason(array $reason): array {
+        $cmid = $reason['cmid'] ?? null;
+        if (is_int($cmid) && $cmid > 0 && !$this->context->includes_cm($cmid)) {
+            return ['type' => $reason['type'], 'status' => $reason['status']];
+        }
+        return $reason;
     }
 
     /**
@@ -921,21 +1131,11 @@ final class activity_evidence_graph_service {
      */
     private function assume_done(learner_state $state, int $cmid): learner_state {
         $meta = $this->structure->meta->cmmeta[$cmid] ?? [];
-        $completions = $state->completions;
-        $grades = $state->grades;
+        $completion = null;
         if (($this->structure->cms[$cmid]['completion'] ?? 0) > 0) {
-            $completions[$cmid] = !empty($meta['has_pass_grade']) ? 2 : 1;
+            $completion = !empty($meta['has_pass_grade']) ? COMPLETION_COMPLETE_PASS : COMPLETION_COMPLETE;
         }
-        if (!empty($meta['grade_enabled'])) {
-            $grades[$cmid] = 100.0;
-        }
-        return new learner_state(
-            $state->timestamp,
-            $completions,
-            $state->groupids,
-            $state->groupingids,
-            $grades,
-            $state->accessallgroups
-        );
+        $itemids = !empty($meta['grade_enabled']) ? ($this->structure->meta->gradeitemsbycmid[$cmid] ?? []) : [];
+        return $state->with_activity_done($cmid, $completion, $itemids, !empty($meta['grade_enabled']));
     }
 }

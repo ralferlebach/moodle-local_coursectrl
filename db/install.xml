@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/coursectrl/db" VERSION="20260408"
+<XMLDB PATH="local/coursectrl/db" VERSION="20261223"
     COMMENT="XMLDB schema for local_coursectrl (Course Control Hub)"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd">
@@ -21,6 +21,7 @@
         <FIELD NAME="timecreated"  TYPE="int"  LENGTH="10" NOTNULL="true"/>
         <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"/>
         <FIELD NAME="sideeffectsjson" TYPE="text" NOTNULL="false" COMMENT="Side effects that did not complete (calendar refresh failures and their retry state)"/>
+        <FIELD NAME="impactjson" TYPE="text" NOTNULL="false" COMMENT="Comparison of the course before and after execution and undo"/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
@@ -146,6 +147,84 @@
         <INDEX NAME="idx_risk_type"     UNIQUE="false" FIELDS="risktype"/>
         <INDEX NAME="idx_risk_severity" UNIQUE="false" FIELDS="severity"/>
         <INDEX NAME="idx_risk_entity"   UNIQUE="false" FIELDS="entitytype, entityid"/>
+      </INDEXES>
+    </TABLE>
+
+    <!-- ============================================================
+         local_coursectrl_reminder
+         Reminders learners set for own deadlines.
+         ============================================================ -->
+    <TABLE NAME="local_coursectrl_reminder" COMMENT="Reminders learners set for own deadlines">
+      <FIELDS>
+        <FIELD NAME="id"           TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
+        <FIELD NAME="userid"       TYPE="int"  LENGTH="10" NOTNULL="true"  COMMENT="Learner"/>
+        <FIELD NAME="courseid"     TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="cmid"         TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="leadtime"     TYPE="int"  LENGTH="10" NOTNULL="true"  COMMENT="Seconds before the deadline"/>
+        <FIELD NAME="deadline"     TYPE="int"  LENGTH="10" NOTNULL="true"  COMMENT="Deadline the plan refers to"/>
+        <FIELD NAME="timeplanned"  TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="status"       TYPE="char" LENGTH="16" NOTNULL="true"  DEFAULT="active" COMMENT="active | sent | done | gone"/>
+        <FIELD NAME="attempts"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0"/>
+        <FIELD NAME="timesent"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0"/>
+        <FIELD NAME="timechecked"  TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0"/>
+        <FIELD NAME="timecreated"  TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="idx_rem_user_cm" UNIQUE="true"  FIELDS="userid, cmid"/>
+        <INDEX NAME="idx_rem_due"     UNIQUE="false" FIELDS="status, timeplanned"/>
+        <INDEX NAME="idx_rem_course"  UNIQUE="false" FIELDS="courseid"/>
+      </INDEXES>
+    </TABLE>
+
+    <!-- ============================================================
+         local_coursectrl_feed
+         Calendar subscriptions of learners (secrets only as hash).
+         ============================================================ -->
+    <TABLE NAME="local_coursectrl_feed" COMMENT="Calendar subscriptions of learners">
+      <FIELDS>
+        <FIELD NAME="id"          TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
+        <FIELD NAME="userid"      TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="courseid"    TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" COMMENT="0 = all courses"/>
+        <FIELD NAME="selection"   TYPE="char" LENGTH="16" NOTNULL="true"  DEFAULT="reminders" COMMENT="reminders | all"/>
+        <FIELD NAME="tokenhash"   TYPE="char" LENGTH="64" NOTNULL="true"  COMMENT="SHA-256 of the secret"/>
+        <FIELD NAME="timecreated" TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="timeexpires" TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="timeused"    TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" COMMENT="Day of the last request"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="idx_feed_token" UNIQUE="true"  FIELDS="tokenhash"/>
+        <INDEX NAME="idx_feed_user"  UNIQUE="false" FIELDS="userid, courseid"/>
+      </INDEXES>
+    </TABLE>
+
+    <!-- ============================================================
+         local_coursectrl_feeditem
+         Published calendar entries, for sequence numbers and cancellation.
+         ============================================================ -->
+    <TABLE NAME="local_coursectrl_feeditem" COMMENT="Published calendar entries of a learner">
+      <FIELDS>
+        <FIELD NAME="id"           TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
+        <FIELD NAME="userid"       TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="courseid"     TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="cmid"         TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="deadline"     TYPE="int"  LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="sequence"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0"/>
+        <FIELD NAME="cancelled"    TYPE="int"  LENGTH="1"  NOTNULL="true"  DEFAULT="0"/>
+        <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="idx_item_user_cm" UNIQUE="true"  FIELDS="userid, cmid"/>
+        <INDEX NAME="idx_item_course"  UNIQUE="false" FIELDS="courseid"/>
       </INDEXES>
     </TABLE>
 

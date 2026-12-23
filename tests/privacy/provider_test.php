@@ -213,14 +213,12 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     public function test_export_user_data_exports_user_preferences(): void {
         $this->resetAfterTest();
 
-        $course  = $this->getDataGenerator()->create_course();
-        $user    = $this->getDataGenerator()->create_user();
-        $context = \context_course::instance($course->id);
+        $user = $this->getDataGenerator()->create_user();
 
         set_user_preference('local_coursectrl_showcalendar', '1', $user->id);
 
-        $contextlist = $this->make_contextlist($user, $context);
-        provider::export_user_data($contextlist);
+        // Core calls this for every user, whether or not the plugin has other data (user_preference_provider).
+        provider::export_user_preferences((int) $user->id);
 
         $systemwriter = $this->test_writer(\context_system::instance());
         $prefs = $systemwriter->get_user_preferences('local_coursectrl');

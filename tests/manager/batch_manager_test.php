@@ -190,31 +190,28 @@ final class batch_manager_test extends \advanced_testcase {
     }
 
     /**
-     * cmids without a registered adapter and no CM-level date fields to shift
-     * (completionexpected=0, no availability conditions) produce no batch_item.
-     *
-     * The old behaviour logged a skipped item; the new behaviour silently
-     * skips CMs where there is genuinely nothing to do at any level.
+     * A course module without adapter and without any date is reported as skipped, as in the
+     * preview (#42: the result shows the actual skipped values).
      * @return void
      */
-    public function test_execute_no_adapter_no_cm_dates_produces_no_item(): void {
+    public function test_execute_no_adapter_no_cm_dates_is_skipped(): void {
         $this->resetAfterTest();
         $fixture = $this->create_mixed_course();
         $label = $this->getDataGenerator()->create_module('label', [
             'course' => $fixture['courseid'],
             'name'   => 'L1',
         ]);
-        // Label has no adapter, completionexpected=0, no availability → nothing to shift.
-        $manager = new batch_manager();
-        $batchid = $manager->execute(
+        $batchid = (new batch_manager())->execute(
             $fixture['courseid'],
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [(int)$label->cmid],
             0
         );
-        $items = batch_item::get_records(['batchid' => $batchid]);
-        $this->assertCount(0, $items);
+        $items = array_values(batch_item::get_records(['batchid' => $batchid]));
+        $this->assertCount(1, $items);
+        $this->assertSame(batch_item::STATUS_SKIPPED, $items[0]->get('status'));
+        $this->assertSame('no_adapter', json_decode($items[0]->get('resultjson'), true)['reason']);
     }
 
     /**
@@ -679,6 +676,7 @@ final class batch_manager_test extends \advanced_testcase {
                 // Second date condition: until (availability_until_1).
                 ['type' => 'date', 'd' => '<', 't' => self::BASE_TIME + 2 * self::ONE_DAY],
             ],
+            'showc' => [true, true],
         ]);
         $DB->set_field('course_modules', 'availability', $avail, ['id' => $forum->cmid]);
 
@@ -893,6 +891,7 @@ final class batch_manager_test extends \advanced_testcase {
                 // Second condition: availability_until_1 (not targeted).
                 ['type' => 'date', 'd' => '<', 't' => self::BASE_TIME + 2 * self::ONE_DAY],
             ],
+            'showc' => [true, true],
         ]);
         $DB->set_field('course_modules', 'availability', $avail, ['id' => $forum->cmid]);
 

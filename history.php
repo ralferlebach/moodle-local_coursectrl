@@ -52,6 +52,8 @@ $PAGE->set_title(get_string('nav_history', 'local_coursectrl'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_pagelayout('incourse');
 $PAGE->set_pagetype('course-view-' . $course->format);
+// The page type belongs to the course so that its blocks appear; the styles of the plugin need their own scope.
+$PAGE->add_body_class('path-local-coursectrl');
 
 $PAGE->navbar->add(
     get_string('pluginname', 'local_coursectrl'),

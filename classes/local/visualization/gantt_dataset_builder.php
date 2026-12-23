@@ -36,6 +36,7 @@
 
 namespace local_coursectrl\local\visualization;
 
+use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\analysis\availability_parser;
 use local_coursectrl\local\analysis\date_collector;
@@ -216,6 +217,12 @@ class gantt_dataset_builder {
         array $subsectionmap = [],
         array $subsectionsectionids = []
     ): array {
+        // Names lead to the place in the course, as the course format defines it (#64).
+        $positions = $cms ? activity_links::positions($courseid) : [];
+        $sectionpositions = [];
+        foreach ($sections ? get_fast_modinfo($courseid)->get_section_info_all() : [] as $info) {
+            $sectionpositions[(int) $info->id] = activity_links::for_section($info)['position'];
+        }
         $bycm        = $this->collector->collect_grouped_by_cm($cms);
         $datetimefmt = get_string('strftimedaydatetime', 'core_langconfig');
         $dateonlyfmt = get_string('strftimedaydate', 'core_langconfig');
@@ -238,6 +245,7 @@ class gantt_dataset_builder {
             int $depth,
             ?array $parentwindow = null
         ) use (
+            $positions,
             $bycm,
             $datetimefmt,
             $dateonlyfmt,
@@ -305,10 +313,7 @@ class gantt_dataset_builder {
                 // the period during which this CM is actually accessible.
                 $window = $parentwindow;
             }
-            $cmurl = (new \moodle_url(
-                '/mod/' . $cm->modname . '/view.php',
-                ['id' => $cm->id]
-            ))->out(false);
+            $cmurl = $positions[$cm->id] ?? '';
             return [
                 'issection'    => false,
                 'sectionid'    => $sectionid,
@@ -348,10 +353,7 @@ class gantt_dataset_builder {
             } else {
                 $secname = get_string('section') . ' ' . $section->sectionnum;
             }
-            $sectionurl = (new \moodle_url(
-                '/course/view.php',
-                ['id' => $courseid, 'section' => $section->sectionnum]
-            ))->out(false);
+            $sectionurl = $sectionpositions[(int) $section->id] ?? '';
             $rows[] = [
                 'issection'  => true,
                 'sectionid'  => $section->id,
@@ -432,10 +434,7 @@ class gantt_dataset_builder {
             foreach ($cmsbysection[$section->id] ?? [] as $cm) {
                 if ($cm->modname === 'subsection' && isset($subsectionmap[$cm->id])) {
                     // Render subsection as a section-header row at depth 1.
-                    $subsecurl = (new \moodle_url(
-                        '/mod/subsection/view.php',
-                        ['id' => $cm->id]
-                    ))->out(false);
+                    $subsecurl = $positions[$cm->id] ?? '';
                     // Compute bars from the subsection CM's own date entries.
                     // date_collector already gathered completionexpected and
                     // availability conditions via the same cm->availability field

@@ -653,8 +653,7 @@ trait shift_dates_executor {
      * @return array
      */
     private function plan_payload(shift_plan $plan): array {
-        $payload = ['delta' => $plan->get_delta(), 'shiftmode' => $plan->get_mode(),
-            'timezone' => $plan->get_timezone_name()];
+        $payload = $plan->pin_payload([]);
         if ($plan->get_fields() !== null) {
             $payload['fields'] = $plan->get_fields();
         }

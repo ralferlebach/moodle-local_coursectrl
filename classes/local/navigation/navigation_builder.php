@@ -65,9 +65,10 @@ class navigation_builder {
      *
      * @param int    $courseid  The course id.
      * @param string $activekey One of the KEY_* constants.
+     * @param \moodle_url|null $back Page to go back to, null for the dashboard.
      * @return navigation_bar
      */
-    public static function make(int $courseid, string $activekey): navigation_bar {
-        return new navigation_bar($courseid, $activekey);
+    public static function make(int $courseid, string $activekey, ?\moodle_url $back = null): navigation_bar {
+        return new navigation_bar($courseid, $activekey, $back);
     }
 }

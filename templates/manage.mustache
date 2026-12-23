@@ -24,6 +24,7 @@
     * courseid - int
     * coursefullname - string
     * sesskey - string
+    * requestkey - string, identity of the request when the browser repeats it
     * shifturl - string, shift.php endpoint of the form
     * dashboardurl - string
     * actions - array of {value, label, selected}
@@ -37,6 +38,7 @@
         "courseid": 2,
         "coursefullname": "Example Course",
         "sesskey": "abc123",
+        "requestkey": "Zq3bT8wLk2Xn5Rv7",
         "shifturl": "#",
         "sections": []
     }
@@ -46,6 +48,7 @@
 
     <form id="coursectrl-manage-form" method="post" action="{{shifturl}}">
         <input type="hidden" name="sesskey" value="{{sesskey}}">
+        <input type="hidden" name="requestkey" value="{{requestkey}}">
         <input type="hidden" name="courseid" value="{{courseid}}">
         {{! shift.php reads action_type and the comma-separated cmids the workflow fills in.
             No field may be called "action": it would shadow form.action, the URL the workflow posts to. }}
@@ -93,7 +96,7 @@
                                                 data-action="select-section-dates" data-sectionid="{{id}}">
                                             {{#str}}manage_select_all_section, local_coursectrl{{/str}}
                                         </button>
-                                        <button type="button" class="btn btn-sm btn-link py-0 text-secondary"
+                                        <button type="button" class="btn btn-sm btn-link py-0 text-body"
                                                 data-action="deselect-section" data-sectionid="{{id}}">
                                             {{#str}}manage_deselect_all_section, local_coursectrl{{/str}}
                                         </button>
@@ -170,24 +173,24 @@
           </div>
           <div class="card-body py-2 collapse show" id="mgsec-{{id}}">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-              <div class="d-flex gap-3" style="width:25rem">
+              <div class="d-flex flex-wrap gap-3" style="max-width:25rem">
                 <div class="input-group input-group-sm" style="white-space:nowrap">
                   <input type="number" id="coursectrl-delta-days" name="delta_days"
-                         class="form-control" style="width:4rem" value="0">
+                         aria-label="{{#str}}days{{/str}}" class="form-control" style="width:4rem" value="0">
                   <div class="input-group-append">
                     <span class="input-group-text">{{#str}}days{{/str}}</span>
                   </div>
                 </div>
                 <div class="input-group input-group-sm" style="white-space:nowrap">
                   <input type="number" id="coursectrl-delta-hours" name="delta_hours"
-                         class="form-control" style="width:3.5rem" value="0">
+                         aria-label="{{#str}}hours{{/str}}" class="form-control" style="width:3.5rem" value="0">
                   <div class="input-group-append">
                     <span class="input-group-text">{{#str}}hours{{/str}}</span>
                   </div>
                 </div>
                 <div class="input-group input-group-sm" style="white-space:nowrap">
                   <input type="number" id="coursectrl-delta-minutes" name="delta_minutes"
-                         class="form-control" style="width:3.5rem" value="0" min="0" max="59">
+                         aria-label="{{#str}}minutes{{/str}}" class="form-control" style="width:3.5rem" value="0" min="0" max="59">
                   <div class="input-group-append">
                     <span class="input-group-text">{{#str}}minutes{{/str}}</span>
                   </div>
@@ -207,6 +210,7 @@
 
   {{! Shift workflow modal }}
   <div id="coursectrl-manage-shift-dialog" class="modal fade" tabindex="-1" role="dialog"
+       aria-labelledby="coursectrl-manage-shift-title"
        style="display:none" aria-hidden="true"
        data-label-config="{{#str}} manage_shift_title, local_coursectrl {{/str}}"
        data-label-preview="{{#str}} preview_title, local_coursectrl {{/str}}"
@@ -254,7 +258,7 @@
     <div class="modal-dialog modal-lg" role="document">
       <div class="modal-content">
         <div class="modal-header py-2">
-          <h6 class="modal-title" data-ccwf-title>
+          <h6 class="modal-title" id="coursectrl-manage-shift-title" data-ccwf-title>
             {{#str}} manage_shift_title, local_coursectrl {{/str}}
           </h6>
           <button type="button" class="close btn-close"

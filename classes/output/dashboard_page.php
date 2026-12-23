@@ -30,6 +30,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\analysis\calendar_grid_builder;
 use local_coursectrl\local\analysis\consistency_runner;
@@ -124,7 +125,7 @@ class dashboard_page implements renderable, templatable {
                 $this->snapshot->cms,
                 $depindex,
                 $datesbycm,
-                null,
+                new \local_coursectrl\local\analysis\group_resolver((int) $course->id),
                 $course
             );
             return [$circularset, $warnings];
@@ -150,17 +151,14 @@ class dashboard_page implements renderable, templatable {
         ))->out(false);
 
         // Build CM url/name/modname lookups.
-        $cmurls = [];
         $cmnames = [];
         $cmmodnames = [];
         foreach ($this->snapshot->cms as $cm) {
             $cmnames[$cm->id] = $cm->name;
             $cmmodnames[$cm->id] = $cm->modname;
-            $cmurls[$cm->id] = (new \moodle_url(
-                '/mod/' . $cm->modname . '/view.php',
-                ['id' => $cm->id]
-            ))->out(false);
         }
+        // A name leads to the activity's place in the course (#64).
+        $cmurls = $this->snapshot->cms ? activity_links::positions((int) $this->snapshot->course->id) : [];
 
         // Build section url/name lookups for section-type text hits.
         $sectionnames = [];
@@ -578,10 +576,10 @@ class dashboard_page implements renderable, templatable {
         return [
             'cmid' => $cmid,
             'cmname' => $cmnames[$cmid] ?? 'ID ' . $cmid,
-            'cmurl' => $cmurls[$cmid] ?? '#',
+            'cmurl' => $cmurls[$cmid] ?? '',
             'modname' => $cmmodnames[$cmid] ?? '',
             'message' => $message,
-        ];
+        ] + activity_links::actions((int) $this->snapshot->course->id, $cmid);
     }
 
     /**
@@ -649,7 +647,7 @@ class dashboard_page implements renderable, templatable {
                 $flat[] = [
                     'cmid' => (int)$cmid,
                     'cmname' => $cmnames[$cmid] ?? 'ID ' . $cmid,
-                    'cmurl' => $cmurls[$cmid] ?? '#',
+                    'cmurl' => $cmurls[$cmid] ?? '',
                     'modname' => $cmmodnames[$cmid] ?? '',
                     'field' => $entry['fieldlabel'] ?? $entry['field'] ?? '',
                     'timeformatted' => userdate($ts, $dateformat),
@@ -658,7 +656,10 @@ class dashboard_page implements renderable, templatable {
             }
         }
         usort($flat, fn($a, $b) => $a['timestamp'] <=> $b['timestamp']);
-        return array_slice($flat, 0, $count);
+        return array_map(
+            fn (array $row) => $row + activity_links::actions((int) $this->snapshot->course->id, $row['cmid']),
+            array_slice($flat, 0, $count)
+        );
     }
 
     /**
@@ -707,7 +708,7 @@ class dashboard_page implements renderable, templatable {
             switch ($entitytype) {
                 case 'section':
                     $entityname = $sectionnames[$entityid] ?? '';
-                    $entityurl  = $sectionurls[$entityid] ?? '#';
+                    $entityurl  = $sectionurls[$entityid] ?? '';
                     break;
                 case 'course':
                     $entityname = $coursename;
@@ -715,7 +716,7 @@ class dashboard_page implements renderable, templatable {
                     break;
                 default:
                     $entityname = $cmnames[$entityid] ?? '';
-                    $entityurl  = $cmurls[$entityid] ?? '#';
+                    $entityurl  = $cmurls[$entityid] ?? '';
                     break;
             }
             $rows[] = [
@@ -730,7 +731,7 @@ class dashboard_page implements renderable, templatable {
                 'cmname' => $entityname,
                 'cmurl' => $entityurl,
                 'hascm' => ($entityname !== ''),
-            ];
+            ] + activity_links::actions($courseid, $entitytype === 'cm' ? $entityid : 0);
         }
         return $rows;
     }
@@ -756,14 +757,10 @@ class dashboard_page implements renderable, templatable {
         array $checkresults,
         string $dateformat
     ): array {
-        $activityurl = (new \moodle_url(
-            '/mod/' . $cm->modname . '/view.php',
-            ['id' => $cm->id]
-        ))->out(false);
-        $editurl = (new \moodle_url(
-            '/course/modedit.php',
-            ['update' => $cm->id, 'return' => 1]
-        ))->out(false);
+        $links = activity_links::for_cmid((int) $this->snapshot->course->id, (int) $cm->id);
+        $positionurl = $links['position'];
+        $activityurl = $links['view'];
+        $editurl = $links['settings'];
 
         $formatteddates = [];
         foreach ($dates as $entry) {
@@ -819,7 +816,9 @@ class dashboard_page implements renderable, templatable {
                 'icon' => '❗',
                 'message' => get_string('warning_circular_dep', 'local_coursectrl'),
                 'cmname' => $cm->name,
-                'cmurl' => $activityurl,
+                'cmurl' => $positionurl,
+                'viewurl' => $activityurl,
+                'settingsurl' => $editurl,
             ];
         }
         foreach ($checkresults as $issue) {
@@ -830,7 +829,9 @@ class dashboard_page implements renderable, templatable {
                     'icon' => '⚠️',
                     'message' => $msg,
                     'cmname' => $cm->name,
-                    'cmurl' => $activityurl,
+                    'cmurl' => $positionurl,
+                    'viewurl' => $activityurl,
+                    'settingsurl' => $editurl,
                 ];
             }
         }
@@ -841,6 +842,7 @@ class dashboard_page implements renderable, templatable {
             'modname' => $cm->modname,
             'component' => $cm->get_component(),
             'visible' => $cm->visible,
+            'positionurl' => $positionurl,
             'activityurl' => $activityurl,
             'editurl' => $editurl,
             'hascompletion' => $cm->completion > 0,

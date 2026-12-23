@@ -6,3 +6,6 @@
 .github/workflows/playwright.yml
 RELEASE-MANIFEST.json
 classes/local/analysis/completion_reachability_checker.php
+classes/local/contract/batch_attempts_provider.php
+templates/ajax_error.mustache
+templates/risks.mustache

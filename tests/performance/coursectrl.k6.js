@@ -18,10 +18,13 @@
  * k6 baseline for CourseCtrl reads, preview and isolated writes (Local #52).
  *
  * Reads: dashboard, timeline, checks with a fresh deep analysis, the inventory and preview web
- * services, per course size. Writes: shift and undo on the disposable course only, plus a
+ * services as a teacher, and the learner service as a student, per course size. Every answer must
+ * carry the content of its course (page marker, number of activities); status 200 alone is a
+ * failure. Writes: shift and undo on the disposable course only, plus a
  * contention phase in which several users shift that course at once (course lock).
  * Server-side DB reads/writes and peak RAM come from Moodle's performance footer
- * ($CFG->perfdebug = 15, set by run.sh on the disposable site). No thresholds: the numbers are a
+ * ($CFG->perfdebug = 15, set by run.sh on the disposable site); web services have no footer, their
+ * DB and RAM numbers are measured by probe.php. No thresholds: the numbers are a
  * reference measurement, not an SLA.
  *
  * @copyright  2026 Ralf Erlebach
@@ -58,7 +61,7 @@ const SCENARIOS = {
 // fail ("max>=0"): they only make p50/p95/p99 per request and size appear in the summary. They
 // are no limits (README: no SLA before a reference measurement).
 const NAMES = {
-    reads: ['dashboard', 'timeline', 'checks', 'inventory', 'preview'],
+    reads: ['dashboard', 'timeline', 'checks', 'inventory', 'preview', 'recommendations', 'denied'],
     writes: ['shift', 'rollback'],
     contention: ['contention'],
 };
@@ -68,7 +71,7 @@ for (const name of NAMES[PHASE]) {
     for (const size of SIZES) {
         thresholds[`http_req_duration{name:${name},size:${size}}`] = ['max>=0'];
         thresholds[`coursectrl_failed{name:${name},size:${size}}`] = ['rate>=0'];
-        if (!['inventory', 'preview', 'contention'].includes(name)) {
+        if (!['inventory', 'preview', 'recommendations', 'denied', 'contention'].includes(name)) {
             thresholds[`coursectrl_db_reads{name:${name},size:${size}}`] = ['max>=0'];
             thresholds[`coursectrl_ram_peak_mb{name:${name},size:${size}}`] = ['max>=0'];
         }
@@ -87,19 +90,33 @@ export const options = {
 /**
  * Log in once per VU; returns the session key.
  *
+ * @param {string} username User name.
+ * @param {object} jar Cookie jar of the session.
  * @returns {string}
  */
-function login() {
-    const form = http.get(`${BASE}/login/index.php`);
+function login(username, jar) {
+    const form = http.get(`${BASE}/login/index.php`, {jar: jar});
     const token = (form.body.match(/name="logintoken" value="([^"]+)"/) || [])[1] || '';
-    const res = http.post(`${BASE}/login/index.php`, {username: __ENV.COURSECTRL_PERF_TEACHER,
-        password: __ENV.COURSECTRL_PERF_PASSWORD, logintoken: token});
-    const sesskey = (res.body.match(/"sesskey":"([^"]+)"/) || [])[1] || '';
+    const res = http.post(`${BASE}/login/index.php`, {username: username,
+        password: __ENV.COURSECTRL_PERF_PASSWORD, logintoken: token}, {jar: jar});
+    // The first landing page after a cache purge can come without the page configuration (Moodle
+    // builds the dashboard of the user then); any later page carries the session key.
+    const key = /"sesskey":"([^"]+)"/;
+    const sesskey = (res.body.match(key) || http.get(`${BASE}/user/profile.php`, {jar: jar}).body.match(key) || [])[1] || '';
     check(sesskey, {'logged in': (s) => s.length > 0});
     return sesskey;
 }
 
 let sesskey = '';
+let studentkey = '';
+let studentjar = null;
+
+// What only a complete page of the right kind contains, and what it must not contain.
+const MARKERS = {
+    dashboard: ['data-region="local_coursectrl-dashboard"', 'data-region="local_coursectrl-dashboard-sectionerrors"'],
+    timeline: ['data-region="local_coursectrl-timeline"', null],
+    checks: ['data-region="panel-risks"', null],
+};
 
 /**
  * Record a page request and its server-side numbers.
@@ -108,7 +125,10 @@ let sesskey = '';
  * @param {object} tags Tags.
  */
 function record(res, tags) {
-    const ok = res.status === 200 && !/class="[^"]*errorbox/.test(res.body || '');
+    const body = res.body || '';
+    const marker = MARKERS[tags.name];
+    const ok = res.status === 200 && !/class="[^"]*errorbox/.test(body)
+        && (!marker || (body.includes(marker[0]) && !(marker[1] && body.includes(marker[1]))));
     failures.add(!ok, tags);
     const db = (res.body || '').match(/DB reads\/writes: (\d+)\/(\d+)/);
     if (db) {
@@ -127,15 +147,19 @@ function record(res, tags) {
  * @param {string} method Method name.
  * @param {object} args Arguments.
  * @param {object} tags Tags.
+ * @param {Function} valid Receives the data; true when it is the expected content.
+ * @param {boolean} student Call as the student instead of the teacher.
+ * @param {string} refused Expected error code when the call must be refused.
  */
-function service(method, args, tags) {
-    const res = http.post(`${BASE}/lib/ajax/service.php?sesskey=${sesskey}&info=${method}`,
+function service(method, args, tags, valid, student = false, refused = '') {
+    const res = http.post(`${BASE}/lib/ajax/service.php?sesskey=${student ? studentkey : sesskey}&info=${method}`,
         JSON.stringify([{index: 0, methodname: method, args: args}]),
-        {headers: {'Content-Type': 'application/json'}, tags: tags});
+        {headers: {'Content-Type': 'application/json'}, tags: tags, jar: student ? studentjar : http.cookieJar()});
     let ok = res.status === 200;
     try {
         const answer = JSON.parse(res.body)[0];
-        ok = ok && answer.error === false;
+        ok = ok && (refused ? answer.error === true && answer.exception.errorcode === refused
+            : answer.error === false && valid(answer.data) === true);
         if (!ok && __ENV.COURSECTRL_PERF_DEBUG) {
             console.log(`${method}: ${JSON.stringify(answer.exception || answer).slice(0, 300)}`);
         }
@@ -148,21 +172,30 @@ function service(method, args, tags) {
 /** Reads per course size. */
 export function reads() {
     if (!sesskey) {
-        sesskey = login();
+        sesskey = login(__ENV.COURSECTRL_PERF_TEACHER, http.cookieJar());
+        studentjar = new http.CookieJar();
+        studentkey = login(__ENV.COURSECTRL_PERF_STUDENT, studentjar);
     }
     for (const [size, courseid] of Object.entries(COURSES)) {
         const pages = {
             dashboard: `/local/coursectrl/index.php?courseid=${courseid}`,
             timeline: `/local/coursectrl/timeline.php?courseid=${courseid}&showpast=1`,
-            checks: `/local/coursectrl/checks.php?courseid=${courseid}&run=1`,
+            checks: `/local/coursectrl/checks.php?courseid=${courseid}&tab=risks&run=1`,
         };
         for (const [name, url] of Object.entries(pages)) {
             const tags = {name: name, size: size};
             record(http.get(BASE + url, {tags: tags}), tags);
         }
-        service('local_coursectrl_get_inventory', {courseid: courseid}, {name: 'inventory', size: size});
+        service('local_coursectrl_get_inventory', {courseid: courseid}, {name: 'inventory', size: size},
+            (data) => data.cms.length === parseInt(size, 10));
         service('local_coursectrl_preview_bulk_action', {courseid: courseid, action: 'shift_dates',
-            payloadjson: JSON.stringify({delta: 86400}), cmids: []}, {name: 'preview', size: size});
+            payloadjson: JSON.stringify({delta: 86400}), cmids: []}, {name: 'preview', size: size},
+            (data) => data.summary.changes > 0 && data.errors.length === 0);
+        service('local_coursectrl_get_my_recommendations', {courseid: courseid}, {name: 'recommendations', size: size},
+            (data) => data.counts.total === parseInt(size, 10) && data.tip.cmid > 0, true);
+        // The teacher's inventory stays closed for a student under load, too.
+        service('local_coursectrl_get_inventory', {courseid: courseid}, {name: 'denied', size: size}, null, true,
+            'nopermissions');
     }
 }
 
@@ -181,7 +214,7 @@ function shift(tags) {
 /** Shift and undo on the disposable course: the undo is the controlled reset. */
 export function writes() {
     if (!sesskey) {
-        sesskey = login();
+        sesskey = login(__ENV.COURSECTRL_PERF_TEACHER, http.cookieJar());
     }
     const res = shift({name: 'shift', size: 'write'});
     let batchid = 0;
@@ -212,7 +245,7 @@ export function writes() {
 /** Several users shift the disposable course at once: the course lock refuses, nothing interleaves. */
 export function contention() {
     if (!sesskey) {
-        sesskey = login();
+        sesskey = login(__ENV.COURSECTRL_PERF_TEACHER, http.cookieJar());
     }
     const res = shift({name: 'contention', size: 'write'});
     if ((res.body || '').includes('Another date change or undo is running')) {

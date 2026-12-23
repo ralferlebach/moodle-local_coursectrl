@@ -74,3 +74,14 @@ test('the pinned plan is taken from the preview payload only when complete', () 
     assert.equal(workflow.planFromPreview({payloadjson: '{'}), null);
     assert.equal(workflow.planFromPreview(null), null);
 });
+
+test('calendar days survive the round trip from the preview to the form fields', () => {
+    const plan = workflow.planFromPreview({payloadjson: JSON.stringify({delta: 82800, shiftmode: 'calendar',
+        timezone: 'Europe/Berlin', calendardays: 1})});
+    assert.deepEqual(plan, {delta: 82800, shiftmode: 'calendar', timezone: 'Europe/Berlin', calendardays: 1});
+    assert.deepEqual(workflow.deltaParts(plan), {days: 1, hours: -1, minutes: 0});
+    assert.deepEqual(workflow.deltaParts({delta: 82800, calendardays: 0}), {days: 0, hours: 23, minutes: 0});
+    assert.deepEqual(workflow.deltaParts({delta: 82800}), {days: 0, hours: 23, minutes: 0});
+    assert.deepEqual(workflow.deltaParts({delta: -90060}), {days: -1, hours: -1, minutes: -1});
+    assert.deepEqual(workflow.deltaParts({delta: 194400, calendardays: 1}), {days: 1, hours: 30, minutes: 0});
+});

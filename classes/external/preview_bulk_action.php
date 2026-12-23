@@ -28,6 +28,8 @@
 
 namespace local_coursectrl\external;
 
+use local_coursectrl\local\strict_json;
+use local_coursectrl\local\dto\shift_target;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -82,14 +84,16 @@ class preview_bulk_action extends external_api {
         self::validate_context($context);
         require_capability('local/coursectrl:view', $context);
 
-        $payload = json_decode($params['payloadjson'], true);
-        if (!is_array($payload)) {
-            $payload = [];
+        // Malformed or ambiguous JSON is refused, never read as an empty payload (#43).
+        $payload = strict_json::decode_array($params['payloadjson']);
+        if ($payload === null) {
+            throw new \moodle_exception('invalid_payload', 'local_coursectrl');
         }
 
         // Expand dependents when followdeps=1 is embedded in the payload
         // (mirrors the BFS expansion in shift.php for the execute path).
-        if (!empty($payload['followdeps']) && !empty($payload['targets'])) {
+        if (!empty($payload['followdeps']) && array_key_exists('targets', $payload)) {
+            $payload['targets'] = array_map(fn ($t) => $t->to_array(), shift_target::parse_list($payload['targets']));
             $service  = new \local_coursectrl\local\inventory\inventory_service();
             $snapshot = $service->build_for_course((int) $params['courseid']);
             $depindex = new \local_coursectrl\local\analysis\dependency_index($snapshot->cms);

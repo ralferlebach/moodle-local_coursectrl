@@ -1,0 +1,69 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_coursectrl/impact
+
+    What a batch or its undo changed, by effect.
+
+    Example context (json):
+    {"hasparts": true, "exporturl": "#", "parts": [{"title": "Execution", "evaluated": true, "same": false,
+      "unchangedtext": "12 checked values unchanged", "notes": ["Compared for 1 profile"],
+      "sections": [{"effect": "worsened", "title": "Worse", "count": 1, "hasitems": true, "items": [{"cmname": "Quiz", "cmurl": "/course/view.php?id=2#module-5", "viewurl": "", "settingsurl": "",
+        "what": "Reachable", "before": "later", "after": "never", "cause": "Consequence of this change"}]}]}]}
+}}
+<div data-region="local_coursectrl-impact">
+    {{^hasparts}}<p>{{#str}} impact_none, local_coursectrl {{/str}}</p>{{/hasparts}}
+    {{#parts}}
+    <section class="mb-4">
+        <h3>{{title}}</h3>
+        {{^evaluated}}<p role="status">{{reason}}</p>{{/evaluated}}
+        {{#evaluated}}
+        {{#same}}<p>{{#str}} impact_same, local_coursectrl {{/str}}</p>{{/same}}
+        {{#sections}}
+        <div data-effect="{{effect}}" data-count="{{count}}">
+            {{#hasitems}}
+            <h4>{{title}} ({{count}})</h4>
+            <div class="table-responsive">
+            <table class="table table-sm">
+                <caption class="visually-hidden sr-only">{{title}}</caption>
+                <thead><tr>
+                    <th scope="col">{{#str}} activity {{/str}}</th>
+                    <th scope="col">{{#str}} impact_what, local_coursectrl {{/str}}</th>
+                    <th scope="col">{{#str}} impact_before, local_coursectrl {{/str}}</th>
+                    <th scope="col">{{#str}} impact_after, local_coursectrl {{/str}}</th>
+                    <th scope="col">{{#str}} impact_cause, local_coursectrl {{/str}}</th>
+                </tr></thead>
+                <tbody>
+                {{#items}}
+                <tr>
+                    <th scope="row">{{> local_coursectrl/activity_link }}</th>
+                    <td>{{what}}</td><td>{{before}}</td><td>{{after}}</td><td>{{cause}}</td>
+                </tr>
+                {{/items}}
+                </tbody>
+            </table>
+            </div>
+            {{/hasitems}}
+        </div>
+        {{/sections}}
+        <p>{{unchangedtext}}</p>
+        <ul class="small text-muted">{{#notes}}<li>{{.}}</li>{{/notes}}</ul>
+        {{/evaluated}}
+    </section>
+    {{/parts}}
+    {{#hasparts}}<a class="btn btn-outline-secondary" href="{{exporturl}}">{{#str}} impact_export, local_coursectrl {{/str}}</a>{{/hasparts}}
+</div>

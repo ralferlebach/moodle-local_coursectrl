@@ -16,6 +16,7 @@
 
 namespace local_coursectrl\local\evidence;
 
+use local_coursectrl\local\analysis\group_resolver;
 use local_coursectrl\local\inventory\inventory_snapshot;
 use local_coursectrl\local\simulation\course_meta;
 
@@ -242,18 +243,7 @@ final class course_structure {
      * @return int[]
      */
     public function derive_groupings(array $groupids): array {
-        $set = array_flip(array_map('intval', $groupids));
-        $out = [];
-        foreach ($this->groupinggroups as $groupingid => $members) {
-            foreach ($members as $groupid) {
-                if (isset($set[$groupid])) {
-                    $out[] = (int) $groupingid;
-                    break;
-                }
-            }
-        }
-        sort($out);
-        return $out;
+        return group_resolver::derive($this->groupinggroups, $groupids);
     }
 
     /**

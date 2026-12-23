@@ -253,5 +253,33 @@ async function expectAccessible(page, selector) {
   expect(blocking, summary).toEqual([]);
 }
 
+/**
+ * Switch the page to Bootstrap's dark colours.
+ *
+ * Moodle 4.5 ignores the attribute. Moodle 5.0 takes the light text but keeps its own page white, so that
+ * Moodle's own texts are unreadable: there the plugins cannot be judged.
+ *
+ * @param {import('@playwright/test').Page} page The page under test.
+ * @returns {Promise<boolean>} Whether Moodle's own content region stays readable.
+ */
+async function setDark(page) {
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  // The theme fades between colours; measured too early they are neither light nor dark.
+  await page.waitForTimeout(700);
+  return page.evaluate(() => {
+    const light = (colour) => {
+      const [r, g, b] = colour.match(/[\d.]+/g).map(Number);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b > 128;
+    };
+    let el = document.querySelector('#region-main');
+    const text = getComputedStyle(el).color;
+    while (el.parentElement && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(el).backgroundColor)) {
+      el = el.parentElement;
+    }
+    const background = getComputedStyle(el).backgroundColor;
+    return light(text) !== (/rgba\(0, 0, 0, 0\)|transparent/.test(background) ? true : light(background));
+  });
+}
+
 module.exports = { fillStable, loginAs, fillPasswordUnmask, open, submitForm, chooseCourse, env, fitsViewport,
-  expectAccessible, jsReady };
+  expectAccessible, jsReady, setDark };

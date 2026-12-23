@@ -23,7 +23,11 @@
  *   local_coursectrl_batch_item  — linked to batch via batchid (indirect).
  *   local_coursectrl_snapshot    — linked to batch via batchid (indirect).
  *   user_preferences             — local_coursectrl_showcalendar,
- *                                  local_coursectrl_immediateapply.
+ *                                  local_coursectrl_immediateapply, local_coursectrl_timeprefs,
+ *                                  local_coursectrl_choices_<courseid>.
+ *   local_coursectrl_reminder    — reminders learners set for own deadlines.
+ *   local_coursectrl_feed        — calendar subscriptions (secret only as hash).
+ *   local_coursectrl_feeditem    — published calendar entries.
  *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach
@@ -38,6 +42,8 @@ use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\contextlist;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
+use local_coursectrl\local\learner\course_choices;
+use local_coursectrl\local\learner\time_preferences;
 
 /**
  * Privacy provider for local_coursectrl.
@@ -45,7 +51,15 @@ use core_privacy\local\request\writer;
 class provider implements
     \core_privacy\local\metadata\provider,
     \core_privacy\local\request\core_userlist_provider,
-    \core_privacy\local\request\plugin\provider {
+    \core_privacy\local\request\plugin\provider,
+    \core_privacy\local\request\user_preference_provider {
+    /** @var array Learner tables: name => exported fields; rows belong to a course, feeds of all courses to the user. */
+    private const LEARNER_TABLES = [
+        'local_coursectrl_reminder' => ['courseid', 'cmid', 'leadtime', 'deadline', 'status', 'timesent'],
+        'local_coursectrl_feed' => ['courseid', 'selection', 'timecreated', 'timeexpires', 'timeused'],
+        'local_coursectrl_feeditem' => ['courseid', 'cmid', 'deadline', 'cancelled'],
+    ];
+
     /**
      * Describe all personal data this plugin stores.
      *
@@ -72,6 +86,16 @@ class provider implements
             'local_coursectrl_immediateapply',
             'privacy:metadata:pref:immediateapply'
         );
+        foreach (self::LEARNER_TABLES as $table => $fields) {
+            $name = substr($table, strlen('local_coursectrl_'));
+            $keys = [];
+            foreach (array_merge(['userid'], $fields) as $field) {
+                $keys[$field] = 'privacy:metadata:' . $name . ':' . $field;
+            }
+            $collection->add_database_table($table, $keys, 'privacy:metadata:' . $name);
+        }
+        $collection->add_user_preference(time_preferences::PREFERENCE, 'privacy:metadata:pref:timeprefs');
+        $collection->add_user_preference(course_choices::PREFIX . 'courseid', 'privacy:metadata:pref:choices');
         // Text-hit records capture matched course-text fragments — no personal user data.
         $collection->add_database_table(
             'local_coursectrl_text_hit',
@@ -146,6 +170,16 @@ class provider implements
             'userid'   => $userid,
             'ctxlevel' => CONTEXT_COURSE,
         ]);
+        foreach (array_keys(self::LEARNER_TABLES) as $table) {
+            $contextlist->add_from_sql(
+                "SELECT ctx.id
+                   FROM {" . $table . "} t
+                   JOIN {context} ctx ON (ctx.instanceid = t.courseid AND ctx.contextlevel = :course)
+                        OR (t.courseid = 0 AND ctx.instanceid = t.userid AND ctx.contextlevel = :user)
+                  WHERE t.userid = :userid",
+                ['course' => CONTEXT_COURSE, 'user' => CONTEXT_USER, 'userid' => $userid]
+            );
+        }
         return $contextlist;
     }
 
@@ -156,10 +190,21 @@ class provider implements
      */
     public static function get_users_in_context(userlist $userlist): void {
         $context = $userlist->get_context();
+        if ($context instanceof \context_user) {
+            $userlist->add_from_sql(
+                'userid',
+                'SELECT userid FROM {local_coursectrl_feed} WHERE courseid = 0 AND userid = :userid',
+                ['userid' => $context->instanceid]
+            );
+            return;
+        }
         if (!($context instanceof \context_course)) {
             return;
         }
         $params = ['courseid' => $context->instanceid];
+        foreach (array_keys(self::LEARNER_TABLES) as $table) {
+            $userlist->add_from_sql('userid', 'SELECT userid FROM {' . $table . '} WHERE courseid = :courseid', $params);
+        }
         $userlist->add_from_sql(
             'userid',
             'SELECT userid FROM {local_coursectrl_batch} WHERE courseid = :courseid',
@@ -177,6 +222,16 @@ class provider implements
         $userid = $contextlist->get_user()->id;
 
         foreach ($contextlist->get_contexts() as $context) {
+            $where = self::learner_rows($context, $userid);
+            foreach ($where !== null ? self::LEARNER_TABLES : [] as $table => $fields) {
+                $rows = $DB->get_records($table, $where, 'id', 'id, ' . implode(', ', $fields));
+                if ($rows) {
+                    writer::with_context($context)->export_data(
+                        [get_string('privacy:path:' . substr($table, strlen('local_coursectrl_')) . 's', 'local_coursectrl')],
+                        (object) ['entries' => array_values($rows)]
+                    );
+                }
+            }
             if (!($context instanceof \context_course)) {
                 continue;
             }
@@ -194,26 +249,41 @@ class provider implements
                 );
             }
         }
+    }
 
-        // Export user preferences (stored at system level, not per-course).
-        $prefs = [
-            'local_coursectrl_showcalendar',
-            'local_coursectrl_immediateapply',
+    /**
+     * Export the user preferences of this plugin. Called for every user, whether or not
+     * other data exists.
+     *
+     * @param int $userid User.
+     */
+    public static function export_user_preferences(int $userid): void {
+        $texts = [
+            'local_coursectrl_showcalendar' => 'privacy:metadata:pref:showcalendar',
+            'local_coursectrl_immediateapply' => 'privacy:metadata:pref:immediateapply',
+            time_preferences::PREFERENCE => 'privacy:metadata:pref:timeprefs',
         ];
-        foreach ($prefs as $pref) {
-            $val = get_user_preferences($pref, null, $userid);
-            if ($val !== null) {
-                writer::with_context(\context_system::instance())->export_user_preference(
-                    'local_coursectrl',
-                    $pref,
-                    $val,
-                    get_string(
-                        'privacy:metadata:pref:' . str_replace('local_coursectrl_', '', $pref),
-                        'local_coursectrl'
-                    )
-                );
+        foreach (get_user_preferences(null, null, $userid) as $name => $value) {
+            $text = str_starts_with($name, course_choices::PREFIX) ? 'privacy:metadata:pref:choices' : ($texts[$name] ?? null);
+            if ($text !== null) {
+                writer::export_user_preference('local_coursectrl', $name, $value, get_string($text, 'local_coursectrl'));
             }
         }
+    }
+
+    /**
+     * Which learner rows belong to a context.
+     *
+     * @param \context $context Context.
+     * @param int $userid User.
+     * @return int[]|null Conditions, null when the context holds none.
+     */
+    private static function learner_rows(\context $context, int $userid): ?array {
+        if ($context instanceof \context_course) {
+            return ['courseid' => (int) $context->instanceid, 'userid' => $userid];
+        }
+        return $context instanceof \context_user && (int) $context->instanceid === $userid
+            ? ['courseid' => 0, 'userid' => $userid] : null;
     }
 
     /**
@@ -223,10 +293,18 @@ class provider implements
      */
     public static function delete_data_for_all_users_in_context(\context $context): void {
         global $DB;
+        if ($context instanceof \context_user) {
+            $DB->delete_records('local_coursectrl_feed', ['courseid' => 0, 'userid' => $context->instanceid]);
+            return;
+        }
         if (!($context instanceof \context_course)) {
             return;
         }
         $courseid = $context->instanceid;
+        foreach (array_keys(self::LEARNER_TABLES) as $table) {
+            $DB->delete_records($table, ['courseid' => $courseid]);
+        }
+        $DB->delete_records('user_preferences', ['name' => course_choices::PREFIX . $courseid]);
         $batchids = $DB->get_fieldset_select(
             'local_coursectrl_batch',
             'id',
@@ -252,10 +330,15 @@ class provider implements
         global $DB;
         $userid = $contextlist->get_user()->id;
         foreach ($contextlist->get_contexts() as $context) {
+            $where = self::learner_rows($context, (int) $userid);
+            foreach ($where !== null ? array_keys(self::LEARNER_TABLES) : [] as $table) {
+                $DB->delete_records($table, $where);
+            }
             if (!($context instanceof \context_course)) {
                 continue;
             }
             $courseid = $context->instanceid;
+            unset_user_preference(course_choices::PREFIX . $courseid, $userid);
             $batchids = $DB->get_fieldset_select(
                 'local_coursectrl_batch',
                 'id',
@@ -271,6 +354,7 @@ class provider implements
         }
         unset_user_preference('local_coursectrl_showcalendar', $userid);
         unset_user_preference('local_coursectrl_immediateapply', $userid);
+        unset_user_preference(time_preferences::PREFERENCE, $userid);
     }
 
     /**
@@ -280,9 +364,6 @@ class provider implements
      */
     public static function delete_data_for_users(approved_userlist $userlist): void {
         $context = $userlist->get_context();
-        if (!($context instanceof \context_course)) {
-            return;
-        }
         foreach ($userlist->get_userids() as $userid) {
             $singlecontextlist = new approved_contextlist(
                 \core_user::get_user($userid),

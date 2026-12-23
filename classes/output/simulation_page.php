@@ -179,8 +179,7 @@ class simulation_page implements renderable, templatable {
                 'grade_enabled'       => $gradeenabled,
                 'grade_disabled'      => $gradedisabled,
                 // Grade threshold as percentage for JS grade/pass sync.
-                'gradepass_pct'       => ($grademax > 0.0 && $gradepass > 0.0)
-                    ? round($gradepass / $grademax * 100.0, 1) : 0.0,
+                'gradepass_pct'       => (float) ($cmmeta['gradepass_pct'] ?? 0.0),
                 // Assumed values.
                 'assumed_complete'    => !empty($cmstate['completed']),
                 'assumed_passed'      => !empty($cmstate['passed']),
@@ -346,6 +345,8 @@ class simulation_page implements renderable, templatable {
                     'name'    => $result['name'],
                     'modname' => $result['modname'],
                     'accessible'      => $accessible,
+                    // Not decidable is neither yes nor no (#66).
+                    'access_unknown'  => $result['status'] === condition_evaluator::STATUS_UNKNOWN,
                     'teacher_visible' => $cmvisible,
                     'status'          => $result['status'],
                     // Tracking column.
@@ -370,10 +371,7 @@ class simulation_page implements renderable, templatable {
                     'reasons'      => $reasonrows,
                     'hasreasons'   => count($reasonrows) > 0,
                     'reason_groups' => $reasongrouprows,
-                    'url' => (new \moodle_url(
-                        '/mod/' . $result['modname'] . '/view.php',
-                        ['id' => $cmid]
-                    ))->out(false),
+                    'url' => activity_links::for_cmid((int) $this->snapshot->course->id, $cmid)['position'],
                 ];
             }
         }
@@ -751,6 +749,7 @@ class simulation_page implements renderable, templatable {
             'hascoursegroups' => count($coursegroups) > 0,
             'coursegroupings' => $coursegroupings,
             'hascoursegroupings' => count($coursegroupings) > 0,
+            'hasderivedgrouping' => (bool) array_filter(array_column($coursegroupings, 'selected')),
             'resultrows' => $resultrows,
             'hasresultrows' => count($resultrows) > 0,
             'sectionresultgroups' => $sectionresultgroups,
@@ -1053,10 +1052,7 @@ class simulation_page implements renderable, templatable {
             $depname = $depcm
                 ? s(format_string($depcm->name, true, ['context' => $depctx ?: \context_course::instance($courseid)]))
                 : 'cmid ' . (int) $depcmid;
-            $depmodname = $depcm ? $depcm->modname : '';
-            $depurl = $depcm
-                ? (new \moodle_url('/mod/' . $depmodname . '/view.php', ['id' => $depcmid]))->out(false)
-                : '';
+            $depurl = $depcm ? activity_links::for_cmid($courseid, $depcmid)['position'] : '';
             // Translate Moodle completion state integer to a readable string.
             // 0 = not complete, 1 = complete, 2 = passed, 3 = failed.
             $expintmap = [

@@ -83,6 +83,9 @@
           {{#calendarpending}}
           <span class="badge cc-badge-warning ms-1" data-region="local_coursectrl-history-calendar">{{#str}} history_calendar_pending, local_coursectrl {{/str}}</span>
           {{/calendarpending}}
+          {{#calendargivenup}}
+          <span class="badge bg-danger text-white ms-1" data-region="local_coursectrl-history-calendar">{{#str}} history_calendar_givenup, local_coursectrl {{/str}}</span>
+          {{/calendargivenup}}
           {{#calendarrecovered}}
           <span class="badge bg-light text-dark border ms-1" data-region="local_coursectrl-history-calendar">{{#str}} history_calendar_recovered, local_coursectrl {{/str}}</span>
           {{/calendarrecovered}}
@@ -103,6 +106,9 @@
             <i class="fa fa-list fa-fw"></i>{{activitycount}} {{#str}} history_activities, local_coursectrl {{/str}},
             {{itemcount}} {{#str}} history_items, local_coursectrl {{/str}}
           </span>
+          {{#impacturl}}
+          <a class="small ms-2" href="{{impacturl}}" data-region="local_coursectrl-history-impact">{{#str}} impact_link, local_coursectrl {{/str}}</a>
+          {{/impacturl}}
           {{! F1: detail toggle button }}
           {{#hasdetailrows}}
           <button type="button"
@@ -141,7 +147,7 @@
               <td>
                 {{#hascmname}}
                   {{#pix}}monologo, mod_{{modname}}, {{modname}}{{/pix}}
-                  <a href="{{cmurl}}" target="_blank" rel="noopener noreferrer">{{cmname}}</a>
+                  {{> local_coursectrl/activity_link }}
                 {{/hascmname}}
                 {{^hascmname}}<code class="small">{{component}}</code>{{/hascmname}}
               </td>

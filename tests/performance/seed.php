@@ -34,7 +34,7 @@ global $CFG, $DB;
 require_once($CFG->libdir . '/testing/generator/lib.php');
 require_once($CFG->libdir . '/clilib.php');
 
-[$options] = cli_get_params(['sizes' => '20,100,300', 'base' => '1893456000'], []);
+[$options] = cli_get_params(['sizes' => '20,100,500', 'base' => '1893456000'], []);
 $CFG->debug = 0;
 $CFG->debugdisplay = 0;
 $CFG->noemailever = true;

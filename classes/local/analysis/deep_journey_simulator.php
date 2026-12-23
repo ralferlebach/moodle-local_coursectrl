@@ -115,7 +115,7 @@ class deep_journey_simulator {
 
         // Use provided profiles; fall back to no-group profile when none supplied.
         if (empty($groupprofiles)) {
-            $groupprofiles = [['groupids' => [], 'groupingids' => [], 'label' => '(no groups)']];
+            $groupprofiles = [['groupids' => [], 'groupingids' => [], 'label' => group_profile_extractor::NO_GROUPS]];
         }
 
         $allfindings = [];

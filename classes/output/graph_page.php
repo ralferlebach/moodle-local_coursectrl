@@ -28,6 +28,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\analysis\consistency_runner;
 use local_coursectrl\local\analysis\date_collector;
 use local_coursectrl\local\analysis\dependency_index;
@@ -141,6 +142,10 @@ class graph_page implements renderable, templatable {
         // Enrich graph nodes with module icon URLs for SVG rendering.
         foreach ($graphdata['nodes'] as &$node) {
             $node['iconurl'] = $output->image_url('monologo', 'mod_' . $node['modname'])->out(false);
+            // A name leads to the activity's place in the course (#64).
+            $links = activity_links::for_cmid((int) $course->id, (int) $node['id']);
+            $node['url'] = $links['position'];
+            $node['editurl'] = $links['settings'];
         }
         unset($node);
 

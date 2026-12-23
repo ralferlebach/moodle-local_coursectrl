@@ -1,5 +1,5 @@
 <?php
-// This file is part of Moodle - http://moodle.org/
+// This file is part of Moodle - https://moodle.org/
 //
 // Moodle is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -12,23 +12,26 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
-
-namespace local_coursectrl\local\contract;
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Optional adapter capability: retry and resubmission rules of an activity (issue #70).
- *
- * coursectrlmod_* adapters implement this when their module has attempts, reopening or a
- * grade method. Modules without an implementation are reported as "unknown", never as
- * "finally failed".
+ * Contract for adapters that know the retry rules of their module.
  *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+namespace local_coursectrl\local\contract;
+
+/**
+ * Retry rules and, for a real learner, the state of the attempts (question 4b, #61, #70).
+ *
+ * One call answers for many activities of one module type with a fixed number of queries. Facts
+ * that the module does not define are null: the engine then reports "unknown", never a finality.
+ */
 interface recovery_provider {
-    /** @var string Learners can retry on their own. */
+    /** @var string The module itself allows the next attempt. */
     public const REOPEN_AUTOMATIC = 'automatic';
 
     /** @var string A teacher must reopen or grant another attempt. */
@@ -38,20 +41,15 @@ interface recovery_provider {
     public const REOPEN_NONE = 'none';
 
     /**
-     * Structural retry policy of an activity (no user data).
+     * Retry facts per activity.
      *
-     * @param int $cmid Course module id.
-     * @return array{attempts_allowed: ?int, reopen: string, grade_method: ?string}
-     *         attempts_allowed: 0 = unlimited, null = unknown.
-     */
-    public function get_recovery_policy(int $cmid): array;
-
-    /**
-     * Attempts a user has used so far.
+     * Without a user the structural policy of the activity is described: no overrides, no time
+     * window, no attempts. With a user, overrides for the user and the user's groups apply.
      *
-     * @param int $cmid Course module id.
-     * @param int $userid User id.
-     * @return int|null Null when it cannot be determined.
+     * @param int[] $cmids Course module ids of this module type, all in one course.
+     * @param int|null $userid Learner, null for the structural policy.
+     * @param int $now Time base for windows.
+     * @return array[] cmid => recovery_facts::make() array. Unknown activities are omitted.
      */
-    public function count_attempts(int $cmid, int $userid): ?int;
+    public function get_recovery_facts(array $cmids, ?int $userid, int $now): array;
 }

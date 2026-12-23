@@ -24,7 +24,8 @@
  *   YYYY-MM-DD,Name,category
  *   YYYY-MM-DD/YYYY-MM-DD,Name,category   (date range)
  *
- * Valid categories: public_holiday, school_holiday, custom
+ * Valid categories: public_holiday, school_holiday, lecture_free, exam_period, institution_closed,
+ * teaching_day (an explicit exception: work as usual), custom
  * Lines beginning with # are treated as comments and ignored.
  *
  * Settings used (local_coursectrl plugin config):
@@ -48,7 +49,8 @@ class provider extends abstract_calendar_provider {
     protected string $enabledkey = 'calmanual_enabled';
 
     /** @var string[] Allowed category values. */
-    private const ALLOWED_CATS = ['public_holiday', 'school_holiday', 'custom'];
+    private const ALLOWED_CATS = ['public_holiday', 'school_holiday', 'lecture_free', 'exam_period', 'institution_closed',
+        'teaching_day', 'custom'];
 
     /**
      * Returns the frankenstyle component name.

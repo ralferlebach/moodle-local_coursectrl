@@ -47,6 +47,9 @@ class calendar_manager {
     /** @var array<string, array[]> Merged holiday map, keyed by Y-m-d. */
     private array $cache = [];
 
+    /** @var array<string, string[]> Components without an answer, per month (Local #59). */
+    private array $gaps = [];
+
     /** @var array<string, string> Providers that failed in this request, with the error (Local #76). */
     private array $failures = [];
 
@@ -171,6 +174,23 @@ class calendar_manager {
     }
 
     /**
+     * Events of one day and the providers that could not answer for its month (Local #59).
+     *
+     * @param string $date Date (Y-m-d).
+     * @return array{events: array[], unanswered: string[], sources: string[]}
+     */
+    public function get_day(string $date): array {
+        $this->discover();
+        [$year, $month] = array_map('intval', explode('-', $date));
+        $data = $this->get_month($year, $month);
+        return [
+            'events' => $data[$date] ?? [],
+            'unanswered' => array_values(array_unique($this->gaps["{$year}_{$month}"] ?? [])),
+            'sources' => array_map(fn ($provider) => self::component_of(get_class($provider)), $this->providers),
+        ];
+    }
+
+    /**
      * Get merged data for a full month from all providers.
      *
      * Uses an in-request cache to avoid duplicate provider calls.
@@ -193,6 +213,9 @@ class calendar_manager {
                 if ($failure !== null) {
                     $this->record_failure(get_class($provider), $failure, sprintf('%04d-%02d', $year, $month));
                 }
+                if ($provider instanceof abstract_calendar_provider && $provider->take_unanswered()) {
+                    $this->gaps[$cachekey][] = self::component_of(get_class($provider));
+                }
                 foreach ($data as $datekey => $events) {
                     if (!isset($merged[$datekey])) {
                         $merged[$datekey] = [];
@@ -206,6 +229,7 @@ class calendar_manager {
                 }
                 // Keep the other providers' data, but report the gap instead of hiding it.
                 $this->record_failure(get_class($provider), $e, sprintf('%04d-%02d', $year, $month));
+                $this->gaps[$cachekey][] = self::component_of(get_class($provider));
                 continue;
             }
         }
@@ -259,6 +283,16 @@ class calendar_manager {
     }
 
     /**
+     * Component of a provider class (its first namespace level).
+     *
+     * @param string $class Class name.
+     * @return string
+     */
+    private static function component_of(string $class): string {
+        return explode('\\', ltrim($class, '\\'))[0];
+    }
+
+    /**
      * Remember and report a failing provider (Local #76, AK1).
      *
      * The diagnosis names the provider component, the error class/code and the period. The
@@ -269,7 +303,7 @@ class calendar_manager {
      * @param string $period Month (YYYY-MM) or "discovery".
      */
     private function record_failure(string $class, \Throwable $e, string $period): void {
-        $component = explode('\\', ltrim($class, '\\'))[0];
+        $component = self::component_of($class);
         if (!isset($this->failures[$class])) {
             debugging(
                 'local_coursectrl calendar provider ' . $component . ' failed for ' . $period . ': '

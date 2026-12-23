@@ -44,6 +44,8 @@ use templatable;
 use local_coursectrl\local\analysis\consistency_runner;
 use local_coursectrl\local\analysis\date_collector;
 use local_coursectrl\local\analysis\dependency_index;
+use local_coursectrl\local\analysis\group_profile_extractor;
+use local_coursectrl\local\analysis\group_resolver;
 use local_coursectrl\local\analysis\risk_assessment_runner;
 use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\simulation\learner_state;
@@ -54,6 +56,9 @@ use local_coursectrl\manager\registry;
  * Renderable for the unified checks page (consistency + risk assessment).
  */
 class checks_page implements renderable, templatable {
+    /** @var group_resolver|null Group names for profile labels (lazy). */
+    private ?group_resolver $profileresolver = null;
+
     /** @var string Active tab: 'consistency' or 'risks'. */
     private string $activetab;
 
@@ -111,13 +116,10 @@ class checks_page implements renderable, templatable {
 
         // Build CM name + URL lookup (shared by both tabs).
         $cmnames = [];
-        $cmurls = [];
+        // A name leads to the activity's place in the course (#64).
+        $cmurls = activity_links::positions($courseid);
         foreach ($snapshot->cms as $cm) {
             $cmnames[$cm->id] = $cm->name;
-            $cmurls[$cm->id] = (new \moodle_url(
-                '/mod/' . $cm->modname . '/view.php',
-                ['id' => $cm->id]
-            ))->out(false);
         }
 
         return [
@@ -165,7 +167,13 @@ class checks_page implements renderable, templatable {
         array $cmurls
     ): array {
         $runner = new consistency_runner();
-        $warnings = $runner->get_warnings($cms, $depindex, $datesbycm, null, $this->course);
+        $warnings = $runner->get_warnings(
+            $cms,
+            $depindex,
+            $datesbycm,
+            new group_resolver((int) $this->course->id),
+            $this->course
+        );
 
         // Merge adapter-specific R3/R7 check results into the consistency list.
         $adapterreg = new registry();
@@ -191,7 +199,7 @@ class checks_page implements renderable, templatable {
 
         foreach ($warnings as $cmid => $issues) {
             $cmname = $cmnames[$cmid] ?? 'ID ' . $cmid;
-            $cmurl = $cmurls[$cmid] ?? '#';
+            $cmurl = $cmurls[$cmid] ?? '';
             foreach ($issues as $issue) {
                 $item = $this->format_consistency_item(
                     $issue,
@@ -269,6 +277,7 @@ class checks_page implements renderable, templatable {
         $severityicon = ['error' => '❗', 'warning' => '⚠️', 'notice' => 'ℹ️'];
         $icon = $severityicon[$severity] ?? '⚠️';
         $courseid = (int)$this->course->id;
+        $actions = activity_links::actions($courseid, $cmid);
 
         $simurl = (new \moodle_url(
             '/local/coursectrl/checks.php',
@@ -364,7 +373,7 @@ class checks_page implements renderable, templatable {
         } else if ($type === 'impossible_dep') {
             $depname = $issue['depname'] ?? '';
             $depcmid = (int)($issue['depcmid'] ?? 0);
-            $depurl = $cmurls[$depcmid] ?? '#';
+            $depurl = $cmurls[$depcmid] ?? '';
             $headline = get_string('consistency_headline_impossible_dep', 'local_coursectrl');
             $detail = get_string(
                 'consistency_detail_impossible_dep',
@@ -436,6 +445,8 @@ class checks_page implements renderable, templatable {
             'cmid'           => $cmid,
             'cmname'         => $cmname,
             'cmurl'          => $cmurl,
+            'viewurl'        => $actions['viewurl'],
+            'settingsurl'    => $actions['settingsurl'],
             'modname'        => $cm !== null ? $cm->modname : '',
             'type'           => $type,
             'headline'       => $headline,
@@ -591,7 +602,8 @@ class checks_page implements renderable, templatable {
             // Primary CM.
             $primarycmid = (int)(($item['cmids'] ?? [])[0] ?? 0);
             $cmname = $cmnames[$primarycmid] ?? 'ID ' . $primarycmid;
-            $cmurl = $cmurls[$primarycmid] ?? '#';
+            $cmurl = $cmurls[$primarycmid] ?? '';
+            $actions = activity_links::actions($courseid, $primarycmid);
             $cm = $cms[$primarycmid] ?? null;
             $modname = $cm !== null ? $cm->modname : '';
 
@@ -601,7 +613,7 @@ class checks_page implements renderable, templatable {
                 $relatedlinked[] = [
                     'cmid'    => $rcmid,
                     'name'    => $cmnames[$rcmid] ?? 'ID ' . $rcmid,
-                    'url'     => $cmurls[$rcmid] ?? '#',
+                    'url'     => $cmurls[$rcmid] ?? '',
                     'modname' => isset($cms[$rcmid]) ? $cms[$rcmid]->modname : '',
                 ];
             }
@@ -612,7 +624,7 @@ class checks_page implements renderable, templatable {
                 $cascadelinked[] = [
                     'cmid'    => $ccmid,
                     'name'    => $cmnames[$ccmid] ?? 'ID ' . $ccmid,
-                    'url'     => $cmurls[$ccmid] ?? '#',
+                    'url'     => $cmurls[$ccmid] ?? '',
                     'modname' => isset($cms[$ccmid]) ? $cms[$ccmid]->modname : '',
                 ];
             }
@@ -636,7 +648,7 @@ class checks_page implements renderable, templatable {
                     $groupedcmslinked[] = [
                         'cmid'          => $gcmid,
                         'name'          => $cmnames[$gcmid] ?? 'ID ' . $gcmid,
-                        'url'           => $cmurls[$gcmid] ?? '#',
+                        'url'           => $cmurls[$gcmid] ?? '',
                         'modname'       => $gcm !== null ? $gcm->modname : '',
                         'is_subsection' => $gcm !== null && $gcm->modname === 'subsection',
                         'is_derived'    => false,
@@ -655,7 +667,7 @@ class checks_page implements renderable, templatable {
                             $subsectionchildlinked[] = [
                                 'cmid'    => $childcmid,
                                 'name'    => $cmnames[$childcmid] ?? 'ID ' . $childcmid,
-                                'url'     => $cmurls[$childcmid] ?? '#',
+                                'url'     => $cmurls[$childcmid] ?? '',
                                 'modname' => $childcm !== null ? $childcm->modname : '',
                                 'parent_name' => $cmnames[$gcmid] ?? '',
                             ];
@@ -671,7 +683,7 @@ class checks_page implements renderable, templatable {
                     $groupedcmslinked[] = [
                         'cmid'          => $dercmid,
                         'name'          => $cmnames[$dercmid] ?? 'ID ' . $dercmid,
-                        'url'           => $cmurls[$dercmid] ?? '#',
+                        'url'           => $cmurls[$dercmid] ?? '',
                         'modname'       => $dercm !== null ? $dercm->modname : '',
                         'is_subsection' => false,
                         'is_derived'    => true,
@@ -721,7 +733,7 @@ class checks_page implements renderable, templatable {
                 }
                 $journeyrows[] = [
                     'cmname'       => $step['cmname'] ?? '',
-                    'cmurl'        => $cmurls[$step['cmid'] ?? 0] ?? '#',
+                    'cmurl'        => $cmurls[$step['cmid'] ?? 0] ?? '',
                     'steptime'     => $step['ts'] > 0
                         ? userdate($step['ts'], $dateformat) : '',
                     'outcome_key'  => $outcomekey,
@@ -749,6 +761,9 @@ class checks_page implements renderable, templatable {
                 $fixtargetcmid = (int) reset($item['related_cmids']);
                 $fixextraparams = ['cmids' => $item['related_cmids']];
             }
+            $sectioninfo = (int) ($item['section_id'] ?? 0) > 0
+                ? get_fast_modinfo($courseid)->get_section_info_by_id((int) $item['section_id']) : null;
+            $sectionedit = $sectioninfo ? activity_links::for_section($sectioninfo)['settings'] : '';
             $rows[] = $this->evidence_view($item, $cmnames, $cms, $courseid, $primarycmid, $dateformat) + [
                 'type'             => $type,
                 'typelabel'        => $typelabel,
@@ -759,6 +774,8 @@ class checks_page implements renderable, templatable {
                 'cmid'             => $primarycmid,
                 'cmname'           => $cmname,
                 'cmurl'            => $cmurl,
+                'viewurl'          => $actions['viewurl'],
+                'settingsurl'      => $actions['settingsurl'],
                 'modname'          => $modname,
                 'problem'          => $problem,
                 'hasproblem'       => $problem !== '',
@@ -810,13 +827,8 @@ class checks_page implements renderable, templatable {
                 'section_id'         => (int) ($item['section_id'] ?? 0),
                 'section_name'       => $item['section_name'] ?? '',
                 'section_num'        => (int) ($item['section_num'] ?? 0),
-                'section_edit_url'   => (int) ($item['section_id'] ?? 0) > 0
-                    ? (new \moodle_url(
-                        '/course/editsection.php',
-                        ['id' => (int) ($item['section_id'] ?? 0)]
-                    ))->out(false)
-                    : '',
-                'has_section_edit'   => (int) ($item['section_id'] ?? 0) > 0,
+                'section_edit_url'   => $sectionedit,
+                'has_section_edit'   => $sectionedit !== '',
             ];
         }
         return $rows;
@@ -868,7 +880,7 @@ class checks_page implements renderable, templatable {
 
         $blocking = [];
         foreach ((array) ($item['blocking_reasons'] ?? []) as $reason) {
-            $profile = (string) ($item['profile_label'] ?? '');
+            $profile = $this->profile_name((string) ($item['profile_label'] ?? ''));
             $blocking[] = [
                 'label' => $this->cause_text((array) $reason, $cmnames, $dateformat, $profile),
                 'future' => get_string('risk_value_' . ($reason['future'] ?? 'unknown'), 'local_coursectrl'),
@@ -908,7 +920,7 @@ class checks_page implements renderable, templatable {
             'has_blocking'    => !empty($blocking),
             'evidence_actions' => $actions,
             'has_evidence_actions' => !empty($actions),
-            'profile_label'   => (string) ($item['profile_label'] ?? ''),
+            'profile_label'   => $this->profile_name((string) ($item['profile_label'] ?? '')),
             'has_profile'     => !empty($item['profile_label']) && ($item['profiles_total'] ?? 1) > 1,
             'profiles_text'   => isset($item['profiles_total']) ? get_string(
                 'risk_profiles_blocked',
@@ -919,6 +931,32 @@ class checks_page implements renderable, templatable {
             'filter_criterion' => !empty($item['completion_block']) || !empty($item['affects_criterion']) ? 1 : 0,
             'is_legacy'       => !empty($item['legacy']),
         ];
+    }
+
+    /**
+     * Group names of an analysed profile.
+     *
+     * @param string $label Stored label: group ids joined by "+", or the code for "no groups"
+     *                      (older findings hold an English text in brackets).
+     * @return string
+     */
+    private function profile_name(string $label): string {
+        if ($label === '') {
+            return '';
+        }
+        if (!preg_match('/^\d+(\+\d+)*$/D', $label)) {
+            return $label === group_profile_extractor::NO_GROUPS || $label[0] === '('
+                ? get_string('risk_profile_nogroups', 'local_coursectrl') : $label;
+        }
+        $this->profileresolver = $this->profileresolver ?? new group_resolver((int) $this->course->id);
+        return implode(' + ', array_map(
+            fn (string $id) => format_string(
+                $this->profileresolver->get_group_name((int) $id) ?? $id,
+                true,
+                ['escape' => false]
+            ),
+            explode('+', $label)
+        ));
     }
 
     /**
@@ -1121,13 +1159,14 @@ class checks_page implements renderable, templatable {
         }
         if ($type === 'evidence_blockage') {
             $caseclass = (string) ($item['case_class'] ?? 'unknown_behavior');
-            $cause = $this->cause_text((array) ($item['cause'] ?? []), [], $dateformat, (string) ($item['profile_label'] ?? ''));
+            $profile = $this->profile_name((string) ($item['profile_label'] ?? ''));
+            $cause = $this->cause_text((array) ($item['cause'] ?? []), [], $dateformat, $profile);
             if (!empty($item['cause']['cmid'])) {
                 $cause = $this->cause_text(
                     (array) $item['cause'],
                     $this->cm_names_for([(int) $item['cause']['cmid']]),
                     $dateformat,
-                    (string) ($item['profile_label'] ?? '')
+                    $profile
                 );
             }
             return [
@@ -1366,10 +1405,8 @@ class checks_page implements renderable, templatable {
             return (new \moodle_url('/local/coursectrl/fix_action.php', $urlparams))->out(false);
         }
         if ($fixtype === 'modedit_availability') {
-            return (new \moodle_url(
-                '/course/modedit.php',
-                ['update' => $cmid, 'return' => 1]
-            ))->out(false) . '#id_availabilityconditionsjson';
+            $settings = activity_links::for_cmid($courseid, $cmid)['settings'];
+            return $settings !== '' ? $settings . '#id_availabilityconditionsheader' : '';
         }
         if ($fixtype === 'timeline') {
             return (new \moodle_url(
@@ -1378,10 +1415,8 @@ class checks_page implements renderable, templatable {
             ))->out(false);
         }
         if ($fixtype === 'modedit_completion') {
-            return (new \moodle_url(
-                '/course/modedit.php',
-                ['update' => $cmid, 'return' => 1]
-            ))->out(false) . '#id_completion';
+            $settings = activity_links::for_cmid($courseid, $cmid)['settings'];
+            return $settings !== '' ? $settings . '#id_activitycompletionheader' : '';
         }
         if ($fixtype === 'dependencies') {
             return (new \moodle_url(

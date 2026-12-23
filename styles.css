@@ -342,6 +342,32 @@
     align-self: stretch;
 }
 
+.path-local-coursectrl .fs-6 {
+    font-size: 1rem;
+}
+
+/* Days with dates: the link fills the cell and takes its text colour. */
+.coursectrl-cal-daylink {
+    display: block;
+    color: inherit;
+    text-decoration: underline;
+}
+
+/* The current month has its own background: links on it take the text colour. */
+.coursectrl-cal-month.month-current a {
+    color: inherit;
+    text-decoration: underline;
+}
+
+/* Severity of a finding as the colour of its card. */
+.path-local-coursectrl .card.border-error {
+    border-color: var(--bs-danger, #ca3120);
+}
+
+.path-local-coursectrl .card.border-notice {
+    border-color: var(--bs-info, #008196);
+}
+
 .path-local-coursectrl .text-body-secondary {
     color: var(--bs-secondary-color, #6a737b);
 }

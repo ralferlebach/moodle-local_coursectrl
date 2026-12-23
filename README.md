@@ -11,7 +11,7 @@ Course Control Hub is a Moodle local plugin for teachers and course managers to 
 - **Moodle:** 4.5–5.3 (declared in `version.php`; verify CI before production release).
 - **PHP / database:** use the version-compatible requirements of the selected Moodle release; the project CI covers multiple PHP/database combinations.
 - **Install path:** `local/coursectrl`.
-- **Release:** `1.3.0` (`2026121000`), as declared in `version.php`. The published `main` branch can lag.
+- **Release:** `1.3.0` (`2026122300`), as declared in `version.php`. The published `main` branch can lag.
 - **CI and release ZIP:** the workflows live in `.github/workflows/` of the repository and are not part of the release ZIP (export-ignore). The release ZIP is the `git archive` of a tagged commit; commit, family versions and the tested matrix are recorded in the CI log of that tag (no manifest file in the ZIP).
 - Optional activity adapters live under [`mod/`](mod/README.md); optional calendar providers under `cal/`.
 
@@ -34,7 +34,7 @@ The plugin provides a **Dashboard**, **Timeline**, **Manage** date-change workfl
 
 Changes are previewed before execution. Do not assume every batch can be safely rolled back: ongoing rollback/preview correctness improvements are tracked in [GitHub Issues](https://github.com/ralferlebach/moodle-local_coursectrl/issues).
 
-Settings are under **Site administration → Plugins → Local plugins → Course Control Hub**. See the [User Guide](docs/user-guide.md) for the current configuration options.
+Settings are under **Site administration → Plugins → Local plugins → Course Control Hub**. See the [User Guide](docs/user-guide.md) for the current configuration options, and [learner services](docs/learner-services.md) for free days, signals and reminders.
 
 ## Capabilities
 
@@ -55,7 +55,7 @@ See [`db/tasks.php`](db/tasks.php) if present in the deployed version and Moodle
 
 - Moodle Core provides authoritative visibility, completion and grade state; the plugin's *hypothetical* simulations are not personal learner records.
 - Activity and calendar adapters support additional modules/providers. All analysis and simulation paths must share consistent group/grouping and access semantics; see [#63–#66](https://github.com/ralferlebach/moodle-local_coursectrl/issues/63).
-- A shared evidence/availability graph for both deep analysis and the future Learn Tip block is planned in [#70](https://github.com/ralferlebach/moodle-local_coursectrl/issues/70) and [#71](https://github.com/ralferlebach/moodle-local_coursectrl/issues/71); this is **not yet an implemented API**.
+- One evidence graph answers access, completion, recovery and unlock questions for the simulation, the deep analysis and Learn Tip ([evidence graph](docs/evidence-graph.md)). Ranking, study times, reminders and calendar feeds for learners are described in [learner services](docs/learner-services.md).
 - Simulation input/replay problems remain tracked in [#67](https://github.com/ralferlebach/moodle-local_coursectrl/issues/67)–[#69](https://github.com/ralferlebach/moodle-local_coursectrl/issues/69).
 - The plugin's external/homepage website has **not** been set up; GitHub is the authoritative project location.
 
@@ -67,7 +67,7 @@ Developed with Moodle's Boost/Classic ecosystem in mind. Browser, accessibility 
 
 - **Source:** https://github.com/ralferlebach/moodle-local_coursectrl
 - **Dates block:** https://github.com/ralferlebach/moodle-block_coursectrldates
-- **Planned learner-facing block:** https://github.com/ralferlebach/moodle-block_coursectrllearntip
+- **Learner-facing block:** https://github.com/ralferlebach/moodle-block_coursectrllearntip
 - **Development template:** https://github.com/ralferlebach/moodle-plugintemplate
 
 ## Bug reports, support & feature proposals

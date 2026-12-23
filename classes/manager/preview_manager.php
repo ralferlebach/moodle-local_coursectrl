@@ -46,11 +46,10 @@
 
 namespace local_coursectrl\manager;
 
+use local_coursectrl\local\shift\change_plan;
 use local_coursectrl\local\shift\shift_plan;
-use local_coursectrl\local\analysis\date_collector;
 use local_coursectrl\local\contract\activity_adapter;
 use local_coursectrl\local\dto\shift_target;
-use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\dto\preview_change;
 use local_coursectrl\local\dto\validation_result;
 
@@ -58,9 +57,6 @@ use local_coursectrl\local\dto\validation_result;
  * Aggregates adapter previews for a course-wide bulk action.
  */
 class preview_manager {
-    /** @var shift_plan|null Validated plan of the previewed shift. */
-    private ?shift_plan $plan = null;
-
     /** @var registry Adapter registry used to look up activity adapters. */
     private registry $registry;
 
@@ -106,28 +102,19 @@ class preview_manager {
      * @return array
      */
     public function build(int $courseid, string $action, array $payload, array $cmids = []): array {
-        // Same strict delta validation as the execution (#42, #43).
-        // An invalid delta is reported per activity by the adapters; course-module level
-        // targets are not previewed with it at all.
-        $this->plan = null;
         if ($action === 'shift_dates') {
             try {
-                $this->plan = shift_plan::for_request($payload);
-                // The preview returns the pinned payload; execution sends mode and zone back (#44).
-                $payload = $this->plan->pin_payload($payload);
+                $shift = shift_plan::for_request($payload);
+                return $this->build_shift($courseid, $shift, $payload, $cmids);
             } catch (\moodle_exception $e) {
-                if (!empty($payload['targets'])) {
+                if (!in_array($e->errorcode, ['invalid_delta', 'invalid_shiftmode', 'invalid_timezone'], true)) {
+                    throw $e;
+                }
+                if (array_key_exists('targets', $payload)) {
                     return $this->invalid_delta_result($courseid, $action, $payload, $e->errorcode);
                 }
+                // Without targets the adapters report the invalid value per activity below.
             }
-        }
-        // Targets-based path: delegate when payload carries structured targets.
-        if (!empty($payload['targets'])) {
-            $targets = [];
-            foreach ($payload['targets'] as $t) {
-                $targets[] = shift_target::from_array($t);
-            }
-            return $this->build_from_targets($courseid, $action, $payload, $targets);
         }
         if (empty($cmids)) {
             $cmids = $this->collect_supported_cmids_for_course($courseid);
@@ -212,336 +199,74 @@ class preview_manager {
     }
 
     /**
-     * Group the input cmids by responsible adapter, separating out cmids
-     * without an adapter or whose adapter does not support the action.
+     * Preview a date shift: exactly the write-set the execution resolves for the same payload (#42).
      *
-     * @param int[]  $cmids  input cmid list.
-     * @param string $action canonical action identifier.
-     * @return array{routed: array<string, array{adapter: activity_adapter, cmids: int[]}>, skipped: array, errors: array}
+     * When the execution would refuse the request, the preview shows the reasons and no changes.
+     *
+     * @param int $courseid Course id.
+     * @param shift_plan $shift Validated delta, mode and time zone.
+     * @param array $payload Request payload.
+     * @param int[] $cmids Course modules; empty means every supported one of the course.
+     * @return array Same shape as build().
      */
-    /**
-     * Build a preview from a structured list of shift_target objects.
-     *
-     * Groups adapter targets by (component, field-set) for batched adapter
-     * calls. CM-level and availability targets are previewed directly from
-     * the course_modules row so they appear in the changes list rather than
-     * being silently skipped.
-     *
-     * @param int          $courseid Course id.
-     * @param string       $action   Canonical action identifier.
-     * @param array        $payload  Action payload (must contain 'delta').
-     * @param shift_target[] $targets Structured target list.
-     * @return array Preview result in the same shape as build().
-     */
-    private function build_from_targets(
-        int $courseid,
-        string $action,
-        array $payload,
-        array $targets
-    ): array {
-        global $DB;
-
-        $delta = (int) ($payload['delta'] ?? 0);
-        $changes = [];
-        $skipped = [];
-        $errors  = [];
-
-        // Validate all target cmids belong to the course.
-        $allcmids = array_values(
-            array_unique(array_map(function (shift_target $t) {
-                return $t->get_cmid();
-            }, $targets))
-        );
-        $validcmids = $this->filter_cmids_to_course($courseid, $allcmids);
-        $validset = array_flip($validcmids);
-
-        // Separate targets by source; discard invalid cmids silently.
-        $adaptertargets = [];
-        $cmtargets      = [];
-        $availtargets   = [];
-        foreach ($targets as $target) {
-            $cmid = $target->get_cmid();
-            if (!isset($validset[$cmid])) {
-                continue;
-            }
-            if ($target->get_source() === shift_target::SOURCE_ADAPTER) {
-                $adaptertargets[$cmid][] = $target->get_field();
-            } else if ($target->get_source() === shift_target::SOURCE_CM) {
-                $cmtargets[$cmid][] = $target->get_field();
-            } else if ($target->get_source() === shift_target::SOURCE_AVAILABILITY) {
-                $availtargets[$cmid][] = $target->get_field();
-            }
+    private function build_shift(int $courseid, shift_plan $shift, array $payload, array $cmids): array {
+        // The preview returns the pinned payload; execution sends mode and zone back (#44).
+        $payload = $shift->pin_payload($payload);
+        $targets = array_key_exists('targets', $payload) ? shift_target::parse_list($payload['targets']) : null;
+        if ($targets !== null) {
+            $cmids = array_map(fn (shift_target $t) => $t->get_cmid(), $targets);
+        } else if (empty($cmids)) {
+            $cmids = $this->collect_supported_cmids_for_course($courseid);
         }
-
-        // Group adapter targets by (frankenstyle component, sorted field list).
-        $adaptergroups = [];
-        foreach ($adaptertargets as $cmid => $fields) {
-            $adapter = $this->registry->get_for_cmid($cmid);
-            if ($adapter === null) {
-                $skipped[] = ['cmid' => $cmid, 'reason' => 'no_adapter'];
-                continue;
-            }
-            $component = $adapter::component();
-            sort($fields);
-            $groupkey = $component . '|' . implode(',', $fields);
-            if (!isset($adaptergroups[$groupkey])) {
-                $adaptergroups[$groupkey] = [
-                    'adapter'   => $adapter,
-                    'component' => $component,
-                    'fields'    => $fields,
-                    'cmids'     => [],
-                ];
-            }
-            $adaptergroups[$groupkey]['cmids'][] = $cmid;
+        $requested = array_values(array_unique(array_map('intval', $cmids)));
+        if (count($this->filter_cmids_to_course($courseid, $requested)) !== count($requested)) {
+            throw new \moodle_exception('invalidcmid', 'local_coursectrl');
         }
-
-        foreach ($adaptergroups as $group) {
-            // Strip meta-keys that are not part of the adapter contract.
-            // Targets and followdeps are internal routing hints; passing
-            // Them to the adapter causes it to bypass payload.fields.
-            $adapterpayload = $payload;
-            unset($adapterpayload['targets']);
-            unset($adapterpayload['followdeps']);
-            if (!empty($group['fields'])) {
-                $adapterpayload['fields'] = $group['fields'];
-            }
-            $adaptercmids = $group['cmids'];
-            $validation = validation_result::from_adapter_array(
-                $group['adapter']->validate_action($action, $adapterpayload, $adaptercmids)
-            );
-            if (!$validation->is_valid()) {
-                foreach ($adaptercmids as $cmid) {
-                    foreach ($validation->get_errors() as $error) {
-                        $errors[] = [
-                            'cmid'      => $cmid,
-                            'component' => $group['component'],
-                            'code'      => $error['code'] ?? 'invalid_payload',
-                            'details'   => $error,
-                        ];
-                    }
-                }
-                continue;
-            }
-            try {
-                $preview = $group['adapter']->preview_action(
-                    $action,
-                    $adapterpayload,
-                    $adaptercmids
-                );
-            } catch (\Throwable $e) {
-                foreach ($adaptercmids as $cmid) {
-                    $errors[] = [
-                        'cmid'      => $cmid,
-                        'component' => $group['component'],
-                        'code'      => 'preview_failed',
-                        'message'   => $e->getMessage(),
-                    ];
-                }
-                continue;
-            }
-            foreach ($preview['items'] ?? [] as $item) {
-                $cmid = (int) ($item['cmid'] ?? 0);
-                $rawfields = $item['fields'] ?? [];
-                // Filter to only the fields that were explicitly targeted.
-                // Adapters may return all their date fields regardless of
-                // Payload.fields, so we apply the restriction here.
-                if (!empty($group['fields'])) {
-                    $rawfields = array_intersect_key(
-                        $rawfields,
-                        array_flip($group['fields'])
-                    );
-                }
-                if (empty($rawfields)) {
-                    continue;
-                }
-                $changes[$cmid] = new preview_change(
-                    $cmid,
-                    $group['component'],
-                    (string) ($item['name'] ?? ''),
-                    $rawfields
-                );
-            }
-            foreach ($preview['errors'] ?? [] as $error) {
-                $errors[] = [
-                    'cmid'      => (int) ($error['cmid'] ?? 0),
-                    'component' => $group['component'],
-                    'code'      => $error['code'] ?? 'preview_failed',
-                    'message'   => $error['message'] ?? '',
-                ];
-            }
-        }
-
-        // Preview CM-level targets (completionexpected, availability dates).
-        $allcmlevel = array_unique(
-            array_merge(array_keys($cmtargets), array_keys($availtargets))
-        );
-        foreach ($allcmlevel as $cmid) {
-            $change = $this->build_cm_level_preview(
-                (int) $cmid,
-                $cmtargets[$cmid] ?? [],
-                $availtargets[$cmid] ?? [],
-                $delta,
-                $DB
-            );
-            if ($change !== null) {
-                if (isset($changes[$cmid])) {
-                    // Merge CM-level fields into the existing adapter preview so
-                    // Both duedate and completionexpected appear for the same CMID.
-                    $mergedfields = array_merge(
-                        $changes[$cmid]->get_fields(),
-                        $change->get_fields()
-                    );
-                    $changes[$cmid] = new preview_change(
-                        (int) $cmid,
-                        $changes[$cmid]->get_component(),
-                        $changes[$cmid]->get_name(),
-                        $mergedfields
-                    );
-                } else {
-                    $changes[$cmid] = $change;
-                }
-            }
-        }
-
-        // Compute total field count across all changed activities.
-        $fieldcount = 0;
-        foreach ($changes as $change) {
-            $fieldcount += count($change->get_fields());
-        }
-
+        $plan = change_plan::build($this->registry, $shift, $payload, $targets, $requested, null);
+        $refusals = $plan->get_refusals();
+        $changes = $refusals ? [] : $this->plan_changes($plan);
+        $errors = array_merge($refusals, $plan->get_errors());
         return [
-            'action'  => $action,
+            'action'  => 'shift_dates',
             'payload' => $payload,
             'changes' => $changes,
-            'skipped' => $skipped,
+            'skipped' => $plan->get_skipped(),
             'errors'  => $errors,
             'summary' => [
-                'total'      => count($allcmids),
+                'total'      => count($requested),
                 'changes'    => count($changes),
-                'fieldcount' => $fieldcount,
-                'skipped'    => count($skipped),
+                'fieldcount' => array_sum(array_map(fn ($c) => count($c->get_fields()), $changes)),
+                'skipped'    => count($plan->get_skipped()),
                 'errors'     => count($errors),
             ],
         ];
     }
 
     /**
-     * Build a preview_change for CM-level date fields of one course module.
+     * One preview entry per activity with its module dates and course-module level dates.
      *
-     * Covers completionexpected (source=cm) and availability date conditions
-     * (source=availability). Returns null when nothing would change.
-     *
-     * @param int      $cmid         Course module id.
-     * @param string[] $cmfields     CM-source field names to preview.
-     * @param string[] $availfields  Availability-source field names to preview.
-     * @param int      $delta        Shift delta in seconds.
-     * @param \moodle_database $db  DB instance.
-     * @return preview_change|null
+     * @param change_plan $plan Resolved plan.
+     * @return array<int, preview_change>
      */
-    private function build_cm_level_preview(
-        int $cmid,
-        array $cmfields,
-        array $availfields,
-        int $delta,
-        \moodle_database $db
-    ): ?preview_change {
-        $cm = $db->get_record(
-            'course_modules',
-            ['id' => $cmid],
-            'id, completionexpected, availability',
-            IGNORE_MISSING
-        );
-        if (!$cm) {
-            return null;
-        }
-
-        $previewfields = [];
-
-        if (in_array('completionexpected', $cmfields, true) && (int) $cm->completionexpected > 0) {
-            $oldval = (int) $cm->completionexpected;
-            $previewfields['completionexpected'] = [
-                'old'     => $oldval,
-                'new'     => $this->shifted($oldval, $delta),
-                'shifted' => $delta !== 0,
-            ];
-        }
-
-        if (!empty($availfields) && !empty($cm->availability)) {
-            $avail = json_decode((string) $cm->availability, true);
-            if (is_array($avail)) {
-                $dates = [];
-                $this->collect_availability_dates($avail, $dates, $delta);
-                foreach ($dates as $desc) {
-                    // Filter to only the explicitly targeted availability fields.
-                    if (!in_array($desc['field'], $availfields, true)) {
-                        continue;
-                    }
-                    // Key by field name so preview_bulk_action resolves the label correctly.
-                    $previewfields[$desc['field']] = [
-                        'old'     => $desc['old'],
-                        'new'     => $desc['new'],
-                        'shifted' => $desc['shifted'],
-                    ];
-                }
+    private function plan_changes(change_plan $plan): array {
+        $changes = [];
+        $cmfields = $plan->get_cm_level_fields();
+        foreach ($plan->get_adapter_fields() as $cmid => $entry) {
+            $fields = $entry['fields'] + ($cmfields[$cmid] ?? []);
+            if ($fields) {
+                $changes[$cmid] = new preview_change($cmid, $entry['component'], $entry['name'], $fields);
             }
         }
-
-        if (empty($previewfields)) {
-            return null;
+        foreach (array_diff_key($cmfields, $changes) as $cmid => $fields) {
+            $cm = get_coursemodule_from_id('', $cmid, 0, false, IGNORE_MISSING);
+            $changes[$cmid] = new preview_change(
+                $cmid,
+                $cm ? 'mod_' . $cm->modname : 'core_coursemodule',
+                $cm ? $cm->name : '',
+                $fields
+            );
         }
-
-        $name = '';
-        $cmobj = get_coursemodule_from_id('', $cmid, 0, false, IGNORE_MISSING);
-        if ($cmobj) {
-            $name = $cmobj->name;
-        }
-
-        // Use mod_<modname> so preview_bulk_action icon lookup can short-circuit.
-        $modcomponent = $cmobj ? 'mod_' . $cmobj->modname : 'core_coursemodule';
-        return new preview_change($cmid, $modcomponent, $name, $previewfields);
-    }
-
-    /**
-     * Recursively collect date-condition previews from an availability node.
-     *
-     * @param array  $node   Decoded availability condition node.
-     * @param array  $dates  Accumulator for preview field descriptors.
-     * @param int    $delta  Shift delta in seconds.
-     * @param int    $idx    Running index for field key generation.
-     * @return void
-     */
-    private function collect_availability_dates(
-        array $node,
-        array &$dates,
-        int $delta,
-        int &$idx = 0
-    ): void {
-        if (($node['type'] ?? '') === 'date' && isset($node['t']) && (int) $node['t'] > 0) {
-            $oldval = (int) $node['t'];
-            // Moodle availability date conditions use key 'd' for direction ('>=' or '<').
-            $d = $node['d'] ?? '>=';
-            $dir = ($d === '>=') ? 'from' : 'until';
-            $dates[] = [
-                'field'   => 'availability_' . $dir . '_' . $idx,
-                'label'   => field_label_resolver::resolve(
-                    'availability_' . $dir . '_0',
-                    '',
-                    'availability'
-                ),
-                'old'     => $oldval,
-                'new'     => $this->shifted($oldval, $delta),
-                'shifted' => $delta !== 0,
-            ];
-            $idx++;
-            return;
-        }
-        if (isset($node['c']) && is_array($node['c'])) {
-            foreach ($node['c'] as $child) {
-                if (is_array($child)) {
-                    $this->collect_availability_dates($child, $dates, $delta, $idx);
-                }
-            }
-        }
+        return $changes;
     }
 
     /**
@@ -591,14 +316,6 @@ class preview_manager {
     }
 
     /**
-     * Collect every cmid in the course whose component has a registered
-     * adapter. Used as the default target set when build() is called with
-     * an empty cmids list.
-     *
-     * @param int $courseid target course id.
-     * @return int[]
-     */
-    /**
      * Return only course module ids that belong to the given course.
      *
      * @param int   $courseid Course id to filter against.
@@ -643,17 +360,6 @@ class preview_manager {
     }
 
     /**
-     * Shift one course-module level timestamp with the preview's plan.
-     *
-     * @param int $old   Current timestamp.
-     * @param int $delta Delta in seconds (used only without a plan).
-     * @return int
-     */
-    private function shifted(int $old, int $delta): int {
-        return $this->plan !== null ? $this->plan->shift($old) : $old + $delta;
-    }
-
-    /**
      * Result envelope for a targets preview with an invalid delta.
      *
      * @param int    $courseid Course id.
@@ -663,10 +369,7 @@ class preview_manager {
      * @return array
      */
     private function invalid_delta_result(int $courseid, string $action, array $payload, string $code): array {
-        $cmids = [];
-        foreach ($payload['targets'] as $t) {
-            $cmids[] = shift_target::from_array($t)->get_cmid();
-        }
+        $cmids = array_map(fn (shift_target $t) => $t->get_cmid(), shift_target::parse_list($payload['targets']));
         $cmids = $this->filter_cmids_to_course($courseid, array_values(array_unique($cmids)));
         $errors = array_map(fn (int $cmid) => [
             'cmid' => $cmid, 'component' => '', 'code' => $code, 'message' => '',

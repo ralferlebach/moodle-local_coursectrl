@@ -2,13 +2,76 @@
 
 All notable changes to `local_coursectrl` are documented here.
 
-## [1.3.0] – CI without pins (2026121000)
+## [1.3.0] – Evidence graph, learner services, CI without pins (2026122300)
+
+### Added
+- Every change and every undo shows its effect: what became reachable or unreachable, findings,
+  deadlines and calendar entries, separated into caused by this action, consequence and foreign change
+  (`impact.php`, JSON export, `docs/change-impact.md`, #57).
+- Back and course buttons on every page; name, magnifier and cog with the same targets on all pages,
+  through one template (`docs/navigation.md`, #54, #64).
+- Learners can set reminders for their own deadlines and take them into their calendar as a file or a
+  revocable subscription; page "My study times and reminders" (#60). New tables, scheduled task
+  `send_reminders`, message provider `deadline_reminder`.
+- Institutional calendar: day types, region, sources and the question "is the institution free?" with
+  "unknown" as an answer (#59). New settings for free day types and time zone.
+- Learner API version 2: status of every activity (#61), up to two reasons, ranking signals, suggested
+  day, goals from competencies, badges as milestones, interface for signals of other plugins (#58).
 
 ### Changed
-- CI: third-party test modules come from a branch per Moodle release instead of commit pins
-  (`.github/ci-matrix.json`); `mod_capquiz` has no release for Moodle 5.0 and is not installed there.
+- CI: notices and deprecations in the PHPUnit summary fail the job; Moodle 5.2 and later no longer turn
+  them into failures themselves.
+- All dialogs share one behaviour: named, focus inside, Escape, focus back (`amd/src/dialog.js`, #49).
+- The compatibility styles for Bootstrap 4 (Moodle 4.5) now reach all pages; they were bound to a body
+  class these pages did not have.
+- The calendars use the days of the viewer's time zone, like the lists next to them; days with dates are
+  links and usable with the keyboard.
+- Timeline: a long activity name is shortened, its icons stay.
+- Warnings of the dashboard link the name to the place in the course; no link leads to "#" any more.
+- CI: third-party test modules (questionnaire, studentquiz, choicegroup, capquiz) stay at exact,
+  checked commits per Moodle release (supply-chain contract #77); `mod_capquiz` has no release for
+  Moodle 5.0 and is not installed there.
+- CI: siblings come from `development`, `main` only when `development` does not exist; any other fetch
+  error fails the job. The family version lockstep check of the release profile is removed.
 - The subplugin contract test declares that gap in `tests/fixtures/subplugin_manifest.json`
   (`module_missing_on`): the module must be absent exactly there and is required everywhere else.
+
+- Preview and execution of a date shift share one resolved plan (`change_plan`). The preview of whole
+  activities now also lists "expect completed on" and availability dates, which were shifted without
+  being shown (#42).
+- A request with an unknown field or source, malformed targets or values changed since the preview is
+  refused as a whole and leaves no trace. Malformed targets or invalid ids can no longer widen a
+  request to all dates or the whole course (#42, #43).
+- Calendar mode keeps mixed input apart: days first, then hours and minutes (#44).
+- A repeated request returns the batch of the first one (`requestkey`, #50).
+- Calendar retries are bound to the course, limited to ten attempts and end as recovered or given up;
+  several field groups of one module type are all refreshed (#53).
+- Learner data comes from read-only grade, completion and availability providers (#51). A hidden grade
+  can no longer be inferred from outcome, completion, ranking or reasons (#47); the learner API reports
+  such a completion as `unknown` and adds core's own course completion (#46).
+- One grade item model: activities graded through a later item (whole-forum grading) and scales are
+  recognised, and passing is decided by the absolute grade as in core (#47).
+- Simulation: groupings are shown as derived from the groups and can no longer be ticked; one rule for
+  simulation, stored scenarios, deep analysis and graph (#63). Access that cannot be decided is shown as
+  "not determinable" instead of "No" (#66).
+- Deep analysis: profiles are named by their groups, "no groups" is translated, and the finding "course
+  completion not determinable" has its missing label (#39, #46).
+- k6 baseline: 500 activities, a student next to the teacher, content checks for every answer and a
+  probe for DB reads and RAM of the web services (#52).
+- Retry rules come from one batched contract of the module adapters and follow overrides, extensions,
+  locks, team submissions, waiting times and closing dates as the module itself applies them; SCORM, H5P
+  and workshop are covered. "Possible later" and "only a teacher can reopen" are separate states (#61, #70).
+- Evidence graph version 3: learner status in the vocabulary of #61, contradicting requirements and
+  deleted or empty groups have their own cause (#61, #65, #70, #71).
+- Deep analysis: group restrictions of sections yield profiles; before, their activities could be reported
+  as unreachable. References to deleted groups are reported again (#65).
+- Names of activities and sections lead to their place in the course on every page, the magnifier to the
+  activity and the cog to its settings; links the viewer cannot use are left out, and none is invented (#64).
+- Calendar provider "Moodle calendar": personal events are no longer read (they were shown to everybody).
+  Holidays of other federal states no longer count for the institution (#59).
+- The privacy export contains the preferences of users without other data.
+- Simulation: a scenario with repeated JSON keys is refused (#67).
+- Reading the course completion model no longer creates a missing course grade item (#46, #51).
 
 ### Removed
 - `classes/local/analysis/completion_reachability_checker.php` (replaced by the completion model in

@@ -27,6 +27,7 @@
 
 namespace local_coursectrl\external;
 
+use local_coursectrl\local\navigation\activity_links;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -180,10 +181,7 @@ class get_text_hits extends external_api {
                 $cmname  = $cminfo['name'] ?? '';
                 $modname = $cminfo['modname'] ?? '';
                 if ($cmname !== '' && $modname !== '') {
-                    $cmurl = (new \moodle_url(
-                        '/mod/' . $modname . '/view.php',
-                        ['id' => $entityid]
-                    ))->out(false);
+                    $cmurl = activity_links::for_cmid((int) $params['courseid'], $entityid)['position'];
                     $iconurl = (new \moodle_url('/theme/image.php', [
                         'theme'     => isset($PAGE->theme) ? $PAGE->theme->name : 'boost',
                         'component' => 'mod_' . $modname,

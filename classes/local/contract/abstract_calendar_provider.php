@@ -53,15 +53,20 @@ abstract class abstract_calendar_provider implements calendar_provider {
      * Build a normalised event entry array.
      *
      * @param string $name     Human-readable event name.
-     * @param string $category One of: public_holiday, school_holiday, custom.
+     * @param string $category One of the categories of calendar_provider.
+     * @param string[] $regions ISO 3166-2 codes the day is limited to.
      * @return array
      */
-    protected function make_event(string $name, string $category): array {
-        return [
+    protected function make_event(string $name, string $category, array $regions = []): array {
+        $event = [
             'name' => $name,
             'category' => $category,
             'source' => static::component(),
         ];
+        if ($regions) {
+            $event['regions'] = array_values(array_map('strval', $regions));
+        }
+        return $event;
     }
 
     /**
@@ -78,6 +83,20 @@ abstract class abstract_calendar_provider implements calendar_provider {
 
     /** @var provider_response_exception|null Failure of the last unusable answer (Local #76). */
     protected ?provider_response_exception $lastfailure = null;
+
+    /** @var bool Whether a request since the last call of take_unanswered() stayed without an answer. */
+    protected bool $unanswered = false;
+
+    /**
+     * Whether the last data had a gap (no answer from the service), and forget it.
+     *
+     * @return bool
+     */
+    public function take_unanswered(): bool {
+        $unanswered = $this->unanswered;
+        $this->unanswered = false;
+        return $unanswered;
+    }
 
     /**
      * Permit outbound HTTP fetches for the rest of the current PHP request.
@@ -139,6 +158,7 @@ abstract class abstract_calendar_provider implements calendar_provider {
         // Gate: never block the page-render path with synchronous HTTP. The
         // cache-warmer code paths flip this flag for their run.
         if (!self::$allowhttpinrequest) {
+            $this->unanswered = true;
             return null;
         }
         $curl = new \curl();
@@ -154,6 +174,7 @@ abstract class abstract_calendar_provider implements calendar_provider {
         $failure = self::classify_response($response, $errno, $httpcode);
         if ($failure !== null) {
             $this->lastfailure = $failure;
+            $this->unanswered = true;
             return null;
         }
         return self::evaluate_response($response, $errno, $httpcode, $url);

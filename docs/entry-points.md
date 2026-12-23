@@ -27,10 +27,36 @@ calendar events (failures are recorded and retried, see `local\calendar\calendar
 | `checks.php` simulation actions (POST) | checks page | `require_login`, `require_sesskey()` for saving | `require_sesskey()` | `local/coursectrl:simulate` | stores simulation scenarios only, no course data | keep |
 | `classes/output/renderer.php::render_preview_page` | none (class `preview_page` missing) | – | – | – | – | removed in session 026 (PHPStan finding of run 48465325262) |
 
-Errors are uniform: a module of another course, an invalid delta, mode, time zone or preview
-value refuses the whole request before the batch exists; changes made after the preview fail
-the item (`stale_preview`); a running change on the same course answers `course_change_running`.
-Repeating a request repeats the change (shifts are relative); the undo is available per batch.
+## Validation, partial results and repetition
+
+Preview and execution of a date shift resolve the same `local\shift\change_plan`: the exact list of
+(course module, field, old, new). The execution resolves it under the course lock, before a batch
+row or event exists.
+
+| Case | Result |
+|---|---|
+| Malformed or ambiguous JSON (also a repeated key), empty or malformed target list | refused: `invalid_payload`, `invalid_targets`, `invalid_expected` |
+| Invalid delta, calendar days, mode or time zone | refused: `invalid_delta`, `invalid_shiftmode`, `invalid_timezone` |
+| Course module of another course | refused: `invalidcmid` |
+| Unknown source or field, a date that does not exist, a field list a selected activity does not know | refused: `error_nothing_executable` with the codes |
+| Any date changed, added or removed since the confirmed preview | refused as a whole: `stale_preview` |
+| Another change is running on the course | refused: `course_change_running` |
+| The resulting dates of an activity would be out of range or in the wrong order | this activity stays completely unchanged (error item), the others are shifted; refused when none is left |
+| Module without any date | skipped item |
+
+"Refused" means: no changed date, batch, item, snapshot, event or task.
+
+Repeating a request: a request with a `requestkey` (the plugin's forms send one; web service clients
+may put 16 to 64 letters or digits into the payload) is carried out once; the same request within a
+day returns the batch of the first one. A request with the preview values (`expected`) cannot be
+executed twice either, because the values have changed. Only a request with neither repeats a
+relative shift. Removing dates, showing modules and the undo have no further effect when repeated.
+
+Calendar mode: `calendardays` holds the days, the rest of `delta` is added afterwards as elapsed
+time, so "+1 day -1 hour" differs from "+23 hours" across a clock change. Batches stored without
+`calendardays` were shifted by the whole days contained in the delta; batches without a mode (up to
+2026052600) by elapsed time. The history shows the mode a batch was executed with; stored batches
+are never reinterpreted.
 
 The static contract over all scripts is tested in `tests/manager/audited_actions_test.php`
 (any new script that writes directly fails that test).

@@ -144,14 +144,9 @@ class graph_dataset_builder {
                 'nextstep' => in_array($cm->id, $nextstepids, true),
                 'layer' => $layers[$cm->id] ?? 0,
                 'layerpos' => $layerpositions[$cm->id] ?? 0,
-                'url' => (new \moodle_url(
-                    '/mod/' . $cm->modname . '/view.php',
-                    ['id' => $cm->id]
-                ))->out(false),
-                'editurl' => (new \moodle_url(
-                    '/course/modedit.php',
-                    ['update' => $cm->id, 'return' => 1]
-                ))->out(false),
+                // Links depend on the viewer and the course format; the page fills them in (#64).
+                'url' => '',
+                'editurl' => '',
             ];
         }
 

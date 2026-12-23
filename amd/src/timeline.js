@@ -31,8 +31,9 @@
  */
 
 define(
-    ['local_coursectrl/shift_workflow', 'local_coursectrl/delta_input', 'core/templates', 'core/notification'],
-    function(ShiftWorkflow, DeltaInput, Templates, Notification) {
+    ['local_coursectrl/shift_workflow', 'local_coursectrl/delta_input', 'core/templates', 'core/notification',
+     'local_coursectrl/dialog'],
+    function(ShiftWorkflow, DeltaInput, Templates, Notification, Dialog) {
 
     // Track whether a structural shift was applied so we reload on close.
     var shiftApplied = false;
@@ -120,6 +121,10 @@ define(
         if (hoursEl) {
             hoursEl.value = '0';
         }
+        var minutesEl = document.getElementById('coursectrl-shift-delta-minutes');
+        if (minutesEl) {
+            minutesEl.value = '0';
+        }
 
         var targetEl = document.getElementById('coursectrl-shift-target');
         if (targetEl) {
@@ -132,8 +137,7 @@ define(
             titleEl.textContent = titleEl.getAttribute(attr) || titleEl.textContent;
         }
 
-        dialog.style.display = 'block';
-        dialog.classList.add('show');
+        Dialog.open(dialog, closeDialogs);
     };
 
     /**
@@ -154,8 +158,7 @@ define(
         if (targetEl) {
             targetEl.textContent = name + ' \u2014 ' + field;
         }
-        dialog.style.display = 'block';
-        dialog.classList.add('show');
+        Dialog.open(dialog, closeDialogs);
     };
 
     /**
@@ -165,17 +168,9 @@ define(
         ['coursectrl-shift-dialog', 'coursectrl-delete-dialog'].forEach(function(id) {
             var d = document.getElementById(id);
             if (d) {
-                d.style.display = 'none';
-                d.classList.remove('show');
-                d.setAttribute('aria-hidden', 'true');
+                Dialog.close(d);
             }
         });
-        // Remove modal backdrop and body class regardless of how the modal was opened.
-        var bd = document.querySelector('.modal-backdrop');
-        if (bd) {
-            bd.remove();
-        }
-        document.body.classList.remove('modal-open');
         if (shiftApplied) {
             window.location.reload();
         }
@@ -310,6 +305,10 @@ define(
         // Wire shift workflow via shared shift_workflow module.
         var shiftModal = document.getElementById('coursectrl-shift-dialog');
         var shiftForm = document.getElementById('coursectrl-shift-form');
+        if (shiftModal && shiftModal.classList.contains('show')) {
+            // Rendered open for a link from another page.
+            Dialog.open(shiftModal, closeDialogs);
+        }
         if (shiftModal && shiftForm) {
             ShiftWorkflow.run({
                 modal: shiftModal,
@@ -329,6 +328,9 @@ define(
                 getFollowdeps: function() {
                     var v = document.getElementById('coursectrl-shift-followdeps');
                     return v ? v.value === '1' : false;
+                },
+                getDays: function() {
+                    return DeltaInput.daysFromInput(document.getElementById('coursectrl-shift-delta-days'));
                 },
                 getDelta: function() {
                     return DeltaInput.fromInputs(
@@ -357,31 +359,11 @@ define(
         var trModal = document.getElementById('coursectrl-textreview-confirm-modal');
         var trForm = document.getElementById('coursectrl-textreview-inline-form');
         if (applyBtn && trModal && trForm) {
-            /**
-             * Open the textreview confirmation modal.
-             */
-            var openTrModal = function() {
-                trModal.style.display = 'flex';
-                trModal.setAttribute('aria-hidden', 'false');
-                trModal.classList.add('show');
-                document.body.classList.add('modal-open');
-                var bd = document.createElement('div');
-                bd.className = 'modal-backdrop fade show';
-                bd.id = 'cctr-modal-bd';
-                document.body.appendChild(bd);
-            };
-            /**
-             * Close the textreview confirmation modal.
-             */
             var closeTrModal = function() {
-                trModal.style.display = 'none';
-                trModal.setAttribute('aria-hidden', 'true');
-                trModal.classList.remove('show');
-                document.body.classList.remove('modal-open');
-                var bd = document.getElementById('cctr-modal-bd');
-                if (bd) {
-                    bd.remove();
-                }
+                Dialog.close(trModal);
+            };
+            var openTrModal = function() {
+                Dialog.open(trModal);
             };
 
             applyBtn.addEventListener('click', function() {
@@ -561,7 +543,8 @@ define(
         // with past entries visible and data-focusdaykey triggers the scroll.
         var showpastCb = root.querySelector('#coursectrl-showpast');
         root.querySelectorAll('[data-action="jump-to-day"]').forEach(function(cell) {
-            cell.addEventListener('click', function() {
+            cell.addEventListener('click', function(e) {
+                e.preventDefault();
                 var daykey = cell.getAttribute('data-daykey');
                 // Check whether the day row exists in the timeline list.
                 var target = document.getElementById('day-' + daykey);
@@ -582,7 +565,10 @@ define(
                 }
                 // Day row exists — scroll to the header, highlight the card.
                 if (target) {
-                    target.scrollIntoView({behavior: 'smooth', block: 'start'});
+                    var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    target.scrollIntoView({behavior: calm ? 'auto' : 'smooth', block: 'start'});
+                    target.setAttribute('tabindex', '-1');
+                    target.focus({preventScroll: true});
                     var card1 = target.closest('.card') || target;
                     card1.classList.add('border-primary');
                     window.setTimeout(function() {

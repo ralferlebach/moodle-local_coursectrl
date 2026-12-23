@@ -26,79 +26,40 @@ namespace local_coursectrl\local\evidence;
 
 use local_coursectrl\local\simulation\learner_state;
 
-#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\evidence\real_learner_context::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\evidence\activity_evidence_graph_service::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\local\evidence\recovery::class)]
 /**
  * Batch attempts and grade item mapping.
  *
- * @covers \local_coursectrl\local\evidence\real_learner_context
+ * @covers \local_coursectrl\local\evidence\activity_evidence_graph_service
  * @covers \local_coursectrl\local\evidence\recovery
  */
 final class batch_attempts_test extends \advanced_testcase {
     /**
-     * Attempts of all quizzes are read in one query and match the single-activity count.
+     * Attempts of all quizzes are read at once: more quizzes cost no further queries.
      */
-    public function test_attempts_are_read_once_per_module_type(): void {
+    public function test_facts_are_read_once_per_module_type(): void {
         global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
         $gen = $this->getDataGenerator();
-        $course = $gen->create_course();
-        $student = $gen->create_and_enrol($course, 'student');
-        $quizzes = [];
-        for ($i = 0; $i < 6; $i++) {
-            $quizzes[] = $gen->create_module('quiz', ['course' => $course->id, 'attempts' => 2]);
+        $student = $gen->create_user();
+        $reads = [];
+        foreach ([2, 12] as $number) {
+            $course = $gen->create_course();
+            $gen->enrol_user($student->id, $course->id, 'student');
+            $cmids = [];
+            for ($i = 0; $i < $number; $i++) {
+                $cmids[] = (int) $gen->create_module('quiz', ['course' => $course->id, 'attempts' => 2])->cmid;
+            }
+            // The first call fills core's group cache.
+            (new \coursectrlmod_quiz\adapter())->get_recovery_facts($cmids, (int) $student->id, time());
+            $before = $DB->perf_get_reads();
+            $facts = (new \coursectrlmod_quiz\adapter())->get_recovery_facts($cmids, (int) $student->id, time());
+            $reads[] = $DB->perf_get_reads() - $before;
+            $this->assertCount($number, $facts);
         }
-        foreach ([[0, 1], [0, 2], [3, 1]] as [$index, $number]) {
-            $DB->insert_record('quiz_attempts', (object) ['quiz' => $quizzes[$index]->id, 'userid' => $student->id,
-                'attempt' => $number, 'uniqueid' => random_int(100000, 999999), 'layout' => '', 'currentpage' => 0,
-                'preview' => 0, 'state' => 'finished', 'timestart' => time(), 'timefinish' => time(),
-                'timemodified' => time(), 'timemodifiedoffline' => 0, 'sumgrades' => 1]);
-        }
-        recovery::reset_caches();
-        $structure = course_structure::load((int) $course->id);
-        $context = new real_learner_context($structure, (int) $student->id);
-        recovery::prime(array_map(fn ($cm) => (string) $cm['modname'], $structure->cms));
-
-        $reads = $DB->perf_get_reads();
-        $first = $context->get_attempts_used((int) $quizzes[0]->cmid);
-        $afterfirst = $DB->perf_get_reads();
-        $all = array_map(fn ($q) => $context->get_attempts_used((int) $q->cmid), $quizzes);
-        $this->assertSame(1, $afterfirst - $reads, 'One query for the attempts of all quizzes');
-        $this->assertSame($afterfirst, $DB->perf_get_reads(), 'No further queries for the other quizzes');
-        $this->assertSame(2, $first);
-        $adapter = new \coursectrlmod_quiz\adapter();
-        foreach ($quizzes as $i => $quiz) {
-            $this->assertSame($adapter->count_attempts((int) $quiz->cmid, (int) $student->id), $all[$i]);
-        }
-    }
-
-    /**
-     * Assignment and lesson batch counts agree with the single counts.
-     */
-    public function test_assign_and_lesson_batch_match_single_counts(): void {
-        global $DB;
-        $this->resetAfterTest();
-        $this->setAdminUser();
-        $gen = $this->getDataGenerator();
-        $course = $gen->create_course();
-        $student = $gen->create_and_enrol($course, 'student');
-        $a1 = $gen->create_module('assign', ['course' => $course->id]);
-        $a2 = $gen->create_module('assign', ['course' => $course->id]);
-        $DB->insert_record('assign_submission', (object) ['assignment' => $a1->id, 'userid' => $student->id,
-            'status' => 'submitted', 'attemptnumber' => 1, 'latest' => 1, 'timecreated' => time(),
-            'timemodified' => time(), 'groupid' => 0]);
-        $l1 = $gen->create_module('lesson', ['course' => $course->id]);
-        $DB->insert_record('lesson_grades', (object) ['lessonid' => $l1->id, 'userid' => $student->id, 'grade' => 50,
-            'late' => 0, 'completed' => time()]);
-
-        $assign = new \coursectrlmod_assign\adapter();
-        $batch = $assign->count_attempts_batch([(int) $a1->cmid, (int) $a2->cmid], (int) $student->id);
-        $this->assertSame([(int) $a1->cmid => 2, (int) $a2->cmid => 0], $batch);
-        $this->assertSame($assign->count_attempts((int) $a1->cmid, (int) $student->id), $batch[(int) $a1->cmid]);
-        $lesson = new \coursectrlmod_lesson\adapter();
-        $this->assertSame([(int) $l1->cmid => 1], $lesson->count_attempts_batch([(int) $l1->cmid], (int) $student->id));
-        $this->assertSame([], $lesson->count_attempts_batch([], (int) $student->id));
+        $this->assertSame($reads[0], $reads[1]);
     }
 
     /**

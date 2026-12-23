@@ -28,4 +28,4 @@ $string['pluginname']       = 'Kursablauf-Zentrale: Manuelle Feiertage';
 $string['privacy:metadata'] = 'Der manuelle Kalender-Adapter speichert keine personenbezogenen Daten.';
 $string['setting_enabled']       = 'Manuelle Feiertags-Eingabe aktivieren';
 $string['setting_entries']       = 'Feiertags-Einträge';
-$string['setting_entries_desc']  = 'Einen Eintrag pro Zeile: JJJJ-MM-TT,Bezeichnung,Kategorie oder JJJJ-MM-TT/JJJJ-MM-TT,Bezeichnung,Kategorie. Kategorien: public_holiday, school_holiday, custom. Zeilen mit # werden ignoriert.';
+$string['setting_entries_desc']  = 'Einen Eintrag pro Zeile: JJJJ-MM-TT,Bezeichnung,Kategorie oder JJJJ-MM-TT/JJJJ-MM-TT,Bezeichnung,Kategorie. Kategorien: public_holiday, school_holiday, lecture_free, exam_period, institution_closed, teaching_day, custom. Zeilen mit # werden ignoriert.';

@@ -101,29 +101,57 @@ final class shift_target_test extends \advanced_testcase {
     }
 
     /**
-     * from_json_array silently skips entries missing cmid or field.
-     * @return void
+     * An empty string means "no targets sent"; everything malformed is refused, never dropped (#42).
+     *
+     * @dataProvider malformed_provider
+     * @param string $json Malformed targets.
      */
-    public function test_from_json_array_skips_invalid(): void {
-        $json = json_encode([
-            ['cmid' => 1, 'field' => 'duedate', 'timestamp' => 0],
-            ['source' => 'adapter', 'field' => 'duedate', 'timestamp' => 0],
-            ['cmid' => 3, 'timestamp' => 0],
-            'not_an_array',
-        ]);
-        $targets = shift_target::from_json_array($json);
-        $this->assertCount(1, $targets);
-        $this->assertSame(1, $targets[0]->get_cmid());
+    #[\PHPUnit\Framework\Attributes\DataProvider('malformed_provider')]
+    public function test_from_json_array_refuses_malformed(string $json): void {
+        $this->assertSame([], shift_target::from_json_array(''));
+        try {
+            shift_target::from_json_array($json);
+            $this->fail('malformed targets accepted: ' . $json);
+        } catch (\moodle_exception $e) {
+            $this->assertSame('invalid_targets', $e->errorcode);
+        }
     }
 
     /**
-     * from_json_array returns empty array on malformed JSON.
-     * @return void
+     * Malformed target lists.
+     *
+     * @return array
      */
-    public function test_from_json_array_malformed(): void {
-        $this->assertSame([], shift_target::from_json_array('not json'));
-        $this->assertSame([], shift_target::from_json_array(''));
-        $this->assertSame([], shift_target::from_json_array('"string"'));
+    public static function malformed_provider(): array {
+        $good = '{"cmid":1,"source":"adapter","field":"duedate","timestamp":1}';
+        return [
+            'no json' => ['not json'],
+            'string' => ['"string"'],
+            'empty list' => ['[]'],
+            'object instead of list' => [$good],
+            'truncated' => ['[' . $good],
+            'one entry is no object' => ['[' . $good . ',"x"]'],
+            'missing cmid' => ['[' . $good . ',{"field":"duedate"}]'],
+            'missing field' => ['[{"cmid":3,"timestamp":0}]'],
+            'zero cmid' => ['[{"cmid":0,"field":"duedate"}]'],
+            'exponent cmid' => ['[{"cmid":"1e1","field":"duedate"}]'],
+            'fraction cmid' => ['[{"cmid":1.5,"field":"duedate"}]'],
+            'newline after cmid' => ['[{"cmid":"1\\n","field":"duedate"}]'],
+            'field is no name' => ['[{"cmid":1,"field":"due date"}]'],
+            'unknown source' => ['[{"cmid":1,"source":"db","field":"duedate"}]'],
+            'module field forged as cm' => ['[{"cmid":1,"source":"cm","field":"duedate"}]'],
+            'cm field forged as adapter' => ['[{"cmid":1,"source":"adapter","field":"completionexpected"}]'],
+            'repeated key' => ['[{"cmid":1,"cmid":2,"field":"duedate"}]'],
+            'repeated key, escaped' => ['[{"cmid":1,"\\u0063mid":2,"field":"duedate"}]'],
+        ];
+    }
+
+    /**
+     * The same target twice is one target.
+     */
+    public function test_repeated_targets_are_normalised(): void {
+        $target = ['cmid' => 1, 'source' => 'adapter', 'field' => 'duedate', 'timestamp' => 5];
+        $this->assertCount(1, shift_target::parse_list([$target, $target, ['cmid' => '1'] + $target]));
     }
 
     /**

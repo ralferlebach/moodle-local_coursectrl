@@ -17,7 +17,6 @@
 namespace local_coursectrl\local\analysis;
 
 use local_coursectrl\local\evidence\course_structure;
-use local_coursectrl\local\evidence\recovery;
 use local_coursectrl\local\simulation\course_meta;
 use local_coursectrl\local\simulation\simulation_scenario;
 
@@ -46,7 +45,6 @@ final class evidence_findings_test extends \advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
-        recovery::reset_caches();
         $this->course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
         $this->now = time();
         $this->setAdminUser();

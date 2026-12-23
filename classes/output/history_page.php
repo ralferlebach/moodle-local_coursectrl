@@ -27,6 +27,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\navigation\activity_links;
 use renderable;
 use renderer_base;
 use templatable;
@@ -179,6 +180,8 @@ class history_page implements renderable, templatable {
                 $userbyid[(int) $u->id] = fullname($u);
             }
 
+            // A name leads to the activity's place in the course (#64).
+            $positions = activity_links::positions($this->courseid);
             foreach ($batches as $batch) {
                 $batchitemsraw = $itemsbybatch[(int) $batch->id] ?? [];
                 // Count distinct cmids and total changed fields (not batch_item rows).
@@ -194,13 +197,14 @@ class history_page implements renderable, templatable {
                     $cminfo  = ($bitem->entitytype ?? 'cm') === 'cm' ? ($cminfobycmid[$eid] ?? []) : [];
                     $modname = $cminfo['modname'] ?? '';
                     $cmname  = $cminfo['name'] ?? '';
-                    $cmurl   = $modname && $cmname
-                        ? (new \moodle_url('/mod/' . $modname . '/view.php', ['id' => $eid]))->out(false)
-                        : '';
+                    $cmurl   = $modname && $cmname ? ($positions[$eid] ?? '') : '';
+                    $actions = activity_links::actions($this->courseid, $cmurl !== '' ? $eid : 0);
                     $detailrows[] = [
                         'entityid'   => $eid,
                         'cmname'     => $cmname,
                         'cmurl'      => $cmurl,
+                        'viewurl'    => $actions['viewurl'],
+                        'settingsurl' => $actions['settingsurl'],
                         'modname'    => $modname,
                         'hascmname'  => !empty($cmname),
                         'component'  => (string) $bitem->component,
@@ -230,10 +234,16 @@ class history_page implements renderable, templatable {
                 // Calendar refreshes still waiting for their retry, or recovered by it (#53).
                 $calendarentries = \local_coursectrl\local\calendar\calendar_refresh::recorded($batch);
                 $calendarpending = \local_coursectrl\local\calendar\calendar_refresh::pending_count($batch);
+                $calendargivenup = \local_coursectrl\local\calendar\calendar_refresh::givenup_count($batch);
                 $rows[] = [
                     'shiftmodelabel'   => $shiftmodelabel,
+                    'impacturl'        => (string) $batch->impactjson !== '' ? (new \moodle_url(
+                        '/local/coursectrl/impact.php',
+                        ['courseid' => $this->courseid, 'batchid' => (int) $batch->id]
+                    ))->out(false) : '',
                     'calendarpending'  => $calendarpending > 0,
-                    'calendarrecovered' => $calendarpending === 0 && !empty($calendarentries),
+                    'calendargivenup'  => $calendargivenup > 0,
+                    'calendarrecovered' => $calendarpending === 0 && $calendargivenup === 0 && !empty($calendarentries),
                     'batchid'          => (int) $batch->id,
                     'action'           => (string) $batch->action,
                     'actionlabel'      => get_string('action_' . $batch->action, 'local_coursectrl', null, true)

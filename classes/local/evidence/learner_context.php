@@ -76,12 +76,27 @@ interface learner_context {
     public function is_grade_hidden(int $cmid): bool;
 
     /**
-     * Attempts the learner has used, when known.
+     * Whether the visible grade reaches the pass grade, when the source decides it itself.
      *
      * @param int $cmid Course module id.
-     * @return int|null
+     * @return bool|null Null: not decided by the source; compare the percentages.
      */
-    public function get_attempts_used(int $cmid): ?int;
+    public function has_passed_grade(int $cmid): ?bool;
+
+    /**
+     * Attempts a hypothetical profile assumes to be used.
+     *
+     * @param int $cmid Course module id.
+     * @return int|null Null: no assumption; a real learner's attempts come from the provider.
+     */
+    public function get_assumed_attempts(int $cmid): ?int;
+
+    /**
+     * Learner the recovery providers read for; never part of exported evidence.
+     *
+     * @return int|null Null for a hypothetical profile.
+     */
+    public function get_userid(): ?int;
 
     /**
      * Human-readable label of the profile (empty for the real context).

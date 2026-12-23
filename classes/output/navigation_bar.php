@@ -42,13 +42,18 @@ class navigation_bar implements renderable, templatable {
     /** @var string Active nav key — one of navigation_builder::KEY_* values. */
     private string $activekey;
 
+    /** @var \moodle_url|null Page to go back to, null for the dashboard. */
+    private ?\moodle_url $back;
+
     /**
      * Constructor.
      *
      * @param int    $courseid  The course id.
      * @param string $activekey Active navigation key constant value.
+     * @param \moodle_url|null $back Page to go back to, null for the dashboard.
      */
-    public function __construct(int $courseid, string $activekey) {
+    public function __construct(int $courseid, string $activekey, ?\moodle_url $back = null) {
+        $this->back = $back;
         $this->courseid  = $courseid;
         $this->activekey = $activekey;
     }
@@ -172,6 +177,10 @@ class navigation_bar implements renderable, templatable {
             'activelabel' => $activelabel,
             'activevalue' => $activeurl,
             'groups'      => $groups,
+            // Every page leads back (primary) and to the course (secondary), the dashboard only to the course (#54).
+            'backurl'     => $this->back !== null ? $this->back->out(false)
+                : ($active === 'coursectrl_dashboard' ? '' : $this->u('index.php')),
+            'courseurl'   => (new \moodle_url('/course/view.php', ['id' => $this->courseid]))->out(false),
         ];
     }
 

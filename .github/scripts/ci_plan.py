@@ -11,11 +11,13 @@ Usage: ci_plan.py <repo-dir> <event> <ref> <base-ref> [<requested-profile>]
   base:   target branch of a pull request, otherwise empty
   requested-profile: auto | dev | full (workflow_dispatch input)
 
-Nothing is pinned: siblings come from the newest commit of their first existing branch
-(development, then main), third-party modules from a branch per Moodle release. Whether a
-sibling satisfies the plugin is checked by Moodle itself ($plugin->dependencies) at install.
+CourseCtrl siblings come from the newest commit of development (main only when development
+does not exist); third-party test modules from exact, checked commits (full 40-character SHA,
+null where the module has no release for that Moodle version). Whether a sibling satisfies the
+plugin is checked by Moodle itself ($plugin->dependencies) at install.
 """
 import json
+import re
 import os
 import sys
 
@@ -63,7 +65,7 @@ def main():
     if len(coverage) > 1:
         fail('more than one PHPUnit cell collects coverage')
 
-    # Siblings name a repository and the branches to try; third-party modules a branch per
+    # Siblings name a repository and the branches to try; third-party modules an exact commit per
     # Moodle release (null: the module has no release for that Moodle version).
     component = family['component']
     siblings = family['siblings']
@@ -71,9 +73,12 @@ def main():
         if not spec.get('repository') or not spec.get('branches'):
             fail(f'{name}: sibling needs "repository" and "branches"')
     for name, spec in matrix.get('thirdparty', {}).items():
-        unknown = set(spec['branch']) - set(versions)
+        unknown = set(spec['sha']) - set(versions)
         if unknown:
-            fail(f'{name}: branch map names unknown Moodle releases {sorted(unknown)}')
+            fail(f'{name}: commit map names unknown Moodle releases {sorted(unknown)}')
+        for branch, sha in spec['sha'].items():
+            if sha is not None and not re.fullmatch(r'[0-9a-f]{40}', sha):
+                fail(f'{name} on {branch}: "{sha}" is not a 40-character commit SHA')
 
     expected = [job for job in JOBS if plan.get(job)]
     if profile == 'full':

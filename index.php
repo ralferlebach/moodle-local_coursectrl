@@ -47,6 +47,8 @@ $PAGE->set_title(format_string($course->fullname) . ' - ' . get_string('pluginna
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_pagelayout('incourse');
 $PAGE->set_pagetype('course-view-' . $course->format);
+// The page type belongs to the course so that its blocks appear; the styles of the plugin need their own scope.
+$PAGE->add_body_class('path-local-coursectrl');
 
 $service = new \local_coursectrl\local\inventory\inventory_service();
 $snapshot = $service->build_for_course((int) $courseid);

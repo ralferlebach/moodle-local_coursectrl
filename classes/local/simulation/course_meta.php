@@ -16,6 +16,8 @@
 
 namespace local_coursectrl\local\simulation;
 
+use local_coursectrl\local\analysis\group_resolver;
+
 /**
  * Course-wide simulation metadata, loaded once per request with batch queries.
  *
@@ -34,10 +36,10 @@ final class course_meta {
     /** @var array<int, array> cmid => state meta for simulation_state_model. */
     public readonly array $cmmeta;
 
-    /** @var array<int, array> grade item id => ['cmid', 'grademax', 'gradepass', 'completionpassgrade']. */
+    /** @var array<int, array> grade item id => the same, cmid null for other items. */
     public readonly array $gradeitemmap;
 
-    /** @var array<int, array> cmid => ['gradeitemid', 'grademax', 'gradepass', 'completionpassgrade']. */
+    /** @var array<int, array> cmid => main item: gradeitemid, grademin, grademax, gradepass, completionpassgrade. */
     public readonly array $gradeinfobycmid;
 
     /** @var int[] Group ids of the course. */
@@ -103,50 +105,20 @@ final class course_meta {
     }
 
     /**
-     * Load the metadata of a course (three queries plus cached group lookups).
+     * Load the metadata of a course (two queries plus cached group lookups).
      *
      * @param int $courseid Course id.
      * @return self
      */
     public static function load(int $courseid): self {
         global $DB;
-        $cms = $DB->get_records('course_modules', ['course' => $courseid], '', 'id, completion, completionpassgrade');
-        $rows = $DB->get_records_sql(
-            "SELECT gi.id, gi.grademax, gi.gradepass, gi.itemnumber, cm.id AS cmid
-               FROM {grade_items} gi
-               JOIN {modules} m ON m.name = gi.itemmodule
-               JOIN {course_modules} cm ON cm.module = m.id
-                                       AND cm.instance = gi.iteminstance
-                                       AND cm.course = gi.courseid
-              WHERE gi.courseid = :courseid AND gi.itemtype = 'mod'",
-            ['courseid' => $courseid]
+        $cms = $DB->get_records(
+            'course_modules',
+            ['course' => $courseid],
+            '',
+            'id, completion, completionpassgrade, completiongradeitemnumber'
         );
-        $gradeitemmap = [];
-        $gradeinfobycmid = [];
-        foreach ($rows as $row) {
-            $cmid = (int) $row->cmid;
-            $info = [
-                'gradeitemid' => (int) $row->id,
-                'cmid' => $cmid,
-                'grademax' => (float) ($row->grademax ?? 100.0),
-                'gradepass' => (float) ($row->gradepass ?? 0.0),
-                'completionpassgrade' => !empty($cms[$cmid]->completionpassgrade),
-            ];
-            if ((int) $row->itemnumber !== 0) {
-                // Secondary grade items (e.g. workshop assessment) are not simulated per activity:
-                // a condition on them evaluates to unknown instead of borrowing the main grade.
-                $gradeitemmap[(int) $row->id] = ['cmid' => null] + $info;
-                continue;
-            }
-            $gradeitemmap[(int) $row->id] = $info;
-            $gradeinfobycmid[$cmid] = $info;
-        }
-        // Every grade item of the course, including course, category and secondary module items,
-        // and each activity's items in item-number order (#47). The maps above stay the per-activity
-        // main item for the simulation.
-        $gradeitems = [];
-        $gradeitemsbycmid = [];
-        $courseitemid = 0;
+        // One model for every grade item of the course: course, category and all module items (#47).
         $allitems = $DB->get_records_sql(
             "SELECT gi.id, gi.itemtype, gi.itemmodule, gi.iteminstance, gi.itemnumber, gi.gradetype, gi.scaleid,
                     gi.grademin, gi.grademax, gi.gradepass, gi.hidden, gi.locked, cm.id AS cmid
@@ -157,6 +129,9 @@ final class course_meta {
            ORDER BY gi.itemnumber, gi.id",
             ['courseid' => $courseid]
         );
+        $gradeitems = [];
+        $gradeitemsbycmid = [];
+        $courseitemid = 0;
         foreach ($allitems as $item) {
             $itemcmid = $item->cmid !== null ? (int) $item->cmid : null;
             $gradeitems[(int) $item->id] = [
@@ -179,6 +154,31 @@ final class course_meta {
                 $courseitemid = (int) $item->id;
             }
         }
+        // Views on that model for the simulation, which assumes one grade per activity.
+        $gradeitemmap = [];
+        $gradeinfobycmid = [];
+        foreach ($gradeitemsbycmid as $cmid => $itemids) {
+            $mainid = self::main_item($itemids, $gradeitems, $cms[$cmid]->completiongradeitemnumber ?? null);
+            foreach ($itemids as $itemid) {
+                $item = $gradeitems[$itemid];
+                $info = [
+                    'gradeitemid' => $itemid,
+                    'cmid' => $cmid,
+                    'grademin' => $item['grademin'],
+                    'grademax' => $item['grademax'],
+                    'gradepass' => $item['gradepass'],
+                    'completionpassgrade' => !empty($cms[$cmid]->completionpassgrade),
+                ];
+                if ($itemid === $mainid) {
+                    $gradeitemmap[$itemid] = $info;
+                    $gradeinfobycmid[$cmid] = $info;
+                } else {
+                    // Other items (e.g. workshop assessment) are not simulated per activity: a
+                    // condition on them is unknown instead of borrowing the main grade.
+                    $gradeitemmap[$itemid] = ['cmid' => null] + $info;
+                }
+            }
+        }
         $cmmeta = [];
         foreach ($cms as $cm) {
             $cmmeta[(int) $cm->id] = self::meta_for(
@@ -186,14 +186,11 @@ final class course_meta {
                 $gradeinfobycmid[(int) $cm->id] ?? null
             );
         }
-        $groupids = array_map('intval', array_keys(groups_get_all_groups($courseid)));
-        $groupingids = array_map('intval', array_keys(groups_get_all_groupings($courseid)));
+        $resolver = new group_resolver($courseid);
+        $groupids = $resolver->get_group_ids();
+        $groupingids = $resolver->get_grouping_ids();
+        $groupinggroups = $resolver->get_grouping_groups();
         $revision = (string) $DB->get_field('course', 'cacherev', ['id' => $courseid]);
-        $groupinggroups = [];
-        foreach ($groupingids as $groupingid) {
-            $members = groups_get_all_groups($courseid, 0, $groupingid, 'g.id');
-            $groupinggroups[$groupingid] = array_map('intval', array_keys($members));
-        }
         return new self(
             $courseid,
             $cmmeta,
@@ -210,6 +207,32 @@ final class course_meta {
     }
 
     /**
+     * The grade item an activity is judged by.
+     *
+     * The item its completion setting names, otherwise the first one. Items without a value or
+     * scale (grading switched off, feedback only) do not grade the activity.
+     *
+     * @param int[] $itemids Items of the activity in item-number order.
+     * @param array[] $gradeitems All items by id.
+     * @param int|string|null $itemnumber course_modules.completiongradeitemnumber.
+     * @return int|null Item id.
+     */
+    private static function main_item(array $itemids, array $gradeitems, $itemnumber): ?int {
+        global $CFG;
+        require_once($CFG->libdir . '/grade/constants.php');
+        $graded = array_values(array_filter(
+            $itemids,
+            fn ($id) => in_array($gradeitems[$id]['gradetype'], [GRADE_TYPE_VALUE, GRADE_TYPE_SCALE], true)
+        ));
+        foreach ($graded as $id) {
+            if ($itemnumber !== null && $gradeitems[$id]['itemnumber'] === (int) $itemnumber) {
+                return $id;
+            }
+        }
+        return $graded[0] ?? null;
+    }
+
+    /**
      * Build the state meta of one activity.
      *
      * @param int $completion course_modules.completion.
@@ -219,13 +242,14 @@ final class course_meta {
     public static function meta_for(int $completion, ?array $gradeinfo): array {
         $grademax = $gradeinfo ? (float) $gradeinfo['grademax'] : 0.0;
         $gradepass = $gradeinfo ? (float) $gradeinfo['gradepass'] : 0.0;
-        $gradeenabled = $gradeinfo !== null && $grademax > 0.0;
+        $grademin = $gradeinfo ? (float) ($gradeinfo['grademin'] ?? 0.0) : 0.0;
+        $gradeenabled = $gradeinfo !== null && $grademax > $grademin;
         $haspass = $gradeenabled && $gradepass > 0.0;
         return simulation_state_model::meta([
             'completion_enabled' => $completion > 0,
             'grade_enabled' => $gradeenabled,
             'has_pass_grade' => $haspass,
-            'gradepass_pct' => $haspass ? round($gradepass / $grademax * 100.0, 1) : 0.0,
+            'gradepass_pct' => $haspass ? round(($gradepass - $grademin) / ($grademax - $grademin) * 100.0, 1) : 0.0,
             'requires_pass' => $haspass && $completion > 0 && !empty($gradeinfo['completionpassgrade']),
         ]);
     }

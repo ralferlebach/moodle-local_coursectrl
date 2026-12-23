@@ -107,24 +107,11 @@ class calendar_grid_builder {
             // Read the admin-configurable lookahead (default 3 months).
             // Validated and capped: an invalid or huge value cannot widen the range (Local #75).
             $lookahead = min(self::MAX_MONTHS, max(1, (int) get_config('local_coursectrl', 'calendar_lookahead_months')));
-            $threemonths = strtotime('+' . $lookahead . ' months', $now);
+            $threemonths = self::shift($now, '+' . $lookahead . ' months');
             if ($latestentry > 0) {
                 // End of the month two months after the month of the last entry.
                 // E.g. last entry in April → target month = June → end of June.
-                $lastmonth  = (int) date('n', $latestentry);
-                $lastyear   = (int) date('Y', $latestentry);
-                $targetmonth = $lastmonth + 2;
-                $targetyear  = $lastyear;
-                if ($targetmonth > 12) {
-                    $targetmonth -= 12;
-                    $targetyear  += 1;
-                }
-                // First moment of the month after target = last moment of target month.
-                $overmonthend = mktime(0, 0, 0, $targetmonth + 1, 1, $targetyear);
-                if ($targetmonth === 12) {
-                    $overmonthend = mktime(0, 0, 0, 1, 1, $targetyear + 1);
-                }
-                $enddate = max($threemonths, $overmonthend);
+                $enddate = max($threemonths, self::month($latestentry, 3));
             } else {
                 $enddate = $threemonths;
             }
@@ -133,7 +120,7 @@ class calendar_grid_builder {
         // Group entries by day (Y-m-d).
         $byday = [];
         foreach ($entries as $entry) {
-            $daykey = date('Y-m-d', $entry['timestamp']);
+            $daykey = self::date('Y-m-d', $entry['timestamp']);
             if (!isset($byday[$daykey])) {
                 $byday[$daykey] = [];
             }
@@ -143,21 +130,25 @@ class calendar_grid_builder {
         // Bound the range: a course running for decades, or one far-future date, must not
         // build hundreds of months and query every calendar provider for each (Local #75).
         [$cursor, $end] = $this->bound_range(
-            strtotime(date('Y-m-01', $startdate)),
-            strtotime(date('Y-m-01', $enddate)),
-            strtotime(date('Y-m-01', $now))
+            self::month($startdate),
+            self::month($enddate),
+            self::month($now)
         );
 
         // Load holiday data when a calendar manager is provided (only for the shown months).
         $holidays = [];
         if ($calman !== null) {
-            $holidays = $calman->get_holidays_for_range($cursor, strtotime('+1 month', $end) - 1);
+            // The manager compares day keys at midnight of the server.
+            $holidays = $calman->get_holidays_for_range(
+                strtotime(self::date('Y-m-d', $cursor)),
+                strtotime(self::date('Y-m-t', $end))
+            );
         }
 
         $months = [];
         while ($cursor <= $end) {
             $months[] = $this->build_month($cursor, $byday, $now, $holidays);
-            $cursor = strtotime('+1 month', $cursor);
+            $cursor = self::shift($cursor, '+1 month');
         }
 
         return $months;
@@ -185,16 +176,52 @@ class calendar_grid_builder {
         if ($today > $last) {
             $start = $last;
         } else if ($today > $first) {
-            $start = max($first, strtotime('-3 months', $today));
+            $start = max($first, self::shift($today, '-3 months'));
         } else {
             $start = $first;
         }
-        $end = strtotime('+' . (self::MAX_MONTHS - 1) . ' months', $start);
+        $end = self::shift($start, '+' . (self::MAX_MONTHS - 1) . ' months');
         if ($end > $last) {
             $end = $last;
-            $start = strtotime('-' . (self::MAX_MONTHS - 1) . ' months', $last);
+            $start = self::shift($last, '-' . (self::MAX_MONTHS - 1) . ' months');
         }
         return [$start, $end];
+    }
+
+    /**
+     * Format a time in the time zone of the viewer, like userdate() and the lists next to the calendar.
+     *
+     * @param string $format PHP date format.
+     * @param int $timestamp Time.
+     * @return string
+     */
+    private static function date(string $format, int $timestamp): string {
+        return (new \DateTimeImmutable('@' . $timestamp))->setTimezone(\core_date::get_user_timezone_object())->format($format);
+    }
+
+    /**
+     * Start of the month of a time in the time zone of the viewer.
+     *
+     * @param int $timestamp Time.
+     * @param int $later Months later.
+     * @return int
+     */
+    private static function month(int $timestamp, int $later = 0): int {
+        return (new \DateTimeImmutable('now', \core_date::get_user_timezone_object()))
+            ->setDate((int) self::date('Y', $timestamp), (int) self::date('n', $timestamp) + $later, 1)
+            ->setTime(0, 0)->getTimestamp();
+    }
+
+    /**
+     * Move a time by calendar units in the time zone of the viewer.
+     *
+     * @param int $timestamp Time.
+     * @param string $change PHP date modifier.
+     * @return int
+     */
+    private static function shift(int $timestamp, string $change): int {
+        return (new \DateTimeImmutable('@' . $timestamp))->setTimezone(\core_date::get_user_timezone_object())
+            ->modify($change)->getTimestamp();
     }
 
     /**
@@ -204,7 +231,7 @@ class calendar_grid_builder {
      * @return int
      */
     private static function month_index(int $timestamp): int {
-        return (int) date('Y', $timestamp) * 12 + (int) date('n', $timestamp);
+        return (int) self::date('Y', $timestamp) * 12 + (int) self::date('n', $timestamp);
     }
 
     /**
@@ -217,13 +244,13 @@ class calendar_grid_builder {
      * @return array Month block with label and weeks.
      */
     private function build_month(int $monthstart, array $byday, int $now, array $holidays = []): array {
-        $year = (int) date('Y', $monthstart);
-        $month = (int) date('n', $monthstart);
-        $daysinmonth = (int) date('t', $monthstart);
+        $year = (int) self::date('Y', $monthstart);
+        $month = (int) self::date('n', $monthstart);
+        $daysinmonth = (int) self::date('t', $monthstart);
 
         // ISO week: Monday = 1 ... Sunday = 7.
-        $firstdow = (int) date('N', $monthstart);
-        $lastdow = (int) date('N', mktime(0, 0, 0, $month, $daysinmonth, $year));
+        $firstdow = (int) self::date('N', $monthstart);
+        $lastdow = (int) self::date('N', self::shift($monthstart, '+' . ($daysinmonth - 1) . ' days'));
 
         // Leading padding (cells from previous month's end).
         $leadpad = $firstdow - 1;
@@ -245,8 +272,8 @@ class calendar_grid_builder {
         }
 
         for ($d = 1; $d <= $daysinmonth; $d++) {
-            $dayts = mktime(0, 0, 0, $month, $d, $year);
-            $daykey = date('Y-m-d', $dayts);
+            $dayts = self::shift($monthstart, '+' . ($d - 1) . ' days');
+            $daykey = self::date('Y-m-d', $dayts);
             $entries = $byday[$daykey] ?? [];
             $tooltip = [];
             foreach ($entries as $entry) {
@@ -255,7 +282,7 @@ class calendar_grid_builder {
                     'name' => $entry['name'],
                     'modname' => $entry['modname'],
                     'field' => $entry['fieldlabel'],
-                    'time' => date('H:i', $entry['timestamp']),
+                    'time' => self::date('H:i', $entry['timestamp']),
                 ];
             }
             // Holiday markers from optional calendar_manager data.
@@ -278,7 +305,7 @@ class calendar_grid_builder {
                 'hasentries'     => count($entries) > 0,
                 'entries'        => $tooltip,
                 'ispast'         => ($dayts + 86400) < $now,
-                'istoday'        => date('Y-m-d', $now) === $daykey,
+                'istoday'        => self::date('Y-m-d', $now) === $daykey,
                 'isholiday'      => $isholiday,
                 'isschoolholiday' => $isschoolhol,
                 'hasholidays'    => $isholiday,
@@ -287,7 +314,7 @@ class calendar_grid_builder {
                     true,
                     count($entries) > 0,
                     $isholiday,
-                    date('Y-m-d', $now) === $daykey
+                    self::date('Y-m-d', $now) === $daykey
                 ),
             ];
         }
@@ -325,8 +352,8 @@ class calendar_grid_builder {
             'month'          => $month,
             'label'          => userdate($monthstart, get_string('strftimemonthyear', 'core_langconfig')),
             'monthlabel'     => userdate($monthstart, get_string('strftimemonthyear', 'core_langconfig')),
-            'monthkey'       => date('Y-m', $monthstart),
-            'iscurrentmonth' => (date('Y-m') === date('Y-m', $monthstart)),
+            'monthkey'       => self::date('Y-m', $monthstart),
+            'iscurrentmonth' => self::date('Y-m', $now) === self::date('Y-m', $monthstart),
             'firstentrykey'  => $firstentrykey,
             'hasfirstentry'  => $firstentrykey !== '',
             'weeks'          => $weeks,

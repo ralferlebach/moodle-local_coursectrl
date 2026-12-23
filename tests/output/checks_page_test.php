@@ -428,4 +428,22 @@ final class checks_page_test extends \advanced_testcase {
         $again = $this->export($course, 'risks', false);
         $this->assertSame($risks['overview_critical'], $again['risks']['overview_critical']);
     }
+
+    /**
+     * Profile labels are shown as group names or a translated text, never as ids or codes (#39).
+     */
+    public function test_profile_names(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $one = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Lab & Co']);
+        $two = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Team 2']);
+        $page = (new \ReflectionClass(checks_page::class))->newInstanceWithoutConstructor();
+        (new \ReflectionProperty(checks_page::class, 'course'))->setValue($page, $course);
+        $method = new \ReflectionMethod(checks_page::class, 'profile_name');
+        $this->assertSame('Lab & Co + Team 2', $method->invoke($page, $one->id . '+' . $two->id));
+        foreach (['nogroups', '(no groups)'] as $label) {
+            $this->assertSame('no groups', $method->invoke($page, $label));
+        }
+        $this->assertSame('', $method->invoke($page, ''));
+    }
 }

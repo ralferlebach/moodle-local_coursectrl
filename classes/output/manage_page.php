@@ -229,6 +229,7 @@ class manage_page implements renderable, templatable {
             'courseid' => $course->id,
             'coursefullname' => format_string($course->fullname),
             'sesskey' => sesskey(),
+            'requestkey' => random_string(32),
             // Shift-mode choice and the zone the plan will use (#44).
             'shiftmodeprefix' => 'coursectrl-manage',
             // The form posts to shift.php; it pointed at an unset URL and so to manage.php itself.

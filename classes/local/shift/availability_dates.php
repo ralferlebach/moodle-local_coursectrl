@@ -67,4 +67,42 @@ final class availability_dates {
             }
         }
     }
+
+    /**
+     * Replace the timestamps of the named date conditions; everything else stays as it is.
+     *
+     * @param string $json Raw course_modules.availability.
+     * @param int[] $values New timestamps by field key (see list()).
+     * @return string
+     */
+    public static function replace(string $json, array $values): string {
+        $tree = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        $idx = 0;
+        self::replace_node($tree, $values, $idx);
+        return json_encode($tree, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Replace timestamps depth-first, numbered like walk().
+     *
+     * @param array $node Availability node (by reference).
+     * @param int[] $values New timestamps by field key.
+     * @param int $idx Running index.
+     * @return void
+     */
+    private static function replace_node(array &$node, array $values, int &$idx): void {
+        if (($node['type'] ?? '') === 'date' && isset($node['t']) && (int) $node['t'] > 0) {
+            $dir = ($node['d'] ?? '>=') === '>=' ? 'from' : 'until';
+            $node['t'] = $values['availability_' . $dir . '_' . $idx] ?? $node['t'];
+            $idx++;
+            return;
+        }
+        if (is_array($node['c'] ?? null)) {
+            foreach ($node['c'] as &$child) {
+                if (is_array($child)) {
+                    self::replace_node($child, $values, $idx);
+                }
+            }
+        }
+    }
 }

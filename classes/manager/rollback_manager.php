@@ -42,6 +42,7 @@ namespace local_coursectrl\manager;
 
 use local_coursectrl\event\batch_rolled_back;
 use local_coursectrl\local\calendar\calendar_refresh;
+use local_coursectrl\local\impact\impact_recorder;
 use local_coursectrl\local\contract\restore_result;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
@@ -226,6 +227,7 @@ class rollback_manager {
         $failed = 0;
         $calendar = [];
         $transaction = null;
+        $impact = new impact_recorder($courseid);
         try {
             $transaction = $DB->start_delegated_transaction();
             foreach ($snapshots as $snap) {
@@ -286,6 +288,7 @@ class rollback_manager {
         rebuild_course_cache($courseid, true);
         // Failures are recorded on the batch and retried, never hidden (#53).
         $calendarfailures = calendar_refresh::run($calendar, array_keys($cms), $batchid, 'rollback');
+        $impact->finish($batchid, impact_recorder::ROLLBACK);
 
         $rolledbackevent = batch_rolled_back::create([
             'context'  => \context_course::instance((int) $batchrecord->courseid),

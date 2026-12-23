@@ -115,7 +115,7 @@
       <p class="small text-muted mb-1">{{#str}}calendar_truncated, local_coursectrl, {{calendarmaxmonths}}{{/str}}</p>
       {{/calendartruncated}}
       <div class="d-flex flex-nowrap overflow-auto gap-2 pb-1"
-           data-region="local_coursectrl-calrow"
+           data-region="local_coursectrl-calrow" tabindex="0" role="region" aria-label="{{#str}} calendar, core_calendar {{/str}}"
            style="-webkit-overflow-scrolling:touch">
         {{#months}}
         <div class="coursectrl-cal-month{{#iscurrentmonth}} month-current{{/iscurrentmonth}}"
@@ -129,7 +129,7 @@
             <div class="{{cellclass}}"
                  {{#hasentries}}data-action="jump-to-day" data-daykey="{{daykey}}"{{/hasentries}}
                  {{#hasholidays}}title="{{#holidaynames}}{{name}} {{/holidaynames}}"{{/hasholidays}}>
-              {{#inmonth}}{{#hasentries}}<a href="{{timelineurl}}&amp;tab=timeline&amp;focus_day={{daykey}}#day-{{daykey}}">{{day}}</a>{{/hasentries}}{{^hasentries}}{{day}}{{/hasentries}}{{/inmonth}}{{^inmonth}}&nbsp;{{/inmonth}}
+              {{#inmonth}}{{#hasentries}}<a class="coursectrl-cal-daylink" href="{{timelineurl}}&amp;tab=timeline&amp;focus_day={{daykey}}#day-{{daykey}}">{{day}}</a>{{/hasentries}}{{^hasentries}}{{day}}{{/hasentries}}{{/inmonth}}{{^inmonth}}&nbsp;{{/inmonth}}
             </div>
             {{/days}}
           </div>
@@ -172,7 +172,7 @@
             {{#errorrows}}
             <li class="list-group-item py-1 px-2 small">
               {{#modname}}{{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}} {{/modname}}
-              <a href="{{cmurl}}" target="_blank" rel="noopener" class="fw-semibold text-danger">{{cmname}}</a>
+              {{> local_coursectrl/activity_link }}
               <div class="text-muted" style="font-size:.8em">{{message}}</div>
             </li>
             {{/errorrows}}
@@ -195,7 +195,7 @@
             {{#warningrows}}
             <li class="list-group-item py-1 px-2 small">
               {{#modname}}{{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}} {{/modname}}
-              <a href="{{cmurl}}" target="_blank" rel="noopener" class="fw-semibold">{{cmname}}</a>
+              {{> local_coursectrl/activity_link }}
               <div class="text-muted" style="font-size:.8em">{{message}}</div>
             </li>
             {{/warningrows}}
@@ -218,7 +218,7 @@
             {{#noticerows}}
             <li class="list-group-item py-1 px-2 small">
               {{#modname}}{{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}} {{/modname}}
-              <a href="{{cmurl}}" target="_blank" rel="noopener" class="fw-semibold">{{cmname}}</a>
+              {{> local_coursectrl/activity_link }}
               <div class="text-muted" style="font-size:.8em">{{message}}</div>
             </li>
             {{/noticerows}}
@@ -260,7 +260,7 @@
             <div class="d-flex align-items-start justify-content-between gap-1">
               <span>
                 {{#modname}}{{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}} {{/modname}}
-                <a href="{{cmurl}}" target="_blank" rel="noopener">{{cmname}}</a>
+                {{> local_coursectrl/activity_link }}
                 <span class="badge bg-light border text-muted ms-1">{{field}}</span>
               </span>
               <span class="text-muted text-nowrap">{{timeformatted}}</span>
@@ -297,7 +297,7 @@
             {{#hascm}}
             <div class="text-muted" style="font-size:.8em">
               {{#hasmodname}}{{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}} {{/hasmodname}}
-              <a href="{{cmurl}}" target="_blank" rel="noopener">{{cmname}}</a>
+              {{> local_coursectrl/activity_link }}
               · {{fieldname}}
             </div>
             {{/hascm}}
@@ -354,11 +354,12 @@
           <div>
             {{#haswarnings}}{{#warnings}}<span title="{{message}}">{{icon}}</span> {{/warnings}}{{/haswarnings}}
             {{#pix}}monologo, mod_{{modname}}, {{modname}}{{/pix}}
-            <a href="{{activityurl}}" class="fw-semibold">{{name}}</a>
+            {{#positionurl}}<a href="{{positionurl}}" class="fw-semibold" target="_blank" rel="noopener noreferrer" data-link="position">{{name}}</a>{{/positionurl}}{{^positionurl}}<span class="fw-semibold">{{name}}</span>{{/positionurl}}
+            {{#activityurl}}<a href="{{activityurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_view, local_coursectrl {{/str}}" aria-label="{{#str}} link_view, local_coursectrl {{/str}}: {{name}}" data-link="view"><i class="fa fa-search" aria-hidden="true"></i></a>{{/activityurl}}
             {{^visible}}<span class="badge cc-badge-secondary ms-1">{{#str}}dashboard_hidden, local_coursectrl{{/str}}</span>{{/visible}}
           </div>
-          <a href="{{editurl}}" class="btn btn-outline-secondary btn-sm py-0 px-1"
-             title="{{#str}}edit{{/str}}">{{#pix}}t/edit, core{{/pix}}</a>
+          {{#editurl}}<a href="{{editurl}}" class="btn btn-outline-secondary btn-sm py-0 px-1" target="_blank" rel="noopener noreferrer" data-link="settings"
+             title="{{#str}} link_settings, local_coursectrl {{/str}}" aria-label="{{#str}} link_settings, local_coursectrl {{/str}}: {{name}}"><i class="fa fa-cog" aria-hidden="true"></i></a>{{/editurl}}
         </div>
         <div class="small text-muted">
           {{#hasdates}}{{#dates}}<span class="me-2{{#ispast}} text-decoration-line-through{{/ispast}}"><strong>{{field}}</strong> {{formatted}}</span>{{/dates}}{{/hasdates}}

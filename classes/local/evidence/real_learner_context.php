@@ -16,16 +16,24 @@
 
 namespace local_coursectrl\local\evidence;
 
-use local_coursectrl\local\contract\batch_attempts_provider;
+use local_coursectrl\local\provider\availability_provider;
+use local_coursectrl\local\provider\completion_provider;
+use local_coursectrl\local\provider\core_availability_provider;
+use local_coursectrl\local\provider\core_completion_provider;
+use local_coursectrl\local\provider\core_grade_provider;
+use local_coursectrl\local\provider\grade_provider;
 use local_coursectrl\local\simulation\learner_state;
 
 /**
  * Real data of one learner, read only through Moodle core APIs (issue #70).
  *
- * Access comes from core (cm_info::uservisible / available), completion from completion_info,
- * grades from the gradebook, groups from groups_get_user_groups(). Activities the learner
- * cannot see on the course page are excluded, and grades hidden from the learner are never
- * exposed (they are used internally only where core itself uses them for availability).
+ * Access, completion and grades come from the read-only providers in local\provider (#51), groups
+ * from groups_get_user_groups(). Activities the learner cannot see on the course page are
+ * excluded. A grade hidden from the learner never enters the state, and neither does a completion
+ * result that depends on it: everything derived from this context is therefore the same whether
+ * the hidden grade passes or fails (#47). Only core's own access decision can still depend on it.
+ *
+ * Nothing is cached beyond this object, i.e. beyond one request and one user.
  *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach
@@ -44,14 +52,8 @@ final class real_learner_context implements learner_context {
     /** @var array<int, bool> cmid => grade hidden from the learner. */
     private array $hiddengrades = [];
 
-    /** @var array<int, int|null> Attempts used, filled lazily by recovery providers. */
-    private array $attempts = [];
-
-    /** @var array<int, string> cmid => module name, for batched attempt reads. */
-    private array $modnames = [];
-
-    /** @var array<string, bool> Module names whose attempts were read in one batch. */
-    private array $prefetched = [];
+    /** @var array<int, bool|null> cmid => pass grade reached, as core decides it. */
+    private array $passed = [];
 
     /**
      * Constructor: loads everything once (stable time base, batched reads).
@@ -59,108 +61,75 @@ final class real_learner_context implements learner_context {
      * @param course_structure $structure Course structure.
      * @param int $userid Learner.
      * @param int|null $now Time base (default: now).
+     * @param grade_provider|null $grades Grade source (default: core gradebook).
+     * @param completion_provider|null $completion Completion source (default: core).
+     * @param availability_provider|null $availability Access source (default: core).
      */
-    public function __construct(course_structure $structure, int $userid, ?int $now = null) {
-        global $DB;
+    public function __construct(
+        course_structure $structure,
+        int $userid,
+        ?int $now = null,
+        ?grade_provider $grades = null,
+        ?completion_provider $completion = null,
+        ?availability_provider $availability = null
+    ) {
         $this->userid = $userid;
+        $now = $now ?? time();
         $courseid = $structure->courseid;
-        foreach ($structure->cms as $cmid => $cm) {
-            $this->modnames[(int) $cmid] = (string) $cm['modname'];
+        $meta = $structure->meta;
+        $this->access = array_intersect_key(
+            ($availability ?? new core_availability_provider())->get_access($courseid, $userid),
+            $structure->cms
+        );
+
+        $facts = ($grades ?? new core_grade_provider())->get_facts($meta, $userid, $now);
+        $itemgrades = [];
+        $undiscloseditems = [];
+        foreach ($facts as $itemid => $fact) {
+            if ($fact['status'] === grade_provider::UNDISCLOSED) {
+                $undiscloseditems[] = $itemid;
+            } else if ($fact['pct'] !== null) {
+                $itemgrades[$itemid] = $fact['pct'];
+            }
         }
-        $course = get_course($courseid);
-        $modinfo = get_fast_modinfo($course, $userid);
-        $completion = new \completion_info($course);
+        $cmgrades = [];
+        foreach ($meta->gradeinfobycmid as $cmid => $info) {
+            $fact = $facts[$info['gradeitemid']];
+            $this->hiddengrades[$cmid] = $fact['status'] === grade_provider::UNDISCLOSED;
+            $this->passed[$cmid] = $fact['passed'];
+            if ($fact['pct'] !== null) {
+                $cmgrades[$cmid] = round($fact['pct'], 5);
+            }
+        }
+
         $completions = [];
-        foreach ($modinfo->get_cms() as $cm) {
-            $cmid = (int) $cm->id;
-            if (!isset($structure->cms[$cmid])) {
+        $undisclosedcms = [];
+        $states = ($completion ?? new core_completion_provider())->get_activity_states($courseid, $userid);
+        foreach (array_intersect_key($states, $structure->cms) as $cmid => $state) {
+            $needspass = !empty($meta->gradeinfobycmid[$cmid]['completionpassgrade']);
+            if (!empty($this->hiddengrades[$cmid]) && ($needspass || $state >= COMPLETION_COMPLETE_PASS)) {
+                // Passed, failed or "not yet" would tell the hidden grade.
+                $undisclosedcms[] = $cmid;
                 continue;
             }
-            $this->access[$cmid] = [
-                'accessible' => (bool) $cm->uservisible,
-                'visible_on_page' => (bool) $cm->is_visible_on_course_page(),
-            ];
-            if ($completion->is_enabled($cm) != COMPLETION_TRACKING_NONE) {
-                $data = $completion->get_data($cm, true, $userid);
-                $completions[$cmid] = (int) $data->completionstate;
-            }
-        }
-
-        $grades = [];
-        $context = \context_course::instance($courseid);
-        $canviewhidden = has_capability('moodle/grade:viewhidden', $context, $userid);
-        $map = [];
-        foreach ($structure->meta->gradeinfobycmid as $cmid => $info) {
-            $map[(int) $info['gradeitemid']] = (int) $cmid;
-        }
-        if (!empty($map)) {
-            [$insql, $params] = $DB->get_in_or_equal(array_keys($map), SQL_PARAMS_NAMED);
-            $params['userid'] = $userid;
-            $rows = $DB->get_records_sql(
-                "SELECT gi.id, gi.grademin, gi.grademax, gi.hidden AS itemhidden, gg.finalgrade, gg.hidden AS gradehidden
-                   FROM {grade_items} gi
-                   JOIN {grade_grades} gg ON gg.itemid = gi.id AND gg.userid = :userid
-                  WHERE gi.id $insql",
-                $params
-            );
-            $now = $now ?? time();
-            foreach ($rows as $row) {
-                $cmid = $map[(int) $row->id];
-                $hidden = self::is_hidden((int) $row->itemhidden, $now) || self::is_hidden((int) $row->gradehidden, $now);
-                $this->hiddengrades[$cmid] = $hidden && !$canviewhidden;
-                if ($row->finalgrade === null) {
-                    continue;
-                }
-                $range = (float) $row->grademax - (float) $row->grademin;
-                if ($range > 0) {
-                    $grades[$cmid] = round(((float) $row->finalgrade - (float) $row->grademin) / $range * 100.0, 5);
-                }
-            }
-        }
-
-        // Every grade item of the learner, as core's grade condition computes it: the grade's own
-        // raw minimum and maximum, the final grade (overrides included), no grade = not set (#47).
-        $itemgrades = [];
-        if (!empty($structure->meta->gradeitems)) {
-            [$insql, $params] = $DB->get_in_or_equal(array_keys($structure->meta->gradeitems), SQL_PARAMS_NAMED);
-            $params['userid'] = $userid;
-            $rows = $DB->get_records_sql(
-                "SELECT itemid, finalgrade, rawgrademin, rawgrademax
-                   FROM {grade_grades}
-                  WHERE userid = :userid AND itemid $insql",
-                $params
-            );
-            foreach ($rows as $row) {
-                if ($row->finalgrade !== null && (float) $row->rawgrademax !== (float) $row->rawgrademin) {
-                    $itemgrades[(int) $row->itemid] = ((float) $row->finalgrade - (float) $row->rawgrademin) * 100
-                        / ((float) $row->rawgrademax - (float) $row->rawgrademin);
-                }
-            }
+            // COMPLETION_COMPLETE_FAIL_HIDDEN of a grade this user may see is a plain fail.
+            $completions[$cmid] = $state === COMPLETION_COMPLETE_FAIL_HIDDEN ? COMPLETION_COMPLETE_FAIL : $state;
         }
 
         $usergroups = groups_get_user_groups($courseid, $userid);
         $groupids = array_map('intval', $usergroups[0] ?? []);
         $groupingids = array_values(array_filter(array_map('intval', array_keys($usergroups)), fn($id) => $id > 0));
         $this->state = new learner_state(
-            $now ?? time(),
+            $now,
             $completions,
             $groupids,
             $groupingids,
-            $grades,
-            has_capability('moodle/site:accessallgroups', $context, $userid),
-            $itemgrades
+            $cmgrades,
+            has_capability('moodle/site:accessallgroups', \context_course::instance($courseid), $userid),
+            $itemgrades,
+            $undisclosedcms,
+            $undiscloseditems
         );
-    }
-
-    /**
-     * Core "hidden" flag: 1 = hidden, > 1 = hidden until that time.
-     *
-     * @param int $hidden Flag.
-     * @param int $now Time base.
-     * @return bool
-     */
-    private static function is_hidden(int $hidden, int $now): bool {
-        return $hidden === 1 || $hidden > $now;
     }
 
     /**
@@ -212,28 +181,23 @@ final class real_learner_context implements learner_context {
     }
 
     /**
-     * Attempts used, counted by the activity's recovery provider.
+     * Pass result as core's completion decides it: absolute grade against the pass grade.
+     *
+     * @param int $cmid Course module id.
+     * @return bool|null
+     */
+    public function has_passed_grade(int $cmid): ?bool {
+        return $this->passed[$cmid] ?? null;
+    }
+
+    /**
+     * Real attempts come from the recovery providers, nothing is assumed.
      *
      * @param int $cmid Course module id.
      * @return int|null
      */
-    public function get_attempts_used(int $cmid): ?int {
-        if (!array_key_exists($cmid, $this->attempts)) {
-            $provider = recovery::provider_for_cmid($cmid);
-            $modname = $this->modnames[$cmid] ?? '';
-            if ($provider instanceof batch_attempts_provider && $modname !== '' && empty($this->prefetched[$modname])) {
-                // One query for all activities of this module type instead of one per activity.
-                $this->prefetched[$modname] = true;
-                $cmids = array_keys(array_filter($this->modnames, fn ($name) => $name === $modname));
-                foreach ($provider->count_attempts_batch($cmids, $this->userid) as $id => $count) {
-                    $this->attempts[(int) $id] = (int) $count;
-                }
-            }
-            if (!array_key_exists($cmid, $this->attempts)) {
-                $this->attempts[$cmid] = $provider ? $provider->count_attempts($cmid, $this->userid) : null;
-            }
-        }
-        return $this->attempts[$cmid];
+    public function get_assumed_attempts(int $cmid): ?int {
+        return null;
     }
 
     /**

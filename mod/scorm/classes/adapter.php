@@ -26,12 +26,14 @@ namespace coursectrlmod_scorm;
 
 use local_coursectrl\local\contract\abstract_activity_adapter;
 use local_coursectrl\local\contract\check_helper;
+use local_coursectrl\local\contract\recovery_facts;
+use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\local\contract\shift_dates_executor;
 
 /**
  * Activity adapter wrapping mod_scorm.
  */
-class adapter extends abstract_activity_adapter {
+class adapter extends abstract_activity_adapter implements recovery_provider {
     use check_helper;
     use shift_dates_executor;
 
@@ -201,5 +203,50 @@ class adapter extends abstract_activity_adapter {
             'timeopen'  => (int)$record->timeopen,
             'timeclose' => (int)$record->timeclose,
         ];
+    }
+
+    /**
+     * Retry facts: attempts and time window.
+     *
+     * When all attempts are used, the package may still accept work in the last one unless it is
+     * locked; then the end is not claimed.
+     *
+     * @param int[] $cmids Course module ids.
+     * @param int|null $userid Learner, null for the structural policy.
+     * @param int $now Time base.
+     * @return array[]
+     */
+    public function get_recovery_facts(array $cmids, ?int $userid, int $now): array {
+        global $DB;
+        if (!$cmids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
+        $rows = $DB->get_records_sql(
+            "SELECT cm.id AS cmid, s.id, s.maxattempt, s.whatgrade, s.lastattemptlock, s.timeopen, s.timeclose,
+                    (SELECT COUNT(DISTINCT sa.attempt)
+                       FROM {scorm_attempt} sa
+                      WHERE sa.scormid = s.id AND sa.userid = :userid) AS used
+               FROM {course_modules} cm
+               JOIN {scorm} s ON s.id = cm.instance
+              WHERE cm.id $insql",
+            $params + ['userid' => $userid ?? 0]
+        );
+        $methods = [0 => 'highest', 1 => 'average', 2 => 'first', 3 => 'last'];
+        $facts = [];
+        foreach ($rows as $cmid => $scorm) {
+            $fact = [
+                'attempts_allowed' => (int) $scorm->maxattempt,
+                'grade_method' => $methods[(int) $scorm->whatgrade] ?? null,
+                'final_when_used' => !empty($scorm->lastattemptlock),
+                'deadline' => (int) $scorm->timeclose ?: null,
+            ];
+            if ($userid !== null) {
+                $fact += recovery_facts::window($scorm->timeopen, $scorm->timeclose, $now);
+                $fact['attempts_used'] = (int) $scorm->used;
+            }
+            $facts[(int) $cmid] = recovery_facts::make($fact);
+        }
+        return $facts;
     }
 }

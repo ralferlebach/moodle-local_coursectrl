@@ -24,39 +24,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define(['local_coursectrl/shift_workflow', 'local_coursectrl/delta_input'], function(ShiftWorkflow, DeltaInput) {
-
-    /**
-     * Show the manage shift modal.
-     *
-     * @param {HTMLElement} modalEl Modal root element.
-     */
-    var openModal = function(modalEl) {
-        modalEl.style.display = 'flex';
-        modalEl.setAttribute('aria-hidden', 'false');
-        modalEl.classList.add('show');
-        document.body.classList.add('modal-open');
-        var backdrop = document.createElement('div');
-        backdrop.className = 'modal-backdrop fade show';
-        backdrop.id = 'ccmanage-backdrop';
-        document.body.appendChild(backdrop);
-    };
-
-    /**
-     * Close the manage shift modal.
-     *
-     * @param {HTMLElement} modalEl Modal root element.
-     */
-    var closeModal = function(modalEl) {
-        modalEl.style.display = 'none';
-        modalEl.setAttribute('aria-hidden', 'true');
-        modalEl.classList.remove('show');
-        document.body.classList.remove('modal-open');
-        var bd = document.getElementById('ccmanage-backdrop');
-        if (bd) {
-            bd.remove();
-        }
-    };
+define([
+    'local_coursectrl/shift_workflow', 'local_coursectrl/delta_input', 'local_coursectrl/dialog'
+], function(ShiftWorkflow, DeltaInput, Dialog) {
 
     /**
      * Initialise the manage page JS enhancements.
@@ -158,12 +128,15 @@ define(['local_coursectrl/shift_workflow', 'local_coursectrl/delta_input'], func
                         return parseInt(cb.value, 10);
                     });
                 },
+                getDays: function() {
+                    return DeltaInput.daysFromInput(daysEl);
+                },
                 getDelta: function() {
                     return DeltaInput.fromInputs(daysEl, hoursEl, root.querySelector('#coursectrl-delta-minutes'));
                 },
                 getScanText: true,
                 onComplete: function() {
-                    closeModal(shiftModal);
+                    Dialog.close(shiftModal);
                     location.reload();
                 },
             });
@@ -174,7 +147,7 @@ define(['local_coursectrl/shift_workflow', 'local_coursectrl/delta_input'], func
                 if (selected.length === 0) {
                     return;
                 }
-                openModal(shiftModal);
+                Dialog.open(shiftModal);
                 // The configuration lives on the page: show the preview right away (#42).
                 workflow.preview();
             });
@@ -182,7 +155,7 @@ define(['local_coursectrl/shift_workflow', 'local_coursectrl/delta_input'], func
             // Close modal on cancel buttons.
             shiftModal.querySelectorAll('[data-action="close-manage-dialog"]').forEach(function(btn) {
                 btn.addEventListener('click', function() {
-                    closeModal(shiftModal);
+                    Dialog.close(shiftModal);
                 });
             });
         }

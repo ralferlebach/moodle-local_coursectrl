@@ -46,13 +46,14 @@ final class core_grade_provider implements grade_provider {
      */
     public function get_facts(course_meta $meta, int $userid, int $now): array {
         global $DB;
-        $facts = array_fill_keys(array_keys($meta->gradeitems), ['status' => self::NONE, 'pct' => null, 'passed' => null]);
+        $facts = array_fill_keys(array_keys($meta->gradeitems), ['status' => self::NONE, 'pct' => null, 'passed' => null,
+            'locked' => false]);
         if (!$facts) {
             return [];
         }
         [$insql, $params] = $DB->get_in_or_equal(array_keys($facts), SQL_PARAMS_NAMED);
         $rows = $DB->get_records_sql(
-            "SELECT itemid, finalgrade, rawgrademin, rawgrademax, hidden
+            "SELECT itemid, finalgrade, rawgrademin, rawgrademax, hidden, locked
                FROM {grade_grades}
               WHERE userid = :userid AND itemid $insql",
             $params + ['userid' => $userid]
@@ -60,6 +61,7 @@ final class core_grade_provider implements grade_provider {
         $viewhidden = has_capability('moodle/grade:viewhidden', \context_course::instance($meta->courseid), $userid);
         $withheld = false;
         foreach ($meta->gradeitems as $itemid => $item) {
+            $facts[$itemid]['locked'] = !empty($item['locked']);
             // Withheld even without a grade: whether one exists is not disclosed either.
             if (!$viewhidden && self::is_hidden($item['hidden'], $now)) {
                 $facts[$itemid]['status'] = self::UNDISCLOSED;
@@ -72,6 +74,9 @@ final class core_grade_provider implements grade_provider {
                 $facts[(int) $row->itemid]['status'] = self::UNDISCLOSED;
                 $withheld = true;
             }
+            // As grade_grade::is_locked(): the lock of the item or of the single grade.
+            $locked = !empty($item['locked']) || !empty($row->locked);
+            $facts[(int) $row->itemid]['locked'] = $locked;
             if ($row->finalgrade === null || $facts[(int) $row->itemid]['status'] === self::UNDISCLOSED) {
                 continue;
             }
@@ -81,13 +86,14 @@ final class core_grade_provider implements grade_provider {
                 // As core's grade condition: the grade's own raw range, final grade with overrides.
                 'pct' => $range != 0.0 ? ((float) $row->finalgrade - (float) $row->rawgrademin) * 100 / $range : null,
                 'passed' => $item['gradepass'] > self::NO_PASS_GRADE ? (float) $row->finalgrade >= $item['gradepass'] : null,
+                'locked' => $locked,
             ];
         }
         if ($withheld) {
             // Course and category totals contain the hidden grade, so they would reveal it.
             foreach ($meta->gradeitems as $itemid => $item) {
                 if (in_array($item['itemtype'], ['course', 'category'], true)) {
-                    $facts[$itemid] = ['status' => self::UNDISCLOSED, 'pct' => null, 'passed' => null];
+                    $facts[$itemid] = ['status' => self::UNDISCLOSED, 'pct' => null, 'passed' => null, 'locked' => false];
                 }
             }
         }

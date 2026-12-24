@@ -5,6 +5,9 @@ All notable changes to `local_coursectrl` are documented here.
 ## [1.3.0] – Evidence graph, learner services, CI without pins
 
 ### Added
+- Stories with a real screen reader (Orca) in `tests/screenreader`, a workflow for NVDA on Windows (#49, #64).
+- Tests that carry out the suggestions of the deep analysis on a realistic course (#71).
+- `SECURITY.md`, `CONTRIBUTING.md` (#77).
 - Every change and every undo shows its effect: what became reachable or unreachable, findings,
   deadlines and calendar entries, separated into caused by this action, consequence and foreign change
   (`impact.php`, JSON export, `docs/change-impact.md`, #57).
@@ -19,6 +22,14 @@ All notable changes to `local_coursectrl` are documented here.
   day, goals from competencies, badges as milestones, interface for signals of other plugins (#58).
 
 ### Changed
+- CI: every PHPUnit suite runs with its own configuration and its tests are counted from the JUnit report; a
+  missing, empty or foreign suite fails the job. The suites of the assignment and quiz adapters had been
+  named but not run (#45). Upgrade from `main`, schema check and deliberate defects
+  that must turn red are part of the run; browser stories always upload screenshots, axe reports and a trace.
+  Described in `docs/ci.md`.
+- A locked grade can no longer be improved by another attempt: recovery names the teacher instead of a retry.
+  Whether learners see the grade still depends only on its being hidden (#47).
+- Days, hours and minutes of a shift stand side by side again.
 - README and changelog name the release only; the build number stands in `version.php` alone, so raising it no
   longer fails the README test.
 - CI: notices and deprecations in the PHPUnit summary fail the job; Moodle 5.2 and later no longer turn
@@ -74,6 +85,10 @@ All notable changes to `local_coursectrl` are documented here.
 - The privacy export contains the preferences of users without other data.
 - Simulation: a scenario with repeated JSON keys is refused (#67).
 - Reading the course completion model no longer creates a missing course grade item (#46, #51).
+
+### Fixed
+- The scheduled task that fills the calendar cache failed when it ran in a process of its own, because the curl
+  class of Moodle was not loaded; the calendar then stayed "unknown" (Dates #9).
 
 ### Removed
 - `classes/local/analysis/completion_reachability_checker.php` (replaced by the completion model in

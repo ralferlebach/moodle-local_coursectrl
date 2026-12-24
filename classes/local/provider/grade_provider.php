@@ -32,7 +32,11 @@ use local_coursectrl\local\simulation\course_meta;
  * Facts per grade item id:
  *  - 'status'  one of the constants below,
  *  - 'pct'     percentage as core's grade condition computes it (null unless graded),
- *  - 'passed'  pass grade reached, compared like core (null without pass grade or grade).
+ *  - 'passed'  pass grade reached, compared like core (null without pass grade or grade),
+ *  - 'locked'  no new result can change the grade until a teacher unlocks it.
+ *
+ * Locked is not hidden: Moodle shows a learner a locked grade like any other, so its value is
+ * reported. The lock itself is used to judge further attempts and is not passed on to learners.
  *
  * A grade that is hidden from the learner is reported as UNDISCLOSED without any value. It must
  * not leave the provider in another form, because access, ranking or counts derived from it would

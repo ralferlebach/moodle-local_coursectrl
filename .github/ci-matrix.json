@@ -89,10 +89,25 @@
           "database": "mariadb"
         },
         {
+          "moodle": "MOODLE_501_STABLE",
+          "php": "8.4",
+          "database": "pgsql"
+        },
+        {
+          "moodle": "MOODLE_502_STABLE",
+          "php": "8.3",
+          "database": "mariadb"
+        },
+        {
           "moodle": "MOODLE_503_STABLE",
           "php": "8.4",
           "database": "pgsql",
           "coverage": true
+        },
+        {
+          "moodle": "MOODLE_503_STABLE",
+          "php": "8.3",
+          "database": "mariadb"
         }
       ],
       "behat": [
@@ -229,6 +244,36 @@
         "MOODLE_503_STABLE"
       ]
     }
+  },
+  "suites": {
+    "local_coursectrl": ".",
+    "coursectrlmod_assign": "mod/assign",
+    "coursectrlmod_quiz": "mod/quiz"
+  },
+  "probes": [
+    {
+      "name": "Assignment adapter no longer offers shifting",
+      "suite": "coursectrlmod_assign",
+      "file": "local/coursectrl/mod/assign/classes/adapter.php",
+      "search": "return ['shift_dates', 'unset_dates'];",
+      "replace": "return ['unset_dates'];"
+    },
+    {
+      "name": "Quiz adapter no longer offers shifting",
+      "suite": "coursectrlmod_quiz",
+      "file": "local/coursectrl/mod/quiz/classes/adapter.php",
+      "search": "return ['shift_dates', 'unset_dates'];",
+      "replace": "return ['unset_dates'];"
+    }
+  ],
+  "jsprobe": {
+    "file": "amd/src/delta_input.js",
+    "search": "return Number(raw) * unit;",
+    "replace": "return Number(raw) + unit;"
+  },
+  "baseline": {
+    "notices": 667,
+    "since": "#56"
   },
   "thirdparty": {
     "mod_questionnaire": {

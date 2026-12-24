@@ -76,6 +76,14 @@ interface learner_context {
     public function is_grade_hidden(int $cmid): bool;
 
     /**
+     * Whether the visible grade is locked, so that no new attempt changes it.
+     *
+     * @param int $cmid Course module id.
+     * @return bool
+     */
+    public function is_grade_locked(int $cmid): bool;
+
+    /**
      * Whether the visible grade reaches the pass grade, when the source decides it itself.
      *
      * @param int $cmid Course module id.

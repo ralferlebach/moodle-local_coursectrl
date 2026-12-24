@@ -338,7 +338,7 @@
                    id="coursectrl-shift-followdeps" value="{{#autoopen_following}}1{{/autoopen_following}}{{^autoopen_following}}0{{/autoopen_following}}">
             <div class="modal-body py-2">
               <p id="coursectrl-shift-target" class="small text-muted mb-2"></p>
-              <div class="d-flex flex-wrap gap-3 mb-2" style="max-width:25rem">
+              <div class="coursectrl-deltafields mb-2">
                 <div class="input-group input-group-sm" style="white-space:nowrap">
                   <input type="number" name="delta_days" id="coursectrl-shift-delta-days" aria-label="{{#str}}days{{/str}}"
                          class="form-control" style="width:4rem" value="0">
@@ -604,7 +604,7 @@
         </div>
         <div class="card-body py-2">
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-            <div class="d-flex gap-3" style="width:25rem">
+            <div class="coursectrl-deltafields">
               <div class="input-group input-group-sm" style="white-space:nowrap">
                 <input type="number" name="delta_days" id="coursectrl-textreview-delta-days" aria-label="{{#str}}days{{/str}}" class="form-control"
                        style="width:4rem" value="{{textreview_delta_days}}">

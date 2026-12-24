@@ -161,6 +161,9 @@ abstract class abstract_calendar_provider implements calendar_provider {
             $this->unanswered = true;
             return null;
         }
+        // Moodle loads the class on some pages only; a scheduled task on its own does not have it.
+        global $CFG;
+        require_once($CFG->libdir . '/filelib.php');
         $curl = new \curl();
         $curl->setopt([
             'CURLOPT_TIMEOUT' => $timeout,

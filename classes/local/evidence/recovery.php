@@ -70,7 +70,7 @@ final class recovery {
     /**
      * Assess recovery of one activity.
      *
-     * Order: nothing to recover, hidden result, no provider, closed window, running attempt, no rule known,
+     * Order: nothing to recover, hidden result, locked grade, no provider, closed window, running attempt, no rule known,
      * grade that later attempts cannot change, attempts used up, reopening by a teacher, waiting time.
      *
      * @param array $meta State meta (simulation_state_model::meta()).
@@ -80,6 +80,7 @@ final class recovery {
      * @param bool|null $gradepassed Whether the grade reaches the pass grade (null: no grade or pass grade).
      * @param array|null $facts Facts of the provider (recovery_facts::make()), null without provider.
      * @param string|null $source Class of the provider.
+     * @param bool $locked Whether the visible grade is locked in the gradebook.
      * @return array status, attempts_used, attempts_allowed, reopen, grade_method, opens, open_task, source
      */
     public static function assess(
@@ -89,7 +90,8 @@ final class recovery {
         bool $hidden,
         ?bool $gradepassed,
         ?array $facts,
-        ?string $source
+        ?string $source,
+        bool $locked = false
     ): array {
         $result = ['status' => self::UNKNOWN, 'attempts_used' => null, 'attempts_allowed' => null, 'reopen' => null,
             'grade_method' => null, 'opens' => null, 'open_task' => !empty($facts['open_task']), 'source' => null];
@@ -107,6 +109,11 @@ final class recovery {
             return $result;
         }
         $failed = $completionstate === 3 || ($grade !== null && !empty($meta['has_pass_grade']));
+        if ($locked && ($failed || !empty($meta['requires_pass']))) {
+            // The gradebook refuses a new grade until a teacher unlocks it.
+            $result['status'] = self::TEACHER_DEPENDENT;
+            return $result;
+        }
         if ($facts === null) {
             $result['status'] = $failed ? self::UNKNOWN : self::POSSIBLE;
             return $result;

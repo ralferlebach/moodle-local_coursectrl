@@ -402,6 +402,20 @@
     padding-left: calc(var(--bs-gutter-x) * 0.5);
 }
 
+/* Days, hours and minutes side by side; below each other only where three do not fit. */
+.coursectrl-deltafields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    max-width: 30rem;
+}
+
+.coursectrl-deltafields > .input-group {
+    flex: 1 1 8rem;
+    width: auto;
+    min-width: 8rem;
+}
+
 /* Input group addons (.input-group-append): removed in Bootstrap 5. */
 .path-local-coursectrl .input-group > .input-group-append {
     display: flex;

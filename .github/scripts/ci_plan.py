@@ -80,6 +80,12 @@ def main():
             if sha is not None and not re.fullmatch(r'[0-9a-f]{40}', sha):
                 fail(f'{name} on {branch}: "{sha}" is not a 40-character commit SHA')
 
+    # A test kind without a cell would drop out of the aggregate check unnoticed.
+    empty = [job for job in JOBS if job != 'release' and not plan.get(job)]
+    if empty:
+        fail(f'profile {profile} has no cell for: {", ".join(empty)}')
+    if next(iter(matrix.get('suites', {})), None) != family['component']:
+        fail('"suites" must start with the plugin itself')
     expected = [job for job in JOBS if plan.get(job)]
     if profile == 'full':
         expected.append('release')

@@ -80,6 +80,21 @@ Contract `learner_signal_provider`, callback `<component>_coursectrl_learner_sig
 * A milestone is dropped when another activity it needs is hidden, finally failed or can never be opened.
 * All activities are passed at once. A provider has to check its own capabilities, must not pass on hidden grades, and must not use clicks as evidence.
 
+### Knowledge from CAT, STACK and ALiSe (Learn Tip #5)
+
+Looked at in December 2026. No provider is included, because none of the systems can answer the question "does
+this learner need this activity?" yet. The contract is ready for it; the tests use a sample provider.
+
+| System | What exists | What is missing |
+|---|---|---|
+| `local_catquiz` (2026090553, commit 9e15399) | Ability and standard error per person, scale and context in `local_catquiz_personparams`, read by the internal method `catquiz::get_person_abilities()` | A read access with its own permission check for the learner, and a relation from a scale to the activities that train it |
+| `qtype_stack` (2026111800, commit 0197b14) | A question type; results are ordinary grades of Moodle's question engine. Web services only check input and the question library | A knowledge state. A grade that can still be improved already counts as `recovery_possible`; reading more into single answers would be a guess |
+| ALiSe | No published Moodle component with such an interface was found | Everything |
+
+`local_catquiz` is the nearest candidate: a function `local_catquiz_coursectrl_learner_signals()` there could turn
+a low ability into `learning_need` and the standard error into the confidence. It belongs in that plugin, because
+only it knows who may see an ability. Clicks and time spent are not used by any source.
+
 ## Reminders
 
 `reminders`, scheduled task `send_reminders` (every 10 minutes), message provider `deadline_reminder` (notification in Moodle on, email off by default; the learner changes that in Moodle).

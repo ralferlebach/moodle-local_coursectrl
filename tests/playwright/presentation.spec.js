@@ -22,8 +22,7 @@
  */
 
 const { test, expect } = require('@playwright/test');
-const { default: AxeBuilder } = require('@axe-core/playwright');
-const { loginAs, open, env, expectAccessible, setDark } = require('./helpers');
+const { loginAs, open, env, expectAccessible, setDark, shot, axe } = require('./helpers');
 
 const PAGES = [
   ['dashboard', 'index.php', ''],
@@ -65,7 +64,7 @@ async function visit(page, [, path, query], theme) {
  * @returns {Promise<string[]>}
  */
 async function findings(page) {
-  const { violations } = await new AxeBuilder({ page }).include(MAIN).analyze();
+  const { violations } = await axe(page, MAIN);
   return violations.filter((v) => ['serious', 'critical'].includes(v.impact)).flatMap((v) => v.nodes.map((node) => {
     const data = node.any[0]?.data;
     return `${v.id}: ${node.html.slice(0, 150)} ${data?.fgColor ? `${data.fgColor} on ${data.bgColor}` : ''}`;
@@ -74,7 +73,7 @@ async function findings(page) {
 
 for (const theme of THEMES) {
   for (const width of [320, 360, 768, 1280]) {
-    test(`${theme}, ${width} px: all pages fit and are accessible`, async ({ page }, testInfo) => {
+    test(`${theme}, ${width} px: all pages fit and are accessible`, async ({ page }) => {
       test.setTimeout(300000);
       await page.setViewportSize({ width, height: 900 });
       await loginAs(page, env('COURSECTRL_SHIFTTEACHER'), env('COURSECTRL_PASSWORD'));
@@ -107,7 +106,7 @@ for (const theme of THEMES) {
           }).map((el) => el.outerHTML.slice(0, 160)));
         expect.soft(covered, `${entry[0]} at ${width}: icons`).toEqual([]);
         expect.soft(await findings(page), `${entry[0]}: axe`).toEqual([]);
-        await testInfo.attach(`${theme}-${width}-${entry[0]}`, { body: await page.screenshot(), contentType: 'image/png' });
+        await shot(page, `${theme}-${width}-${entry[0]}`);
       }
     });
   }
@@ -157,7 +156,7 @@ for (const theme of THEMES) {
 }
 
 for (const [name, media, dark] of [['dark', { colorScheme: 'dark' }, true], ['high contrast', { forcedColors: 'active' }, false]]) {
-  test(`${name}: all pages stay readable`, async ({ page }, testInfo) => {
+  test(`${name}: all pages stay readable`, async ({ page }) => {
     test.setTimeout(200000);
     await page.emulateMedia(media);
     await loginAs(page, env('COURSECTRL_SHIFTTEACHER'), env('COURSECTRL_PASSWORD'));
@@ -167,7 +166,7 @@ for (const [name, media, dark] of [['dark', { colorScheme: 'dark' }, true], ['hi
         test.skip(!await setDark(page), 'Moodle itself is not readable with dark colours in this release');
       }
       expect.soft(await findings(page), `${entry[0]}: axe`).toEqual([]);
-      await testInfo.attach(`${name}-${entry[0]}`, { body: await page.screenshot(), contentType: 'image/png' });
+      await shot(page, `${name}-${entry[0]}`);
     }
   });
 }
@@ -261,7 +260,7 @@ test('with the keyboard from a calendar day to its dates', async ({ page }) => {
   await expect(page.locator(`#day-${key}`)).toBeInViewport();
 });
 
-test('after a shift the history explains its effect, on every screen and as a file', async ({ page }, testInfo) => {
+test('after a shift the history explains its effect, on every screen and as a file', async ({ page }) => {
   await loginAs(page, env('COURSECTRL_SHIFTTEACHER'), env('COURSECTRL_PASSWORD'));
   await visit(page, PAGES[4], 'boost');
   await page.locator('[data-region="local_coursectrl-days"] li', { hasText: 'Spring elapsed' })
@@ -283,7 +282,7 @@ test('after a shift the history explains its effect, on every screen and as a fi
     await page.setViewportSize({ width, height: 900 });
     expect(await findings(page), `${width} px`).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-    await testInfo.attach(`effect-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+    await shot(page, `effect-${width}`, { fullPage: true });
   }
   const download = page.waitForEvent('download');
   await report.getByRole('link', { name: 'Download as JSON' }).click();

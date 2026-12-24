@@ -150,7 +150,8 @@ final class activity_evidence_graph_service {
                 $context->is_grade_hidden($cmid),
                 $this->grade_passed($cmid, $state),
                 $facts[$cmid] ?? null,
-                $sources[$cm['modname']] ?? null
+                $sources[$cm['modname']] ?? null,
+                $context->is_grade_locked($cmid)
             );
         }
 

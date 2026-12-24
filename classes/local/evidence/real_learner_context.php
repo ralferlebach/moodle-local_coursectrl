@@ -55,6 +55,9 @@ final class real_learner_context implements learner_context {
     /** @var array<int, bool|null> cmid => pass grade reached, as core decides it. */
     private array $passed = [];
 
+    /** @var bool[] Course module id => visible grade is locked. */
+    private array $locked = [];
+
     /**
      * Constructor: loads everything once (stable time base, batched reads).
      *
@@ -97,6 +100,7 @@ final class real_learner_context implements learner_context {
             $fact = $facts[$info['gradeitemid']];
             $this->hiddengrades[$cmid] = $fact['status'] === grade_provider::UNDISCLOSED;
             $this->passed[$cmid] = $fact['passed'];
+            $this->locked[$cmid] = !empty($fact['locked']) && !$this->hiddengrades[$cmid];
             if ($fact['pct'] !== null) {
                 $cmgrades[$cmid] = round($fact['pct'], 5);
             }
@@ -178,6 +182,16 @@ final class real_learner_context implements learner_context {
      */
     public function is_grade_hidden(int $cmid): bool {
         return !empty($this->hiddengrades[$cmid]);
+    }
+
+    /**
+     * Visible grade that is locked; the lock of a hidden grade is not used, it would be a hint.
+     *
+     * @param int $cmid Course module id.
+     * @return bool
+     */
+    public function is_grade_locked(int $cmid): bool {
+        return !empty($this->locked[$cmid]);
     }
 
     /**

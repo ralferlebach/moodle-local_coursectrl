@@ -23,6 +23,8 @@ did not run.
 | Simulate a learner, several windows, course changed meanwhile, 500 activities | `simulation.spec.js`; `tests/local/simulation` |
 | Get from a finding to the activity, its settings and back | `navigation.spec.js` |
 | Use every page and dialog with the keyboard, on a phone, zoomed, in both themes | `presentation.spec.js` |
+| Hear the same with a real screen reader | `tests/screenreader` (Orca; NVDA workflow) |
+| Understand a finding of the deep analysis and solve it with its suggestion | `tests/output/finding_suggestions_test.php` |
 | German and English without mixture | `i18n.spec.js`, `navigation.spec.js`; `tests/ui_literals_test.php` |
 | Learner: next step, preferences, reminders, calendar | Playwright of `block_coursectrllearntip`; `tests/local/learner`, `tests/local/reminder` |
 
@@ -38,6 +40,14 @@ the adapters of assignment and quiz; attempts and deadlines of six modules are c
 Calendar providers: HTTP errors, timeout, unusable answers and the ban on requests during a page in
 `tests/local/contract/calendar_provider_response_test.php`; country, region, cache and "unknown" in
 `tests/local/calendar/institutional_calendar_test.php` and `tests/manager/calendar_manager_test.php`.
+
+## What the CI proves about itself
+
+* Every suite runs with its own configuration, one after the other; the counts come from the JUnit report. A required suite that is missing, empty or answers with the tests of another component fails the job (`.github/scripts/run_phpunit.sh`, list in `.github/ci-matrix.json`). Naming all suites in one `--testsuite` ran only the main one, because `moodle-plugin-ci` always passes the configuration of the main plugin.
+* `.github/scripts/selftest.sh` checks in every run that a missing suite, a skipped or cancelled job, an unreachable sibling and an invalid matrix end red.
+* In the cell with coverage, one line of the assignment and quiz adapters is broken on purpose; their suites have to turn red (`negative_probe.py`).
+* Every PHPUnit cell installs the state of `main`, upgrades it to the state under test and checks the database schema (`upgrade_check.sh`).
+* Artifacts of a green run: counts per suite, JUnit, environment (commits, versions, database), upgrade, probes, and from the browser stories screenshots, axe results as JSON and a trace.
 
 ## Proof that the tests can fail
 

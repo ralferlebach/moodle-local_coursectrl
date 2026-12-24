@@ -74,6 +74,8 @@ Developed with Moodle's Boost/Classic ecosystem in mind. Browser, accessibility 
 
 Submit defects or feature proposals at [GitHub Issues](https://github.com/ralferlebach/moodle-local_coursectrl/issues); contributions via [Pull requests](https://github.com/ralferlebach/moodle-local_coursectrl/pulls). Include Moodle version, PHP/DB combination, course/activity types, reproducible steps and sanitised logs.
 
+Report security problems as described in [SECURITY.md](SECURITY.md), not in a public issue. [CONTRIBUTING.md](CONTRIBUTING.md) says what a contribution needs; [docs/ci.md](docs/ci.md) describes the automated checks.
+
 ## Moodle release support
 
 `version.php` declares support for Moodle 4.5–5.3. Compatibility claims are conditional on successful integration testing; CI and release gates are tracked in [#40](https://github.com/ralferlebach/moodle-local_coursectrl/issues/40) and [#62](https://github.com/ralferlebach/moodle-local_coursectrl/issues/62).

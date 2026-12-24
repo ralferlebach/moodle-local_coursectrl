@@ -13,7 +13,7 @@ names what has to be there in each version.
 
 ## Upgrade
 
-An upgrade from 2026121000 to 2026122300 adds three tables for reminders and calendar subscriptions and one
+An upgrade from 2026121000 to release 1.3.0 adds three tables for reminders and calendar subscriptions and one
 nullable column for the effect of changes. Existing batches keep their state, can still be undone, and show
 no invented effect. Before a delivery this path runs on every version: a site with the published
 development state, a shifted course and both blocks, then the new code, Moodle's own schema check, and the
@@ -30,5 +30,7 @@ undo of the old batch with the new code.
   anything left would be listed.
 - Bootstrap: templates use the Bootstrap 5 names; `styles.css` supplies the ones Moodle 4.5 lacks. A
   browser story checks that every class exists in the theme.
+- `ci-logs/phpunit-suites.md` in the artifacts of every PHPUnit job names the count per suite and compares it with
+  the 667 deprecations PHPUnit 11 reported before.
 - Warnings that come from Moodle itself or from third-party modules are listed with their source in the
   delivery evidence and are not suppressed here.

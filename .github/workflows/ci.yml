@@ -138,7 +138,9 @@ jobs:
         if: ${{ always() }}
         run: |
           set -o pipefail
-          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12 /tmp
+          curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum --check
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
           shellcheck --version | head -2
           (cd plugin && /tmp/actionlint -color -shellcheck shellcheck) 2>&1 | tee ci-logs/actionlint.log
           shellcheck plugin/.github/scripts/*.sh 2>&1 | tee ci-logs/shellcheck.log
@@ -146,7 +148,7 @@ jobs:
         if: ${{ always() }}
         run: |
           rc=0
-          for f in .github/scripts/ci_plan.py .github/scripts/fetch_family.sh .github/scripts/run_phpunit.sh; do
+          for f in .github/scripts/ci_plan.py .github/scripts/fetch_family.sh .github/scripts/run_phpunit.sh .github/scripts/ci_complete.sh; do
             m=$(git -C plugin ls-files -s -- "$f" | cut -d' ' -f1)
             if [[ "$m" != "100644" ]]; then echo "::error::$f has mode $m; convention: 100644, called via interpreter"; rc=1; fi
           done
@@ -157,6 +159,9 @@ jobs:
       - name: JavaScript unit tests (shared contract vectors)
         if: ${{ always() }}
         run: set -o pipefail; node --test plugin/tests/js/*.test.js 2>&1 | tee ci-logs/jstests.log
+      - name: Self-test of the CI scripts (missing suite, skipped job, missing sibling)
+        if: ${{ always() }}
+        run: bash plugin/.github/scripts/selftest.sh plugin ci-logs
       - name: npm audit (Playwright tooling)
         if: ${{ always() }}
         run: set -o pipefail; (cd plugin/tests/playwright && npm audit --audit-level=high) 2>&1 | tee ci-logs/npm-audit.log
@@ -372,8 +377,15 @@ jobs:
         env:
           DB: ${{ matrix.database }}
           MOODLE_BRANCH: ${{ matrix.moodle }}
+      - name: Record the environment
+        run: bash plugin/.github/scripts/environment.sh moodle ci-logs/environment.txt
       - name: PHPUnit (plugin and every subplugin suite)
         run: bash plugin/.github/scripts/run_phpunit.sh "$COMPONENT" ${{ matrix.coverage && '--coverage' || '' }}
+      - name: Negative probe (a deliberate defect must turn its suite red)
+        if: ${{ matrix.coverage }}
+        run: python3 plugin/.github/scripts/negative_probe.py plugin moodle ci-logs
+      - name: Upgrade from the published state (main), schema check
+        run: bash plugin/.github/scripts/upgrade_check.sh plugin "$COMPONENT" local/coursectrl
       - name: Coverage floor
         if: ${{ matrix.coverage }}
         run: |
@@ -470,6 +482,8 @@ jobs:
         env:
           DB: ${{ matrix.database }}
           MOODLE_BRANCH: ${{ matrix.moodle }}
+      - name: Record the environment
+        run: bash plugin/.github/scripts/environment.sh moodle ci-logs/environment.txt
       - name: Behat (Chrome)
         run: set -o pipefail; moodle-plugin-ci behat --profile chrome --tags "@$COMPONENT&&~@broken" --dump 2>&1 | tee ci-logs/behat.log
       - name: Collect Behat failure dumps
@@ -564,21 +578,35 @@ jobs:
           done
           if [ "$code" != "200" ]; then echo "::error::Moodle not reachable (HTTP $code)"; tail -50 /tmp/moodle-server.log; exit 1; fi
           npm test
-      - name: Collect failed tests only
-        if: ${{ failure() }}
+      - name: Collect the reports
+        if: ${{ !cancelled() }}
         run: |
-          dest="$RUNNER_TEMP/playwright-failures"
+          dest="$GITHUB_WORKSPACE/ci-logs"
           mkdir -p "$dest"
-          find "$MOODLE_ROOT/local/coursectrl/tests/playwright/test-results" -name error-context.md -print0 2>/dev/null \
-            | while IFS= read -r -d '' ctx; do cp -a "$(dirname "$ctx")" "$dest/"; done
-          find "$dest" -name '*.webm' -delete
-          if [ -s /tmp/moodle-server.log ]; then gzip -c /tmp/moodle-server.log > "$dest/moodle-server.log.gz"; fi
-      - name: Upload playwright-failures-${{ matrix.moodle }}
+          bash plugin/.github/scripts/environment.sh moodle "$dest/environment.txt"
+          for part in results.json junit.xml axe screenshots; do
+            if [ -e "$MOODLE_ROOT/local/coursectrl/tests/playwright/reports/$part" ]; then
+              cp -a "$MOODLE_ROOT/local/coursectrl/tests/playwright/reports/$part" "$dest/"
+            else
+              echo "::error::browser report $part is missing"
+              exit 1
+            fi
+          done
+          # Traces: of failed stories, and of the one story that always records.
+          find "$MOODLE_ROOT/local/coursectrl/tests/playwright/test-results" -name trace.zip -print0 2>/dev/null \
+            | while IFS= read -r -d '' t; do
+                mkdir -p "$dest/traces"
+                cp "$t" "$dest/traces/$(basename "$(dirname "$t")").zip"
+              done
+      - name: Collect the server log of a failed run
         if: ${{ failure() }}
+        run: if [ -s /tmp/moodle-server.log ]; then mkdir -p ci-logs; gzip -c /tmp/moodle-server.log > ci-logs/moodle-server.log.gz; fi
+      - name: Upload playwright-${{ matrix.moodle }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
-          name: playwright-failures-${{ matrix.moodle }}
-          path: ${{ runner.temp }}/playwright-failures
+          name: playwright-${{ matrix.moodle }}
+          path: ci-logs
           retention-days: 7
           if-no-files-found: ignore
 
@@ -596,7 +624,7 @@ jobs:
         run: |
           git archive --format=tar HEAD | tar -t > /tmp/files.txt
           rc=0
-          for forbidden in '^\.github/' '^tools/' '^tests/playwright/' '^tests/performance/' '^makefile$' '^phpcs\.xml$' '^phpstan\.neon\.dist$' '^RELEASE-MANIFEST\.json$'; do
+          for forbidden in '^\.github/' '^tools/' '^tests/playwright/' '^tests/performance/' '^tests/screenreader/' '^makefile$' '^phpcs\.xml$' '^phpstan\.neon\.dist$' '^RELEASE-MANIFEST\.json$'; do
             if grep -E "$forbidden" /tmp/files.txt; then echo "::error::development file in the release: $forbidden"; rc=1; fi
           done
           for required in '^version\.php$' '^lang/en/'; do
@@ -612,19 +640,10 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: All jobs of the profile must have succeeded
         env:
           EXPECTED: ${{ needs.plan.outputs.expected }}
           PROFILE: ${{ needs.plan.outputs.profile }}
-        run: |
-          echo "profile: $PROFILE; expected: $EXPECTED"
-          rc=0
-          for entry in "plan=${{ needs.plan.result }}" "phplint=${{ needs.phplint.result }}" "static=${{ needs.static.result }}" "phpstan=${{ needs.phpstan.result }}" "phpunit=${{ needs.phpunit.result }}" "behat=${{ needs.behat.result }}" "playwright=${{ needs.playwright.result }}" "release=${{ needs.release.result }}"; do
-            name="${entry%%=*}"; result="${entry#*=}"
-            if [[ "$name" == "plan" ]] || [[ "$EXPECTED" == *"\"$name\""* ]]; then
-              if [[ "$result" != "success" ]]; then echo "::error::$name: $result"; rc=1; else echo "$name: success"; fi
-            else
-              if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then echo "::error::$name: $result"; rc=1; else echo "$name: $result (not in profile)"; fi
-            fi
-          done
-          exit "$rc"
+        run: bash .github/scripts/ci_complete.sh "$PROFILE" "$EXPECTED" "plan=${{ needs.plan.result }}" "phplint=${{ needs.phplint.result }}" "static=${{ needs.static.result }}" "phpstan=${{ needs.phpstan.result }}" "phpunit=${{ needs.phpunit.result }}" "behat=${{ needs.behat.result }}" "playwright=${{ needs.playwright.result }}" "release=${{ needs.release.result }}"

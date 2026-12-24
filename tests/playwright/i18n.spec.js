@@ -26,6 +26,9 @@ const fs = require('node:fs');
 const { test, expect } = require('@playwright/test');
 const { loginAs, open, env } = require('./helpers');
 
+// This file always records a trace, so that the CI artifact holds one also for a green run.
+test.use({ trace: 'on' });
+
 const pairs = JSON.parse(fs.readFileSync(env('COURSECTRL_LANGPAIRS'), 'utf8'));
 
 const pages = (course) => [

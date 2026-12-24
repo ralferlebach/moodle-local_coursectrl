@@ -1,0 +1,105 @@
+# NVDA on a real Windows runner (issue #49): what a person with this screen reader hears.
+#
+# Starts only by hand and is not part of "CI complete": a screen reader driven by a program sometimes
+# misses an event, so a red result needs a look at the report. The report is the artifact; the job fails
+# when an expected phrase was not spoken, it is never green without NVDA.
+name: Screen reader (NVDA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      moodle:
+        description: Moodle branch
+        type: choice
+        options: [MOODLE_503_STABLE, MOODLE_405_STABLE]
+        default: MOODLE_503_STABLE
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  nvda:
+    name: NVDA / ${{ inputs.moodle }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      MOODLE_BRANCH: ${{ inputs.moodle }}
+      MOODLE_WWWROOT: http://127.0.0.1:8000
+      PGPASSWORD: root
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          path: plugin
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2
+        with:
+          php-version: '8.3'
+          extensions: pgsql, gd, intl, zip, soap, mbstring, curl, xml, exif, sodium, fileinfo
+          ini-values: max_input_vars=5000
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: '24'
+      - name: Start the PostgreSQL of the runner
+        shell: pwsh
+        run: |
+          $service = Get-Service -Name 'postgresql*' | Select-Object -First 1
+          Set-Service -Name $service.Name -StartupType Manual
+          Start-Service -Name $service.Name
+          & "$env:PGBIN\createdb.exe" -U postgres -h 127.0.0.1 moodle
+      - name: Check out Moodle and the three plugins
+        run: |
+          git clone --depth 1 --branch "$MOODLE_BRANCH" https://github.com/moodle/moodle.git moodle
+          root=moodle
+          if [ -d moodle/public ]; then root=moodle/public; fi
+          echo "MOODLE_ROOT=$root" >> "$GITHUB_ENV"
+          cp -r plugin "$root/local/coursectrl"
+          for block in coursectrldates coursectrllearntip; do
+            git clone --depth 1 --branch development "https://github.com/ralferlebach/moodle-block_$block.git" "$root/blocks/$block"
+          done
+      - name: Install Moodle site
+        run: |
+          mkdir -p moodledata
+          php moodle/admin/cli/install.php --non-interactive --agree-license \
+            --dbtype=pgsql --dbhost=127.0.0.1 --dbname=moodle --dbuser=postgres --dbpass=root \
+            --wwwroot="$MOODLE_WWWROOT" --dataroot="$(cygpath -m "$PWD/moodledata")" --fullname=CI --shortname=CI \
+            --adminpass='Admin!23' --adminemail=ci@example.invalid
+      - name: Install the browser, NVDA and its driver
+        run: |
+          cd "$MOODLE_ROOT/local/coursectrl/tests/playwright"
+          npm ci
+          npx playwright install firefox
+          cd ../screenreader
+          npm install --no-save --no-package-lock @guidepup/guidepup@0.41.1
+          npx --yes @guidepup/setup@0.30.0
+      - name: Screen reader stories
+        run: |
+          seed() { php "$MOODLE_ROOT/$1/tests/playwright/seed.php" > seed.env && source seed.env; }
+          seed blocks/coursectrllearntip
+          export LEARNTIP_STUDENT="$COURSECTRL_STUDENT" LEARNTIP_PASSWORD="$COURSECTRL_PASSWORD"
+          seed blocks/coursectrldates
+          export DATES_TEACHER="$COURSECTRL_TEACHER" DATES_PASSWORD="$COURSECTRL_PASSWORD"
+          seed local/coursectrl
+          php -S 127.0.0.1:8000 -t "$MOODLE_ROOT" > server.log 2>&1 &
+          for _ in $(seq 1 40); do
+            if curl -fs -o /dev/null --max-time 20 http://127.0.0.1:8000/login/index.php; then break; fi
+            sleep 3
+          done
+          report="$(cygpath -m "$PWD/screenreader-nvda.md")"
+          cd "$MOODLE_ROOT/local/coursectrl/tests/screenreader"
+          PLAYWRIGHT_DIR="$(cygpath -m "$PWD/../playwright")" node stories.js "$report"
+      - name: Upload the report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: screenreader-nvda-${{ inputs.moodle }}
+          path: |
+            screenreader-nvda.md
+            server.log
+          retention-days: 30
+          if-no-files-found: error

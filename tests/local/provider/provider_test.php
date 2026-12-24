@@ -98,6 +98,9 @@ final class provider_test extends \advanced_testcase {
             'item hidden until later, pass required' => ['until', 1, 1],
             'item hidden, any grade completes' => ['item', 1, 0],
             'item hidden, no completion rule' => ['item', 0, 0],
+            'item hidden and locked, pass required' => ['item', 1, 1, 'item'],
+            'single grades hidden and locked, pass required' => ['grade', 1, 1, 'grade'],
+            'item hidden, single grades locked' => ['item', 1, 0, 'grade'],
         ];
     }
 
@@ -110,9 +113,10 @@ final class provider_test extends \advanced_testcase {
      * @param string $how Kind of hiding.
      * @param int $usegrade Completion by grade.
      * @param int $passgrade Completion by pass grade.
+     * @param string $lock What is locked: '', 'item' or 'grade'.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('hidden_provider')]
-    public function test_hidden_result_is_not_inferable(string $how, int $usegrade, int $passgrade): void {
+    public function test_hidden_result_is_not_inferable(string $how, int $usegrade, int $passgrade, string $lock = ''): void {
         $now = time();
         $gen = $this->getDataGenerator();
         $assign = $gen->create_module('assign', ['course' => $this->course->id, 'name' => 'Exam', 'grade' => 100,
@@ -154,6 +158,14 @@ final class provider_test extends \advanced_testcase {
             );
         }
         grade_regrade_final_grades($this->course->id);
+        if ($lock === 'item') {
+            // Core locks an item only without pending regrading, so after the grades are in.
+            $this->assertTrue($this->item('assign', (int) $assign->id)->set_locked(1));
+        } else if ($lock === 'grade') {
+            foreach ($users as $userid) {
+                $this->assertTrue(\grade_grade::fetch(['itemid' => $item->id, 'userid' => $userid])->set_locked(1));
+            }
+        }
 
         $pass = $this->answer($users['pass'], $now);
         $this->assertEquals($pass, $this->answer($users['fail'], $now));
@@ -163,7 +175,7 @@ final class provider_test extends \advanced_testcase {
         $this->assertStringNotContainsString('90', json_encode(array_column($pass[1]['activities'], 'grade')));
 
         // The fixture can tell the two apart: once published, the answers differ.
-        $item->set_hidden(0, true);
+        $this->item('assign', (int) $assign->id)->set_hidden(0, true);
         foreach ($users as $userid) {
             (new \completion_info($this->course))->update_state(
                 get_fast_modinfo($this->course)->get_cm($assign->cmid),
@@ -178,6 +190,93 @@ final class provider_test extends \advanced_testcase {
         }
         $this->assertSame('succeeded', $outcomes['pass']);
         $this->assertStringStartsWith('failed', $outcomes['fail']);
+    }
+
+    /**
+     * A locked grade is not a hidden one: the learner sees its value as in Moodle's own report. Only the
+     * advice changes, because no new attempt can change the grade; the lock itself is not reported.
+     *
+     * @dataProvider lock_provider
+     * @param string $lock What is locked.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lock_provider')]
+    public function test_locked_grade_stays_visible_and_ends_retries(string $lock): void {
+        $now = time();
+        $gen = $this->getDataGenerator();
+        $quiz = $gen->create_module('quiz', ['course' => $this->course->id, 'name' => 'Test', 'grade' => 10, 'gradepass' => 5,
+            'attempts' => 0, 'completion' => COMPLETION_TRACKING_AUTOMATIC, 'completionusegrade' => 1, 'completionpassgrade' => 1]);
+        $item = $this->item('quiz', (int) $quiz->id);
+        $item->gradepass = 5;
+        $item->update();
+        $users = [];
+        foreach (['pass' => 9, 'fail' => 2] as $label => $value) {
+            $users[$label] = (int) $gen->create_and_enrol($this->course, 'student')->id;
+            $grades = ['userid' => $users[$label], 'rawgrade' => $value];
+            grade_update('mod/quiz', $this->course->id, 'mod', 'quiz', $quiz->id, 0, $grades);
+        }
+        grade_regrade_final_grades($this->course->id);
+        $before = [];
+        foreach ($users as $label => $userid) {
+            $before[$label] = $this->locked_answer($userid, $now);
+        }
+        $this->assertSame('possible', $before['fail'][1][(int) $quiz->cmid]['recovery']['status']);
+
+        if ($lock === 'item') {
+            $this->assertTrue($this->item('quiz', (int) $quiz->id)->set_locked(1));
+        } else {
+            foreach ($users as $userid) {
+                $this->assertTrue(\grade_grade::fetch(['itemid' => $item->id, 'userid' => $userid])->set_locked(1));
+            }
+        }
+        // The gradebook refuses a better result now; that is why "try again" would be wrong advice.
+        $grades = ['userid' => $users['fail'], 'rawgrade' => 10];
+        grade_update('mod/quiz', $this->course->id, 'mod', 'quiz', $quiz->id, 0, $grades);
+        $api = grade_get_grades($this->course->id, 'mod', 'quiz', $quiz->id, array_values($users))->items[0];
+
+        foreach ($users as $label => $userid) {
+            $graph = $this->locked_answer($userid, $now)[1];
+            $this->assertEquals($label === 'pass' ? 9 : 2, (float) $api->grades[$userid]->grade);
+            $activity = $graph[(int) $quiz->cmid];
+            $old = $before[$label][1][(int) $quiz->cmid];
+            $this->assertEquals($old['grade'], $activity['grade'], $label);
+            $this->assertSame($label === 'pass' ? 'not_needed' : 'teacher_dependent', $activity['recovery']['status']);
+            $this->assertStringNotContainsStringIgnoringCase('locked', json_encode($activity));
+        }
+        $this->assertEquals($before['pass'][1], $this->locked_answer($users['pass'], $now)[1]);
+
+        // Nobody else learns of the grade, and a teacher who unlocks it opens the way again.
+        $other = (int) $gen->create_and_enrol($this->course, 'student')->id;
+        $this->assertNull($this->locked_answer($other, $now)[1][(int) $quiz->cmid]['grade']['grade_pct'] ?? null);
+        if ($lock === 'item') {
+            $this->item('quiz', (int) $quiz->id)->set_locked(0);
+        } else {
+            \grade_grade::fetch(['itemid' => $item->id, 'userid' => $users['fail']])->set_locked(0);
+        }
+        $this->assertSame(
+            'possible',
+            $this->locked_answer($users['fail'], $now)[1][(int) $quiz->cmid]['recovery']['status']
+        );
+    }
+
+    /**
+     * The learner API and the graph by course module.
+     *
+     * @param int $userid Learner.
+     * @param int $now Time base.
+     * @return array
+     */
+    private function locked_answer(int $userid, int $now): array {
+        [$overview, $graph] = $this->answer($userid, $now);
+        return [$overview, array_column($graph['activities'], null, 'cmid')];
+    }
+
+    /**
+     * What can be locked.
+     *
+     * @return array
+     */
+    public static function lock_provider(): array {
+        return ['grade item' => ['item'], 'single grades' => ['grade']];
     }
 
     /**
@@ -228,7 +327,7 @@ final class provider_test extends \advanced_testcase {
             $label = $mod . ' ' . $number;
             if ($final === null) {
                 $this->assertNull($value, $label);
-                $this->assertSame(['status' => 'none', 'pct' => null, 'passed' => null], $fact, $label);
+                $this->assertSame(['status' => 'none', 'pct' => null, 'passed' => null, 'locked' => false], $fact, $label);
                 continue;
             }
             $this->assertEqualsWithDelta($final, (float) $value, 0.00001, $label);

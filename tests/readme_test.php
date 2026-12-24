@@ -33,6 +33,9 @@ namespace local_coursectrl;
 final class readme_test extends \basic_testcase {
     /**
      * The release line and the declared dependencies match version.php.
+     *
+     * The build number of the plugin itself is not repeated in the README: it changes with every
+     * delivery, and raising it in version.php alone must not break the build.
      */
     public function test_readme_matches_version_php(): void {
         $plugin = new \stdClass();
@@ -40,7 +43,7 @@ final class readme_test extends \basic_testcase {
         $readme = file_get_contents(__DIR__ . '/../README.md');
         $tick = chr(96);
         $this->assertStringContainsString(
-            '**Release:** ' . $tick . $plugin->release . $tick . ' (' . $tick . $plugin->version . $tick . ')',
+            '**Release:** ' . $tick . $plugin->release . $tick,
             $readme,
             'README.md must state the release of version.php'
         );

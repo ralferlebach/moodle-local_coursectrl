@@ -2,7 +2,7 @@
 
 All notable changes to `local_coursectrl` are documented here.
 
-## [1.3.0] – Evidence graph, learner services, CI without pins (2026122300)
+## [1.3.0] – Evidence graph, learner services, CI without pins
 
 ### Added
 - Every change and every undo shows its effect: what became reachable or unreachable, findings,
@@ -19,6 +19,8 @@ All notable changes to `local_coursectrl` are documented here.
   day, goals from competencies, badges as milestones, interface for signals of other plugins (#58).
 
 ### Changed
+- README and changelog name the release only; the build number stands in `version.php` alone, so raising it no
+  longer fails the README test.
 - CI: notices and deprecations in the PHPUnit summary fail the job; Moodle 5.2 and later no longer turn
   them into failures themselves.
 - All dialogs share one behaviour: named, focus inside, Escape, focus back (`amd/src/dialog.js`, #49).

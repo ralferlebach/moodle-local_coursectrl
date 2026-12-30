@@ -280,6 +280,13 @@ final class learner_service {
                 $value = (int) $facts['deadline'];
             } else if ($signal === 'short_step') {
                 $value = (int) ceil($node['time']['limit'] / MINSECS);
+            } else if ($signal === 'learning_need') {
+                // The strongest need gives the name; 1 when it is certain.
+                $needs = self::of_type($signals, $signal);
+                $strength = fn (array $need): array => [$need['confidence'] === 'high', $need['value']];
+                usort($needs, fn ($a, $b) => $strength($b) <=> $strength($a));
+                $value = (int) ($needs[0]['confidence'] === 'high');
+                $labels = [$needs[0]['label']];
             }
             $reasons[] = ['code' => self::REASONS[$signal], 'value' => $value, 'label' => $labels[0] ?? ''];
         }

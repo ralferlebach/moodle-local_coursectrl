@@ -27,14 +27,20 @@ namespace local_coursectrl\local\learner;
 use local_coursectrl\local\contract\learner_signal_provider;
 use local_coursectrl\local\error_policy;
 use local_coursectrl\local\learner\signals\badge_signals;
+use local_coursectrl\local\learner\signals\catquiz_signals;
 use local_coursectrl\local\learner\signals\competency_signals;
+use local_coursectrl\local\learner\signals\question_signals;
 
 /**
  * One faulty or missing provider never costs the learner the tip.
  */
 final class signal_collector {
     /** @var string[] Providers of this plugin: setting value => class. */
-    public const OWN = ['competency' => competency_signals::class, 'badge' => badge_signals::class];
+    public const OWN = ['competency' => competency_signals::class, 'badge' => badge_signals::class,
+        'questions' => question_signals::class, 'catquiz' => catquiz_signals::class];
+
+    /** @var string[] Sources that draw on results of single learners: only after the site has switched them on. */
+    public const OPT_IN = ['questions', 'catquiz'];
 
     /** @var string[]|null Provider classes, null = as configured. */
     private ?array $classes;
@@ -58,7 +64,9 @@ final class signal_collector {
             return $this->classes;
         }
         $setting = get_config('local_coursectrl', 'learnersignals');
-        $enabled = $setting === false ? array_merge(array_keys(self::OWN), ['plugins']) : explode(',', (string) $setting);
+        $enabled = $setting === false
+            ? array_merge(array_diff(array_keys(self::OWN), self::OPT_IN), ['plugins'])
+            : explode(',', (string) $setting);
         $classes = array_values(array_intersect_key(self::OWN, array_flip($enabled)));
         if (in_array('plugins', $enabled, true)) {
             foreach (get_plugins_with_function('coursectrl_learner_signals') as $plugins) {

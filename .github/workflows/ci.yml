@@ -50,6 +50,7 @@ jobs:
       phpunit: ${{ steps.plan.outputs.phpunit }}
       behat: ${{ steps.plan.outputs.behat }}
       playwright: ${{ steps.plan.outputs.playwright }}
+      siblings: ${{ steps.siblings.outputs.refs }}
     steps:
       - name: Check out plugin
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -61,6 +62,11 @@ jobs:
           REF: ${{ github.ref }}
           BASE: ${{ github.base_ref }}
           REQUESTED: ${{ inputs.profile || 'auto' }}
+      - name: Newest commits of the siblings, the same for every job of this run
+        id: siblings
+        run: |
+          refs=$(bash .github/scripts/fetch_family.sh . --resolve)
+          echo "refs=$refs" | tee -a "$GITHUB_OUTPUT"
 
   phplint:
     name: PHP syntax / PHP ${{ matrix.php }}
@@ -180,6 +186,7 @@ jobs:
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins" --siblings-only
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Install Moodle and plugin (no test init)
         id: install
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
@@ -288,6 +295,7 @@ jobs:
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Install Moodle, plugin and dependencies (no test init)
         run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins" --no-init
         env:
@@ -372,6 +380,7 @@ jobs:
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Install Moodle, plugin and dependencies
         run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins"
         env:
@@ -477,6 +486,7 @@ jobs:
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Install Moodle, plugin and dependencies
         run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins"
         env:
@@ -540,6 +550,8 @@ jobs:
         run: git clone --depth 1 --branch "$MOODLE_BRANCH" https://github.com/moodle/moodle.git moodle
       - name: Fetch siblings (development; main only if development is missing)
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" extra-plugins --siblings-only
+        env:
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Copy plugin and siblings into Moodle
         run: |
           root=moodle
@@ -635,7 +647,8 @@ jobs:
   ci-complete:
     # Stable aggregate check: fails on any failed or cancelled job and on a job of the profile
     # that was skipped. Whether it is required for merging is a repository setting (not set here).
-    name: CI complete
+    # The full profile has its own name: the rule for main must not be content with the "dev" run of the same commit.
+    name: ${{ needs.plan.outputs.profile == 'full' && 'CI complete (full)' || 'CI complete' }}
     needs: [plan, phplint, static, phpstan, phpunit, behat, playwright, release]
     if: ${{ always() }}
     runs-on: ubuntu-24.04

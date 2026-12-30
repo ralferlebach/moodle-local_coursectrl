@@ -72,7 +72,7 @@ Only the learner can read and change them, on `mylearning.php` or through the fo
 
 ## Signals
 
-Contract `learner_signal_provider`, callback `<component>_coursectrl_learner_signals()` in `lib.php`. Included: competencies of the course as goals, course badges as milestones. Setting *Additional signals* switches each source off.
+Contract `learner_signal_provider`, callback `<component>_coursectrl_learner_signals()` in `lib.php`. Included: competencies of the course as goals, course badges as milestones, and two optional sources for the learning state (below). Setting *Additional signals* switches each source off.
 
 * Types: `goal_relevance` (label, goal id), `learning_need` (0 to 1, confidence), `milestone` (label, further activities needed).
 * Signals are checked: unknown types, foreign activities and malformed values are dropped, labels become plain text.
@@ -80,20 +80,25 @@ Contract `learner_signal_provider`, callback `<component>_coursectrl_learner_sig
 * A milestone is dropped when another activity it needs is hidden, finally failed or can never be opened.
 * All activities are passed at once. A provider has to check its own capabilities, must not pass on hidden grades, and must not use clicks as evidence.
 
-### Knowledge from CAT, STACK and ALiSe (Learn Tip #5)
+### Knowledge from quizzes, STACK and CATQuiz (Learn Tip #5)
 
-Looked at in December 2026. No provider is included, because none of the systems can answer the question "does
-this learner need this activity?" yet. The contract is ready for it; the tests use a sample provider.
+Two sources, **off until the site switches them on** (setting *Additional signals*). Both need a decision of the teacher: which activity trains which topic. It is made with **tags**; nothing is guessed from names, clicks or time spent.
 
-| System | What exists | What is missing |
+| | Own answers in quizzes | Adaptive tests of CATQuiz |
 |---|---|---|
-| `local_catquiz` (2026090553, commit 9e15399) | Ability and standard error per person, scale and context in `local_catquiz_personparams`, read by the internal method `catquiz::get_person_abilities()` | A read access with its own permission check for the learner, and a relation from a scale to the activities that train it |
-| `qtype_stack` (2026111800, commit 0197b14) | A question type; results are ordinary grades of Moodle's question engine. Web services only check input and the question library | A knowledge state. A grade that can still be improved already counts as `recovery_possible`; reading more into single answers would be a guess |
-| ALiSe | No published Moodle component with such an interface was found | Everything |
+| Source | last finished attempt of every quiz of the course; automatically or manually graded answers of any question type, e.g. `qtype_stack` | results per scale of the last finished test in the course (`local_catquiz\local\result`, from 1.2.0) |
+| Topic | question and activity have the same tag | the activity has the name of the scale as tag |
+| Need when | the share of points is below 60 % even at the upper end of the 90 % Wilson interval, at least 3 answers | ability plus one standard error is below the threshold (setting, default 0) |
+| Certain when | at least 8 answers | the same holds for 1.645 standard errors (90 %) |
+| Left out | hidden quizzes and grades, reviews that do not show whether an answer is right, previews, running attempts, ungraded answers | hidden tests; scales CATQuiz marks as hidden, not reported or too imprecise; results without a standard error |
 
-`local_catquiz` is the nearest candidate: a function `local_catquiz_coursectrl_learner_signals()` there could turn
-a low ability into `learning_need` and the standard error into the confidence. It belongs in that plugin, because
-only it knows who may see an ability. Clicks and time spent are not used by any source.
+* A certain need weighs up to 150 points, an uncertain one half. The learner reads "fits your current level" or "may fit your current level" and the topic, never a value.
+* Learners get tips from their own results only, computed when the page is built and not stored. There is no view for teachers.
+* The quiz the answers come from is not suggested as practice; it can still appear as "try again".
+* The limits are decisions, not findings. They have not been validated with learners.
+* **ALiSe** has no interface of its own. Its questions count when they are answered in a quiz of the same Moodle course and carry tags. Results that arrive from another Moodle through LTI are a single grade without topics and cannot be used.
+
+Checked in December 2026 on Moodle 4.5 with the real plugins: `local_catquiz` 1.2.0 (commit 9e15399; it supports only Moodle 4.5) and `qtype_stack` (commit 0197b14) with Maxima. CATQuiz is not installed in the CI; the tests there check the rules and that a missing plugin changes nothing.
 
 ## Reminders
 
@@ -123,8 +128,8 @@ only it knows who may see an ability. Clicks and time spent are not used by any 
 | Someone else revokes or reads feeds | every query is bound to the learner |
 | Caches | `Cache-Control: private, no-store` |
 
-Not included: a connection to the Google Calendar interface (free/busy, writing entries) and reminders by external assistants. They need an external service, consent and a confirmed interface. The page says so and names the import or subscription as the way that works without them.
+Not included: a connection to the Google Calendar interface (free/busy, writing entries), dropped by decision of the owner on 30 December 2026, and reminders by external assistants. They need an external service, consent and a confirmed interface. The page says so and names the import or subscription as the way that works without them.
 
 ## Tests
 
-`tests/local/learner/recommendation_test.php`, `tests/local/learner/learner_service_test.php`, `tests/local/calendar/institutional_calendar_test.php`, `tests/local/reminder/reminder_test.php`; in Learn Tip `tests/matrix_test.php` and the Playwright stories.
+`tests/local/learner/recommendation_test.php`, `tests/local/learner/knowledge_signals_test.php`, `tests/local/learner/learner_service_test.php`, `tests/local/calendar/institutional_calendar_test.php`, `tests/local/reminder/reminder_test.php`; in Learn Tip `tests/matrix_test.php` and the Playwright stories.

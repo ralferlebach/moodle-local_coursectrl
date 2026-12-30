@@ -96,7 +96,8 @@ class get_my_recommendations extends external_api {
             'reasons' => new external_multiple_structure(new external_single_structure([
                 'code' => new external_value(PARAM_ALPHANUMEXT, 'retry | due_soon | criterion | goal | learning_need | unlocks'
                     . ' | short_step | milestone | next_in_course'),
-                'value' => new external_value(PARAM_INT, 'Deadline, number of activities or minutes, depending on the code'),
+                'value' => new external_value(PARAM_INT, 'Deadline, number of activities, minutes, or 1 for a certain'
+                    . ' learning need, depending on the code'),
                 'label' => new external_value(PARAM_TEXT, 'Name of the goal, badge or unlocked activity'),
             ]), 'At most two reasons, the strongest first'),
             'deadline' => new external_value(PARAM_INT, 'Next deadline', VALUE_OPTIONAL),

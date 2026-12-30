@@ -129,6 +129,16 @@ check green 'siblings: development is used' siblings_from "file://$work/git/both
 check green 'siblings: main only without development' siblings_from "file://$work/git/onlymain" ' main '
 check red 'siblings: neither branch exists' siblings_from "file://$work/git/neither" .
 check red 'siblings: repository unreachable' siblings_from "file://$work/git/missing" .
+# The plan resolved a commit; a newer one pushed during the run must not reach the later jobs.
+fresh
+siblings_from "file://$work/git/both" ' development ' > /dev/null
+first=$(git -C "$work/git/both" rev-parse development)
+SIBLING_REFS=$(cd "$run" && bash plugin/.github/scripts/fetch_family.sh plugin --resolve)
+git -C "$work/git/both" config uploadpack.allowAnySHA1InWant true
+git -C "$work/git/both" -c user.name=t -c user.email=t@example.invalid commit --quiet --allow-empty -m newer
+export SIBLING_REFS
+check green 'siblings: one commit for the whole run' siblings_from "file://$work/git/both" " $first "
+unset SIBLING_REFS
 
 # plan <jq filter on the matrix>
 plan() {

@@ -287,8 +287,18 @@ if ($hassiteconfig) {
         [
             'competency' => get_string('settings_learnersignals_competency', 'local_coursectrl'),
             'badge' => get_string('settings_learnersignals_badge', 'local_coursectrl'),
+            'questions' => get_string('settings_learnersignals_questions', 'local_coursectrl'),
+            'catquiz' => get_string('settings_learnersignals_catquiz', 'local_coursectrl'),
             'plugins' => get_string('settings_learnersignals_plugins', 'local_coursectrl'),
         ]
+    ));
+
+    $settings->add(new admin_setting_configtext(
+        'local_coursectrl/catquizthreshold',
+        get_string('settings_catquizthreshold', 'local_coursectrl'),
+        get_string('settings_catquizthreshold_desc', 'local_coursectrl'),
+        '0',
+        PARAM_FLOAT
     ));
 
     $settings->add(new admin_setting_configtext(

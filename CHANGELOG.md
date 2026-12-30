@@ -5,6 +5,9 @@ All notable changes to `local_coursectrl` are documented here.
 ## [1.3.0] – Evidence graph, learner services, CI without pins
 
 ### Added
+- Two optional sources for the learning state in tips, off by default: own answers in quizzes (for example
+  STACK) and results of adaptive tests of CATQuiz, assigned to activities by tags, with their uncertainty
+  (Learn Tip #5, `docs/learner-services.md`). New setting for the threshold of CATQuiz.
 - Stories with a real screen reader (Orca) in `tests/screenreader`, a workflow for NVDA on Windows (#49, #64).
 - Tests that carry out the suggestions of the deep analysis on a realistic course (#71).
 - `SECURITY.md`, `CONTRIBUTING.md` (#77).
@@ -22,6 +25,8 @@ All notable changes to `local_coursectrl` are documented here.
   day, goals from competencies, badges as milestones, interface for signals of other plugins (#58).
 
 ### Changed
+- CI: all jobs of a run use the same commits of the sibling plugins; the full run is named "CI complete (full)",
+  and `.github/ruleset-main.json` is a rule for `main` that the owner can import.
 - CI: every PHPUnit suite runs with its own configuration and its tests are counted from the JUnit report; a
   missing, empty or foreign suite fails the job. The suites of the assignment and quiz adapters had been
   named but not run (#45). Upgrade from `main`, schema check and deliberate defects

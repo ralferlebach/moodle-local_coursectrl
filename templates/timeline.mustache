@@ -109,7 +109,7 @@
             data-label-show="{{#str}}cal_show, local_coursectrl{{/str}}"
             data-label-hide="{{#str}}cal_hide, local_coursectrl{{/str}}"
             data-courseid="{{courseid}}">
-      <i class="fa fa-calendar fa-fw"></i>
+      <i class="fa fa-calendar fa-fw" aria-hidden="true"></i>
       <span data-cal-label>
         {{#showcalendar}}{{#str}} cal_hide, local_coursectrl {{/str}}{{/showcalendar}}
         {{^showcalendar}}{{#str}} cal_show, local_coursectrl {{/str}}{{/showcalendar}}
@@ -212,12 +212,12 @@
             <button type="button" class="btn btn-sm btn-outline-secondary p-1 lh-1 ccwf-tl-btn"
                     data-action="shift-slot" data-timestamp="{{timekey}}"
                     title="{{#str}} timeline_action_shift_slot, local_coursectrl {{/str}}">
-              <i class="fa fa-calendar-day fa-sm"></i> </button>
+              <i class="fa fa-calendar-day fa-sm" aria-hidden="true"></i> </button>
             {{! Shift following activities (all after this date) }}
             <button type="button" class="btn btn-sm btn-outline-secondary p-1 lh-1 ccwf-tl-btn"
                     data-action="shift-following" data-timestamp="{{timekey}}"
                     title="{{#str}} shift_following, local_coursectrl {{/str}}">
-              <i class="fa fa-calendar-days fa-sm"></i>
+              <i class="fa fa-calendar-days fa-sm" aria-hidden="true"></i>
             </button>
           </span>
         </div>
@@ -240,14 +240,14 @@
                       data-source="{{source}}" data-field="{{fieldkey}}"
                       data-timestamp="{{timestamp}}"
                       title="{{#str}} shift_single, local_coursectrl {{/str}}">
-                <i class="fa fa-calendar-day fa-sm"></i> </button>
+                <i class="fa fa-calendar-day fa-sm" aria-hidden="true"></i> </button>
               {{#deletable}}
               <button type="button" class="btn btn-sm btn-outline-danger p-1 lh-1 ccwf-tl-btn"
                       data-action="delete-entry" data-cmid="{{cmid}}"
                       data-source="{{source}}" data-field="{{fieldkey}}"
                       data-name="{{name}}"
                       title="{{#str}} timeline_action_delete_entry, local_coursectrl {{/str}}">
-                <i class="fa fa-times fa-sm"></i>
+                <i class="fa fa-times fa-sm" aria-hidden="true"></i>
               </button>
               {{/deletable}}
             </span>
@@ -271,6 +271,7 @@
        style="{{#autoopen}}display:block{{/autoopen}}{{^autoopen}}display:none{{/autoopen}}" aria-hidden="{{#autoopen}}false{{/autoopen}}{{^autoopen}}true{{/autoopen}}"
        data-label-config="{{#str}} timeline_shift_heading, local_coursectrl {{/str}}"
        data-label-preview="{{#str}} preview_title, local_coursectrl {{/str}}"
+       data-label-result="{{#str}} result_title, local_coursectrl {{/str}}"
        data-label-textreview="{{#str}} tab_textreview, local_coursectrl {{/str}}"
        data-label-scantext="{{#str}} shift_scan_text, local_coursectrl {{/str}}"
        data-lbl-close="{{#str}} shift_lbl_close, local_coursectrl {{/str}}"
@@ -476,7 +477,7 @@
     {{! Workflow-Hinweis: Textprüfung ist Teil des Terminverschiebe-Workflows }}
     {{#textreview_from_shift}}
     <div class="alert alert-success d-flex align-items-start gap-2 mb-3">
-      <i class="fa fa-check-circle mt-1 flex-shrink-0"></i>
+      <i class="fa fa-check-circle mt-1 flex-shrink-0" aria-hidden="true"></i>
       <div>
         <strong>{{#str}} shift_done, local_coursectrl {{/str}}</strong>
         <p class="mb-0 small">{{#str}} textreview_workflow_hint, local_coursectrl {{/str}}</p>
@@ -495,7 +496,7 @@
       {{! Kollisionswarnungen }}
       {{#textreview_hascollisions}}
       <div class="alert alert-warning mb-3">
-        <i class="fa fa-exclamation-triangle"></i>
+        <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
         <strong>{{#str}} textreview_collision_warning, local_coursectrl {{/str}}</strong>
         <ul class="mb-0 mt-1 small">
           {{#textreview_collisions}}
@@ -572,7 +573,7 @@
                           data-match="{{matchedtext}}"
                           data-after="{{contextafter}}"
                           title="{{#str}} textreview_col_textstelle, local_coursectrl {{/str}}">
-                    <i class="fa fa-info-circle"></i>
+                    <i class="fa fa-info-circle" aria-hidden="true"></i>
                   </button>
                   <span class="coursectrl-ctx-long text-muted d-none">
                     …{{contextbefore}}<strong>{{matchedtext}}</strong>{{contextafter}}…

@@ -103,7 +103,7 @@
             data-label-show="{{#str}}cal_show, local_coursectrl{{/str}}"
             data-label-hide="{{#str}}cal_hide, local_coursectrl{{/str}}"
             data-courseid="{{courseid}}">
-      <i class="fa fa-calendar fa-fw"></i>
+      <i class="fa fa-calendar fa-fw" aria-hidden="true"></i>
       <span data-cal-label>
         {{#showcalendar}}{{#str}}cal_hide, local_coursectrl{{/str}}{{/showcalendar}}
         {{^showcalendar}}{{#str}}cal_show, local_coursectrl{{/str}}{{/showcalendar}}
@@ -147,17 +147,17 @@
     <div class="d-flex gap-2 flex-wrap mb-2">
       {{#haserrors}}
       <span class="badge cc-badge-danger py-2 px-3">
-        ❗ {{errorcount}} {{#str}}dashboard_errors_title, local_coursectrl{{/str}}
+        ❗ {{#str}}dashboard_errors_title, local_coursectrl{{/str}}: {{errorcount}}
       </span>
       {{/haserrors}}
       {{#haswarnings}}
       <span class="badge cc-badge-warning py-2 px-3">
-        ⚠️ {{warningcount}} {{#str}}dashboard_warnings_title, local_coursectrl{{/str}}
+        ⚠️ {{#str}}dashboard_warnings_title, local_coursectrl{{/str}}: {{warningcount}}
       </span>
       {{/haswarnings}}
       {{#hasnotices}}
       <span class="badge cc-badge-info py-2 px-3">
-        ℹ️ {{noticecount}} {{#str}}dashboard_hints_title, local_coursectrl{{/str}}
+        ℹ️ {{#str}}dashboard_hints_title, local_coursectrl{{/str}}: {{noticecount}}
       </span>
       {{/hasnotices}}
     </div>
@@ -234,11 +234,11 @@
     </div>
     <div class="d-flex gap-2 flex-wrap">
       <a href="{{checksurl}}" class="btn btn-sm btn-outline-danger">
-        <i class="fa fa-search fa-fw me-1"></i>
+        <i class="fa fa-search fa-fw me-1" aria-hidden="true"></i>
         {{#str}}dashboard_problems_btn, local_coursectrl{{/str}}
       </a>
       <a href="{{deepanalysisurl}}" class="btn btn-sm btn-outline-secondary">
-        <i class="fa fa-microscope fa-fw me-1"></i>
+        <i class="fa fa-microscope fa-fw me-1" aria-hidden="true"></i>
         {{#str}}dashboard_deepanalysis_btn, local_coursectrl{{/str}}
       </a>
     </div>
@@ -250,7 +250,7 @@
     <div class="col-md-6">
       <div class="card h-100">
         <div class="card-header py-2 fw-semibold small">
-          <i class="fa fa-calendar-day fa-fw me-1"></i>
+          <i class="fa fa-calendar-day fa-fw me-1" aria-hidden="true"></i>
           {{#str}}dashboard_upcoming_title, local_coursectrl{{/str}}
         </div>
         {{#hasupcomingdates}}
@@ -276,7 +276,7 @@
         {{/hasupcomingdates}}
         <div class="card-footer py-2">
           <a href="{{timelineurl}}&amp;tab=timeline" class="btn btn-sm btn-outline-primary">
-            <i class="fa fa-calendar-week fa-fw me-1"></i>
+            <i class="fa fa-calendar-week fa-fw me-1" aria-hidden="true"></i>
             {{#str}}dashboard_timeline_btn, local_coursectrl{{/str}}
           </a>
         </div>
@@ -285,7 +285,7 @@
     <div class="col-md-6">
       <div class="card h-100">
         <div class="card-header py-2 fw-semibold small">
-          <i class="fa fa-file-alt fa-fw me-1"></i>
+          <i class="fa fa-file-alt fa-fw me-1" aria-hidden="true"></i>
           {{#str}}dashboard_texthits_title, local_coursectrl{{/str}}
         </div>
         {{#hastexthits}}
@@ -316,7 +316,7 @@
         <div class="px-2 small" data-region="local_coursectrl-texthits-status" role="status"></div>
         <div class="card-footer py-2">
           <a href="{{textreviewurl}}" class="btn btn-sm btn-outline-primary">
-            <i class="fa fa-pen fa-fw me-1"></i>
+            <i class="fa fa-pen fa-fw me-1" aria-hidden="true"></i>
             {{#str}}dashboard_textreview_btn, local_coursectrl{{/str}}
           </a>
         </div>
@@ -329,7 +329,7 @@
   <hr class="my-3">
   {{#isinventoryadmin}}
   <p class="text-muted small mb-2">
-    <i class="fa fa-info-circle me-1"></i>
+    <i class="fa fa-info-circle me-1" aria-hidden="true"></i>
     {{#str}}dashboard_inventory_admin_note, local_coursectrl{{/str}}
   </p>
   {{/isinventoryadmin}}

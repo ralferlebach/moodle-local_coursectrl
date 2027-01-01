@@ -192,8 +192,7 @@ class impact_page implements renderable, templatable {
         if (in_array($field, ['visible', 'completion', 'restriction', 'gradepass', 'criteria'], true)) {
             return get_string('impact_field_' . $field, 'local_coursectrl');
         }
-        $label = preg_match('/^(availability_[a-z]+)_\d+$/', $field, $match)
-            ? field_label_resolver::resolve($match[1], '', 'cm') : field_label_resolver::resolve($field, $modname);
+        $label = field_label_resolver::resolve($field, $modname);
         return $item['facet'] === 'deadline' ? get_string('impact_facet_deadline', 'local_coursectrl', $label) : $label;
     }
 

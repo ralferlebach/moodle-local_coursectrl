@@ -264,7 +264,7 @@
     white-space: nowrap;
 }
 
-.local_coursectrl_toolbar .form-check-input {
+.local_coursectrl_toolbar .form-check .form-check-input {
     float: none;
     position: static;
     margin: 0;

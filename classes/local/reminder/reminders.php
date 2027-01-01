@@ -30,9 +30,10 @@ use local_coursectrl\local\learner\time_preferences;
 /**
  * One reminder per learner and activity, only when the learner asks for it.
  *
- * States: active (planned), sent, done (activity finished, no message), gone (activity or access lost,
- * or no deadline any more). A deadline that moves later makes a sent reminder active again; one
- * that moves earlier changes the planned time. The message is sent at most once per deadline.
+ * States: active (planned), sent, failed (Moodle did not take the message, e.g. because it is switched off),
+ * done (activity finished, no message), gone (activity or access lost, or no deadline any more). A deadline
+ * that moves later makes a sent or failed reminder active again; one that moves earlier changes the planned
+ * time. The message is sent at most once per deadline.
  */
 class reminders {
     /** @var string Table. */
@@ -43,6 +44,9 @@ class reminders {
 
     /** @var string Sent for the current deadline. */
     public const SENT = 'sent';
+
+    /** @var string Moodle did not take the message, also not when it was tried again. */
+    public const FAILED = 'failed';
 
     /** @var string The activity is finished. */
     public const DONE = 'done';
@@ -182,8 +186,10 @@ class reminders {
         $numbers = ['checked' => 0, 'sent' => 0, 'failed' => 0];
         $records = $DB->get_records_select(
             self::TABLE,
-            '(status = :active AND (timeplanned <= :now OR timechecked < :stale)) OR (status = :sent AND timechecked = 0)',
-            ['active' => self::ACTIVE, 'sent' => self::SENT, 'now' => $now, 'stale' => $now - DAYSECS],
+            '(status = :active AND (timeplanned <= :now OR timechecked < :stale))
+                OR (status IN (:sent, :failed) AND timechecked = 0)',
+            ['active' => self::ACTIVE, 'sent' => self::SENT, 'failed' => self::FAILED, 'now' => $now,
+                'stale' => $now - DAYSECS],
             'timeplanned, id',
             '*',
             0,
@@ -326,8 +332,10 @@ class reminders {
         } finally {
             force_current_language($language);
         }
-        if (!$sent && $record->attempts < self::MAX_ATTEMPTS) {
-            $DB->set_field(self::TABLE, 'status', self::ACTIVE, ['id' => $record->id]);
+        if (!$sent) {
+            // Never called "sent": the learner should know that this channel did not work.
+            $status = $record->attempts < self::MAX_ATTEMPTS ? self::ACTIVE : self::FAILED;
+            $DB->update_record(self::TABLE, (object) ['id' => $record->id, 'status' => $status, 'timesent' => 0]);
         }
         return $sent;
     }

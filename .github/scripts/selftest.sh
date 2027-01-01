@@ -152,6 +152,18 @@ check red 'plan: unknown Moodle version' plan '.profiles.dev.phpunit[0].moodle =
 check red 'plan: two cells collect coverage' plan '.profiles.dev.phpunit[].coverage = true'
 check red 'plan: a test kind is left out' plan '.profiles.dev.phpunit = []'
 
+# Coveralls needs the paths of the repository; a report without this plugin must not pass.
+# coverage <file in the report> <expected path>
+coverage() {
+  printf '<?xml version="1.0"?>\n<coverage generated="1"><project><file name="%s">%s</file></project></coverage>\n' \
+    "/ci/moodle/public$1" '<line num="1" type="stmt" count="1"/><metrics statements="1" coveredstatements="1"/>' > "$work/clover.xml"
+  php "$repo/tools/coverage_gate.php" "$work/clover.xml" 50 "$work/own.xml" && grep -q "<file name=\"$2\">" "$work/own.xml"
+}
+case "$component" in local_*) place="/local/${component#*_}" ;; *) place="/blocks/${component#*_}" ;; esac
+check green 'coverage: paths as in the repository' coverage "$place/classes/a.php" classes/a.php
+check red 'coverage: only files of other plugins' coverage /mod/quiz/lib.php lib.php
+check red 'coverage: only test files' coverage "$place/tests/a_test.php" tests/a_test.php
+
 # A defect in the JavaScript must turn its unit tests red.
 if [[ -d "$repo/tests/js" ]]; then
   fresh

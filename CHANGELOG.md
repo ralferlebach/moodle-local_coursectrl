@@ -25,6 +25,17 @@ All notable changes to `local_coursectrl` are documented here.
   day, goals from competencies, badges as milestones, interface for signals of other plugins (#58).
 
 ### Changed
+- The sources for the learning state read all quizzes, or all main scales, at once: the number of queries does not
+  depend on how many there are any more. The same holds for the links of activities (Learn Tip #5).
+- Found while walking through all pages by hand (#54): a suggestion of the consistency check showed a placeholder
+  instead of the name; the history showed states in English only and fields with their technical names; the main
+  table of the simulation has the magnifier and the cog, too; after a shift the dialog is titled as the result and
+  keeps the focus; a checkbox no longer touches the button next to it; numbers read correctly for one and many;
+  controls that are only an icon have a name for screen readers.
+- A reminder Moodle did not take, for example because notifications are switched off, is shown as "could not be
+  sent" after three tries; before, the page said "sent" (#60, Learn Tip #10).
+- CI: the coverage report for Coveralls names files as in the repository; before, the paths of the Moodle tree in the
+  CI were sent, so no source could be shown. The rule for `main` also asks for a branch that contains the current `main`.
 - CI: all jobs of a run use the same commits of the sibling plugins; the full run is named "CI complete (full)",
   and `.github/ruleset-main.json` is a rule for `main` that the owner can import.
 - CI: every PHPUnit suite runs with its own configuration and its tests are counted from the JUnit report; a

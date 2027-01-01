@@ -27,6 +27,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\navigation\activity_links;
 use renderable;
 use renderer_base;
@@ -209,10 +210,11 @@ class history_page implements renderable, templatable {
                         'hascmname'  => !empty($cmname),
                         'component'  => (string) $bitem->component,
                         'status'     => (string) $bitem->status,
+                        'statuslabel' => get_string('itemstatus_' . $bitem->status, 'local_coursectrl'),
                         'issuccess'  => $bitem->status === \local_coursectrl\local\persistent\batch_item::STATUS_SUCCESS,
                         'isskipped'  => $bitem->status === \local_coursectrl\local\persistent\batch_item::STATUS_SKIPPED,
                         'iserror'    => $bitem->status === \local_coursectrl\local\persistent\batch_item::STATUS_ERROR,
-                        'changed'    => array_map(fn($f) => ['field' => $f], $changed),
+                        'changed'    => array_map(fn($f) => ['field' => self::field_label((string) $f, $modname)], $changed),
                         'haschanged' => !empty($changed),
                     ];
                 }
@@ -249,6 +251,7 @@ class history_page implements renderable, templatable {
                     'actionlabel'      => get_string('action_' . $batch->action, 'local_coursectrl', null, true)
                         ?: (string) $batch->action,
                     'status'           => $status,
+                    'statuslabel'      => get_string('status_' . $status, 'local_coursectrl'),
                     'status_pending'   => $status === \local_coursectrl\local\persistent\batch::STATUS_PENDING,
                     'status_executed'  => $status === \local_coursectrl\local\persistent\batch::STATUS_EXECUTED,
                     'status_failed'    => $status === \local_coursectrl\local\persistent\batch::STATUS_FAILED,
@@ -313,6 +316,18 @@ class history_page implements renderable, templatable {
                 ['courseid' => $this->courseid]
             ))->out(false),
         ];
+    }
+
+    /**
+     * Name of a changed field, the same as on the page about the effect of the change.
+     *
+     * @param string $field Field as stored.
+     * @param string $modname Module type, '' when the activity is gone.
+     * @return string
+     */
+    private static function field_label(string $field, string $modname): string {
+        return get_string_manager()->string_exists('impact_field_' . $field, 'local_coursectrl')
+            ? get_string('impact_field_' . $field, 'local_coursectrl') : field_label_resolver::resolve($field, $modname);
     }
 
     /**

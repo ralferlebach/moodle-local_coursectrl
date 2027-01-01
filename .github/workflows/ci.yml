@@ -402,17 +402,19 @@ jobs:
           # find the test fixtures of tool packages (pdepend ships clover.xml files).
           report="$GITHUB_WORKSPACE/coverage.xml"
           if [[ ! -s "$report" ]]; then echo "::error::no Clover report at $report"; exit 1; fi
-          php plugin/tools/coverage_gate.php "$report" 50 | tee ci-logs/coverage.log
-          echo "COVERAGE_REPORT=$report" >> "$GITHUB_ENV"
+          php plugin/tools/coverage_gate.php "$report" 50 coverage-repository.xml | tee ci-logs/coverage.log
+          # Coveralls finds the sources by the paths of the repository, seen from the working directory.
+          for entry in plugin/classes plugin/lib.php plugin/block_*.php; do
+            if [ -e "$entry" ]; then ln -s "$entry" "$(basename "$entry")"; fi
+          done
       - name: Upload coverage to Coveralls (report; needs the repository enabled on coveralls.io)
         if: ${{ matrix.coverage }}
         id: coveralls
         continue-on-error: true
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329  # v2
         with:
-          file: ${{ env.COVERAGE_REPORT }}
+          file: coverage-repository.xml
           format: clover
-          base-path: moodle/local/coursectrl
       - name: Record the Coveralls status
         if: ${{ matrix.coverage }}
         run: |

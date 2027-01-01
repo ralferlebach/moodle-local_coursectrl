@@ -215,6 +215,158 @@ final class knowledge_signals_test extends \advanced_testcase {
     }
 
     /**
+     * Whether the answers may be used follows the closing time that applies to this learner, exactly as in the quiz.
+     */
+    public function test_closing_time_of_the_learner(): void {
+        global $DB;
+        $quiz = $this->quiz('forces', 4);
+        $this->attempt($quiz, 0, 4);
+        // The review shows what was right only after the quiz is closed.
+        $DB->set_field('quiz', 'reviewcorrectness', \mod_quiz\question\display_options::AFTER_CLOSE, ['id' => $quiz->id]);
+        $gen = $this->getDataGenerator();
+        $me = (int) $this->student->id;
+        $groups = [];
+        for ($i = 0; $i < 3; $i++) {
+            $groups[] = (int) $gen->create_group(['courseid' => $this->course->id])->id;
+        }
+        groups_add_member($groups[0], $me);
+        groups_add_member($groups[1], $me);
+        $other = (int) $gen->create_and_enrol($this->course, 'student')->id;
+        [$past, $future] = [time() - HOURSECS, time() + HOURSECS];
+        // Closing time of the quiz, overrides as [who, closing time], shown or not.
+        $cases = [
+            'open without end' => [0, [], false],
+            'closed' => [$past, [], true],
+            'longer for me' => [$past, [['userid', $me, $future]], false],
+            'shorter for me' => [$future, [['userid', $me, $past]], true],
+            'longer for somebody else' => [$past, [['userid', $other, $future], ['groupid', $groups[2], $future]], true],
+            'latest of my groups' => [$future, [['groupid', $groups[0], $past], ['groupid', $groups[1], $future]], false],
+            'all my groups closed' => [$future, [['groupid', $groups[0], $past], ['groupid', $groups[1], $past]], true],
+            'a group without end' => [$past, [['groupid', $groups[0], $past], ['groupid', $groups[1], 0]], false],
+            'mine before that of the group' => [$future, [['groupid', $groups[0], $future], ['userid', $me, $past]], true],
+            'override of something else' => [$past, [['userid', $me, null]], true],
+        ];
+        foreach ($cases as $name => [$close, $overrides, $shown]) {
+            $DB->set_field('quiz', 'timeclose', $close, ['id' => $quiz->id]);
+            $DB->delete_records('quiz_overrides', ['quiz' => $quiz->id]);
+            foreach ($overrides as [$field, $id, $time]) {
+                $DB->insert_record('quiz_overrides', (object) ['quiz' => $quiz->id, $field => $id, 'timeclose' => $time]);
+            }
+            $core = quiz_update_effective_access($DB->get_record('quiz', ['id' => $quiz->id]), $me);
+            $this->assertSame($shown, $core->timeclose && $core->timeclose <= time(), "Core: $name");
+            $this->assertSame($shown ? ['forces'] : [], array_keys($this->needs()), $name);
+        }
+    }
+
+    /**
+     * A grade hidden for one learner says nothing to this learner; others are not affected.
+     */
+    public function test_grade_hidden_for_one_learner(): void {
+        $quiz = $this->quiz('forces', 4);
+        $this->attempt($quiz, 0, 4);
+        $item = \grade_item::fetch(['itemmodule' => 'quiz', 'iteminstance' => $quiz->id, 'courseid' => $this->course->id]);
+        $me = $this->student;
+        $this->student = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $this->setUser($this->student);
+        $this->attempt($quiz, 0, 4);
+        $grade = \grade_grade::fetch(['itemid' => $item->id, 'userid' => $me->id]);
+        foreach ([1 => [], time() + HOURSECS => [], time() - HOURSECS => ['forces'], 0 => ['forces']] as $hidden => $expected) {
+            $grade->set_hidden($hidden);
+            $this->assertSame(['forces'], array_keys($this->needs()));
+            [$other, $this->student] = [$this->student, $me];
+            $this->assertSame($expected, array_keys($this->needs()), "Hidden: $hidden");
+            $this->student = $other;
+        }
+    }
+
+    /**
+     * Reads of a source, and of the whole overview with this source, once caches are warm.
+     *
+     * @param string $source Setting value of the source.
+     * @return int[] Reads of the source, reads of the overview.
+     */
+    private function reads(string $source): array {
+        global $DB;
+        set_config('learnersignals', $source, 'local_coursectrl');
+        $class = signal_collector::OWN[$source];
+        [$course, $user] = [(int) $this->course->id, (int) $this->student->id];
+        $cmids = array_map('intval', array_keys(get_fast_modinfo($course, $user)->get_cms()));
+        $runs = [
+            fn () => (new $class())->get_signals($course, $user, $cmids, time()),
+            fn () => (new learner_service())->get_overview($course, $user),
+        ];
+        $reads = [];
+        foreach ($runs as $run) {
+            $run();
+            $before = $DB->perf_get_reads();
+            $this->assertNotEmpty($run());
+            $reads[] = $DB->perf_get_reads() - $before;
+        }
+        return $reads;
+    }
+
+    /**
+     * More quizzes, each with an attempt, overrides and a grade, cost no further queries (Learn Tip #5, B1.6).
+     */
+    public function test_queries_do_not_grow_with_the_quizzes(): void {
+        global $DB;
+        $group = (int) $this->getDataGenerator()->create_group(['courseid' => $this->course->id])->id;
+        groups_add_member($group, $this->student->id);
+        $reads = [];
+        $made = 0;
+        foreach ([1, 10, 30] as $number) {
+            for (; $made < $number; $made++) {
+                $quiz = $this->quiz('forces', 3);
+                $this->attempt($quiz, 0, 3);
+                $DB->insert_record('quiz_overrides', (object) ['quiz' => $quiz->id, 'groupid' => $group, 'timeclose' => 0]);
+            }
+            $reads[$number] = $this->reads('questions');
+            $this->assertSame(['forces' => ['Forces', 1.0, $number === 1 ? 'low' : 'high']], $this->needs());
+        }
+        $this->assertSame($reads[1], $reads[10]);
+        $this->assertSame($reads[1], $reads[30]);
+        $this->assertLessThanOrEqual(10, $reads[30][0]);
+    }
+
+    /**
+     * The same for main scales of CATQuiz, when it is installed.
+     */
+    public function test_queries_do_not_grow_with_the_main_scales(): void {
+        global $DB;
+        if (!catquiz_signals::is_available()) {
+            $this->assertSame([], $this->needs(catquiz_signals::class));
+            return;
+        }
+        $this->setAdminUser();
+        $scale = fn (string $name, int $parent): int => (int) $DB->insert_record('local_catquiz_catscales', (object) [
+            'name' => $name, 'parentid' => $parent, 'timecreated' => time(), 'timemodified' => time()]);
+        [$reads, $made] = [[], 0];
+        foreach ([1, 10, 30] as $number) {
+            $this->setAdminUser();
+            for (; $made < $number; $made++) {
+                $root = $scale("Main $made", 0);
+                $test = $this->getDataGenerator()->create_module('adaptivequiz', ['course' => $this->course->id,
+                    'highestlevel' => 5, 'lowestlevel' => 1, 'startinglevel' => 2, 'minimumquestions' => 1,
+                    'maximumquestions' => 2, 'standarderror' => 5]);
+                $id = $DB->insert_record('local_catquiz_attempts', (object) ['userid' => $this->student->id,
+                    'courseid' => $this->course->id, 'scaleid' => $root, 'attemptid' => $made + 1,
+                    'component' => 'mod_adaptivequiz', 'instanceid' => $test->id, 'status' => 0, 'endtime' => time() - 100,
+                    'timecreated' => time(), 'timemodified' => time()]);
+                $DB->insert_record('local_catquiz_attemptscale', (object) ['catattemptid' => $id,
+                    'userid' => $this->student->id, 'catscaleid' => $scale('Forces', $root), 'score' => -1.5,
+                    'standarderror' => 0.4, 'n' => 10, 'fraction' => 0.4, 'isprimary' => 1, 'isvalid' => 1,
+                    'resultsource' => 'current', 'validationstatus' => '', 'timecreated' => time()]);
+            }
+            $this->setUser($this->student);
+            $reads[$number] = $this->reads('catquiz');
+            $this->assertSame(['forces' => ['Forces', 0.82, 'high']], $this->needs(catquiz_signals::class));
+        }
+        $this->assertSame($reads[1], $reads[10]);
+        $this->assertSame($reads[1], $reads[30]);
+        $this->assertLessThanOrEqual(6, $reads[30][0]);
+    }
+
+    /**
      * Both sources stay off until the site switches them on; a certain need is named as such in the tip.
      */
     public function test_opt_in_and_reason(): void {

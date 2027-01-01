@@ -25,6 +25,7 @@
 namespace local_coursectrl\local\learner\signals;
 
 use local_coursectrl\local\contract\learner_signal_provider;
+use local_coursectrl\local\contract\recovery_facts;
 
 /**
  * Answers in the last finished attempt of every quiz of the course, grouped by the tags of the questions.
@@ -144,19 +145,57 @@ final class question_signals implements learner_signal_provider {
                 $last[(int) $row->quiz] = $row;
             }
         }
+        // Everything below is read once for all quizzes: more quizzes cost no further queries.
+        $quizids = array_keys($last);
+        $quizzes = $quizids ? $DB->get_records_list('quiz', 'id', $quizids) : [];
+        $overrides = recovery_facts::overrides('quiz_overrides', 'quiz', $quizids, $courseid, $userid);
+        $hidden = $this->hidden_grades($courseid, $userid, $quizids);
         $usages = [];
         foreach ($last as $quizid => $attempt) {
-            $quiz = quiz_update_effective_access($DB->get_record('quiz', ['id' => $quizid], '*', MUST_EXIST), $userid);
+            $quiz = $quizzes[$quizid];
+            // The review depends on whether the quiz is closed for this learner, as in quiz_update_effective_access().
+            $quiz->timeclose = recovery_facts::effective($overrides[$quizid] ?? [], 'timeclose', (int) $quiz->timeclose);
             $options = \mod_quiz\question\display_options::make_from_quiz($quiz, quiz_attempt_state($quiz, $attempt));
-            $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'quiz', 'iteminstance' => $quizid,
-                'itemnumber' => 0, 'courseid' => $courseid]);
-            $grade = $item ? $item->get_grade($userid, false) : null;
-            $hidden = $item && ($item->is_hidden() || ($grade && $grade->is_hidden()));
-            if ($options->attempt && $options->correctness && !$hidden) {
+            if ($options->attempt && $options->correctness && !isset($hidden[$quizid])) {
                 $usages[(int) $attempt->uniqueid] = (int) $attempt->cmid;
             }
         }
         return $usages;
+    }
+
+    /**
+     * Quizzes whose grade is hidden from the learner, for everyone or for this learner only.
+     *
+     * @param int $courseid Course.
+     * @param int $userid Learner.
+     * @param int[] $quizids Quizzes.
+     * @return true[] Quiz id => true.
+     */
+    private function hidden_grades(int $courseid, int $userid, array $quizids): array {
+        global $DB;
+        $items = $quizids ? \grade_item::fetch_all(['itemtype' => 'mod', 'itemmodule' => 'quiz', 'itemnumber' => 0,
+            'courseid' => $courseid]) : [];
+        $items = array_filter($items ?: [], fn ($item) => in_array((int) $item->iteminstance, $quizids, true));
+        if (!$items) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_keys($items), SQL_PARAMS_NAMED);
+        $grades = $DB->get_records_select(
+            'grade_grades',
+            "userid = :userid AND itemid $insql",
+            $params + ['userid' => $userid],
+            '',
+            'itemid, hidden'
+        );
+        $hidden = [];
+        foreach ($items as $id => $item) {
+            // As grade_grade::is_hidden(): 1 = hidden, a time = hidden until then.
+            $own = (int) ($grades[$id]->hidden ?? 0);
+            if ($item->is_hidden() || $own === 1 || $own > time()) {
+                $hidden[(int) $item->iteminstance] = true;
+            }
+        }
+        return $hidden;
     }
 
     /**

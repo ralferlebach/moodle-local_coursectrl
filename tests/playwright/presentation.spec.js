@@ -271,7 +271,11 @@ test('after a shift the history explains its effect, on every screen and as a fi
   const executed = page.waitForResponse((r) => r.url().includes('/local/coursectrl/shift.php'));
   await dialog.locator('[data-ccwf-step="2"] [data-ccwf-action="execute"]').click();
   await executed;
+  // The dialog says that this is the result now, and the focus is still in it.
+  await expect(dialog.locator('[data-ccwf-title]')).toHaveText('Execution result');
+  await expect(dialog.locator('[data-ccwf-title]')).toBeFocused();
   await visit(page, PAGES[7], 'boost');
+  await expect(page.locator('[data-region="local_coursectrl-history"]')).toContainText('Executed');
   await page.locator('[data-region="local_coursectrl-history-impact"]').first().click();
   const report = page.locator('[data-region="local_coursectrl-impact"]');
   const row = report.locator('tr', { hasText: 'Spring elapsed' }).first();

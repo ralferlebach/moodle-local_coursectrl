@@ -466,7 +466,7 @@ define(['core/templates', 'local_coursectrl/dialog'], function(Templates, Dialog
                 '<span class="badge bg-light text-dark border small">' + fieldNames.length + '</span>' +
                 '<button type="button" class="btn btn-link btn-sm p-0 ms-1 ccwf-preview-toggle"' +
                 ' data-target="' + detailId + '" title="' + escHtml(lbl.lblShowFields || '') + '">' +
-                '<i class="fa fa-info-circle"></i></button>' +
+                '<i class="fa fa-info-circle" aria-hidden="true"></i></button>' +
                 '</div>' +
                 '<div id="' + detailId + '" class="ccwf-preview-detail d-none mt-1">' +
                 fieldBadges +
@@ -650,7 +650,7 @@ define(['core/templates', 'local_coursectrl/dialog'], function(Templates, Dialog
                 '<button type="button" class="btn btn-link btn-sm p-0 ms-1 ccwf-ctx-btn"' +
                 ' data-before="' + beforeFull + '" data-match="' + matched + '" data-after="' + afterFull + '"' +
                 ' title="' + escHtml(lbl.lblFullContext || '') + '">' +
-                '<i class="fa fa-info-circle"></i></button>' +
+                '<i class="fa fa-info-circle" aria-hidden="true"></i></button>' +
                 '<span class="ccwf-ctx-long text-muted d-none">' +
                 '\u2026' + beforeFull +
                 (replacementDisplay
@@ -1067,6 +1067,8 @@ define(['core/templates', 'local_coursectrl/dialog'], function(Templates, Dialog
                             '</div>';
                         Templates.replaceNodeContents(previewBody, spinnerHtml, '');
                     }
+                    // The button is disabled now: keep the focus in the dialog.
+                    Dialog.changed(modal);
 
                     // Closure vars so the flat promise chain can share state across .then() calls.
                     var shiftResult = null;
@@ -1090,8 +1092,8 @@ define(['core/templates', 'local_coursectrl/dialog'], function(Templates, Dialog
                             var shiftedfields = s.fieldcount || s.success;
                             var shiftedacts = s.success;
                             successHtml =
-                                '<div class="alert alert-success py-2 mb-2 small">' +
-                                '<i class="fa fa-check-circle mr-1"></i>' +
+                                '<div class="alert alert-success py-2 mb-2 small" role="status">' +
+                                '<i class="fa fa-check-circle mr-1" aria-hidden="true"></i>' +
                                 '<strong>' + shiftedfields + '</strong> ' +
                                 escHtml(lbl.msgShifted) +
                                 ' <span class="text-muted">(' + shiftedacts + ' ' + escHtml(lbl.lblActivities) + ')</span>' +
@@ -1126,6 +1128,8 @@ define(['core/templates', 'local_coursectrl/dialog'], function(Templates, Dialog
                                         }
                                     });
                                 }
+                                setTitle(modal.getAttribute('data-label-result') || '');
+                                Dialog.changed(modal);
                                 return null;
                             }
 

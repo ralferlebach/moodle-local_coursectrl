@@ -95,6 +95,7 @@ Two sources, **off until the site switches them on** (setting *Additional signal
 * A certain need weighs up to 150 points, an uncertain one half. The learner reads "fits your current level" or "may fit your current level" and the topic, never a value.
 * Learners get tips from their own results only, computed when the page is built and not stored. There is no view for teachers.
 * The quiz the answers come from is not suggested as practice; it can still appear as "try again".
+* All quizzes, or all main scales, are read together. On Moodle 4.5 the quiz source needs 10 queries and the CATQuiz source 4, for 1, 10 or 30 of them (`test_queries_do_not_grow_with_the_quizzes`, `…_main_scales`). Closing times with overrides count as in `quiz_update_effective_access()`.
 * The limits are decisions, not findings. They have not been validated with learners.
 * **ALiSe** has no interface of its own. Its questions count when they are answered in a quiz of the same Moodle course and carry tags. Results that arrive from another Moodle through LTI are a single grade without topics and cannot be used.
 
@@ -105,7 +106,7 @@ Checked in December 2026 on Moodle 4.5 with the real plugins: `local_catquiz` 1.
 `reminders`, scheduled task `send_reminders` (every 10 minutes), message provider `deadline_reminder` (notification in Moodle on, email off by default; the learner changes that in Moodle).
 
 * Only after the learner chose an activity and a lead time (setting, default 24 and 3 hours, or an own number of hours up to 14 days).
-* Once per deadline. The state is stored before sending: after a crash a message is lost rather than sent twice. A failed delivery is repeated up to three times.
+* Once per deadline. The state is stored before sending: after a crash a message is lost rather than sent twice. When Moodle does not take the message (for example, notifications of this kind are switched off for the site), it is tried three times; then the page says that it could not be sent, and Learn Tip offers the reminder again. A new date starts over. Calendar file and subscription do not depend on this.
 * A moved deadline, an override or an extension moves the reminder, also when it was sent already. Changes are noticed through calendar events of the modules, at the latest after a day.
 * Finished, hidden, deleted, unenrolled: no message.
 * Quiet hours: shortly before they begin; if they have begun already, at their end; if the deadline comes first, at the wanted time.
@@ -128,7 +129,7 @@ Checked in December 2026 on Moodle 4.5 with the real plugins: `local_catquiz` 1.
 | Someone else revokes or reads feeds | every query is bound to the learner |
 | Caches | `Cache-Control: private, no-store` |
 
-Not included: a connection to the Google Calendar interface (free/busy, writing entries), dropped by decision of the owner on 30 December 2026, and reminders by external assistants. They need an external service, consent and a confirmed interface. The page says so and names the import or subscription as the way that works without them.
+Not included: a connection to the Google Calendar interface (free/busy, writing entries), dropped by decision of the owner on 30 December 2026 ([#60](https://github.com/ralferlebach/moodle-local_coursectrl/issues/60)), and reminders by external assistants. They need an external service, consent and a confirmed interface. The page says so and names the import or subscription as the way that works without them.
 
 ## Tests
 

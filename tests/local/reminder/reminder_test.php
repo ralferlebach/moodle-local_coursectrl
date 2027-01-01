@@ -316,6 +316,40 @@ final class reminder_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
+     * Notifications switched off by the site: three tries, then an honest state. The calendar does not depend on them,
+     * and a new date is a new chance.
+     */
+    public function test_channel_not_available(): void {
+        global $PAGE;
+        $this->prepare();
+        $now = self::berlin('2027-03-09 20:00');
+        $token = $this->act('feedcreate', ['selection' => 'reminders'])['token'];
+        $this->act('remind', ['cmid' => $this->quiz, 'hours' => 24]);
+        set_config('local_coursectrl_deadline_reminder_disable', 1, 'message');
+        foreach ([1, 2, 3] as $try) {
+            $this->assertSame(reminders::ACTIVE, $this->reminder()->status, "Before try $try");
+            $this->assertSame(['checked' => 1, 'sent' => 0, 'failed' => 1], (new reminders())->process($now + $try * 600));
+        }
+        $this->assertSame([reminders::FAILED, 0], [$this->reminder()->status, (int) $this->reminder()->timesent]);
+        $this->assertSame(['checked' => 0, 'sent' => 0, 'failed' => 0], (new reminders())->process($now + HOURSECS));
+        $entry = current(self::parse((new calendar_feed())->serve($token, $now + HOURSECS)));
+        $this->assertSame(['CONFIRMED', '-PT1440M'], [$entry['STATUS'], $entry['ALARM-TRIGGER']]);
+
+        $this->setUser($this->student);
+        $page = new learner_page((int) $this->course->id, (int) $this->student->id, '', null, $now + HOURSECS);
+        $state = $page->export_for_template($PAGE->get_renderer('core'))['reminders'][0]['state'];
+        $this->assertStringContainsString('could not be sent', $state);
+        $this->setAdminUser();
+
+        // Switched on again; the deadline moves, so the reminder is planned again and arrives.
+        unset_config('local_coursectrl_deadline_reminder_disable', 'message');
+        $this->move_deadline(self::berlin('2027-03-20 20:00'));
+        $this->assertCount(0, $this->run_at('2027-03-10 10:00'));
+        $this->assertCount(1, $this->run_at('2027-03-19 20:00'));
+        $this->assertSame(reminders::SENT, $this->reminder()->status);
+    }
+
+    /**
      * Parse a calendar file into entries: unfolded, unescaped only where needed.
      *
      * @param string $ics File.

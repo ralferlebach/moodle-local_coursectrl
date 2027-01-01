@@ -84,8 +84,8 @@
     <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
       <div class="d-flex gap-2 flex-wrap">
         {{#errorcount}}<span class="badge cc-badge-danger py-2 px-3">❗ {{errorcount}} {{#str}} checks_badge_error, local_coursectrl {{/str}}</span>{{/errorcount}}
-        {{#warningcount}}<span class="badge cc-badge-warning py-2 px-3">⚠️ {{warningcount}} {{#str}} checks_badge_warning, local_coursectrl {{/str}}</span>{{/warningcount}}
-        {{#noticecount}}<span class="badge cc-badge-info py-2 px-3">ℹ️ {{noticecount}} {{#str}} checks_badge_notice, local_coursectrl {{/str}}</span>{{/noticecount}}
+        {{#warningcount}}<span class="badge cc-badge-warning py-2 px-3">⚠️ {{#str}} checks_badge_warning, local_coursectrl {{/str}}: {{warningcount}}</span>{{/warningcount}}
+        {{#noticecount}}<span class="badge cc-badge-info py-2 px-3">ℹ️ {{#str}} checks_badge_notice, local_coursectrl {{/str}}: {{noticecount}}</span>{{/noticecount}}
       </div>
       <a href="{{deepanalysisurl}}" class="btn btn-primary btn-sm">
         {{#str}} checks_run_deepanalysis, local_coursectrl {{/str}}
@@ -93,7 +93,7 @@
     </div>
     {{/hasitems}}
     {{^hasitems}}
-    <div class="alert alert-success"><i class="fa fa-check-circle me-1"></i>{{#str}} checks_consistency_ok, local_coursectrl {{/str}}</div>
+    <div class="alert alert-success"><i class="fa fa-check-circle me-1" aria-hidden="true"></i>{{#str}} checks_consistency_ok, local_coursectrl {{/str}}</div>
     {{/hasitems}}
     {{#hasitems}}
     <div class="vstack gap-2">
@@ -114,7 +114,7 @@
           </p>
           {{/hasconsequence}}
           {{#hasaction}}
-          <p class="mb-0 text-success small"><i class="fa fa-wrench fa-fw me-1"></i>{{action}}</p>
+          <p class="mb-0 text-success small"><i class="fa fa-wrench fa-fw me-1" aria-hidden="true"></i>{{action}}</p>
           {{/hasaction}}
         </div>
         {{/hasdetail}}
@@ -191,10 +191,10 @@
     {{/hasresults}}
     {{^hasresults}}
     {{#haslastrun}}
-    <div class="alert alert-success"><i class="fa fa-check-circle me-1"></i>{{#str}} checks_risks_ok, local_coursectrl {{/str}}</div>
+    <div class="alert alert-success"><i class="fa fa-check-circle me-1" aria-hidden="true"></i>{{#str}} checks_risks_ok, local_coursectrl {{/str}}</div>
     {{/haslastrun}}
     {{^haslastrun}}
-    <div class="alert alert-info"><i class="fa fa-info-circle me-1"></i>{{#str}} checks_not_run_yet, local_coursectrl {{/str}}</div>
+    <div class="alert alert-info"><i class="fa fa-info-circle me-1" aria-hidden="true"></i>{{#str}} checks_not_run_yet, local_coursectrl {{/str}}</div>
     {{/haslastrun}}
     {{/hasresults}}
     {{#hasrows}}
@@ -221,7 +221,7 @@
             {{#related}}{{#modname}}{{#pix}}monologo, mod_{{modname}}, {{name}}{{/pix}}{{/modname}}{{#url}}<a href="{{url}}" target="_blank" rel="noopener noreferrer" class="me-2" data-link="position">{{name}}</a>{{/url}}{{^url}}<span class="me-2">{{name}}</span>{{/url}}{{/related}}
           </p>
           {{/hasrelated}}
-          {{#hasaction}}<p class="mb-0 text-success small"><i class="fa fa-wrench fa-fw me-1"></i>{{action}}</p>{{/hasaction}}
+          {{#hasaction}}<p class="mb-0 text-success small"><i class="fa fa-wrench fa-fw me-1" aria-hidden="true"></i>{{action}}</p>{{/hasaction}}
           {{#has_evidence_actions}}
           <ul class="list-unstyled small mb-0 mt-1" data-region="local_coursectrl-riskactions">
             {{#evidence_actions}}<li><span class="text-muted">{{kind_label}}:</span> <a href="{{url}}">{{label}}</a></li>{{/evidence_actions}}
@@ -243,21 +243,21 @@
           <div class="mt-2 d-flex flex-wrap gap-2">
             {{#has_section_edit}}
             <a href="{{section_edit_url}}" class="btn btn-sm btn-outline-warning cc-fix-btn">
-              <i class="fa fa-pencil fa-fw me-1"></i>{{#str}} section_edit_availability, local_coursectrl {{/str}}
+              <i class="fa fa-pencil fa-fw me-1" aria-hidden="true"></i>{{#str}} section_edit_availability, local_coursectrl {{/str}}
             </a>
             {{/has_section_edit}}
             {{#has_fix}}
             <a href="{{fix_url}}" class="btn btn-sm btn-outline-success cc-fix-btn">
-              <i class="fa fa-check fa-fw me-1"></i>{{fix_label}}
+              <i class="fa fa-check fa-fw me-1" aria-hidden="true"></i>{{fix_label}}
             </a>
             {{/has_fix}}
             <a href="{{simurl}}" class="btn btn-sm btn-outline-secondary cc-sim-btn">
-              <i class="fa fa-play-circle fa-fw me-1"></i>{{#str}} checks_simulate_link, local_coursectrl {{/str}}
+              <i class="fa fa-play-circle fa-fw me-1" aria-hidden="true"></i>{{#str}} checks_simulate_link, local_coursectrl {{/str}}
             </a>
           </div>
           {{#has_subsection_children}}
           <div class="alert alert-warning py-1 px-2 mt-2 small mb-1">
-            <i class="fa fa-sitemap fa-fw me-1"></i>{{#str}} risk_subsection_children_note, local_coursectrl {{/str}}
+            <i class="fa fa-sitemap fa-fw me-1" aria-hidden="true"></i>{{#str}} risk_subsection_children_note, local_coursectrl {{/str}}
             <ul class="mb-0 mt-1 ps-3">
               {{#subsection_children}}
               <li>
@@ -272,7 +272,7 @@
           {{#has_grouped_cms}}
           <details class="mt-2">
             <summary class="small text-muted" style="cursor:pointer">
-              <i class="fa fa-list-ul fa-fw me-1"></i>{{#str}} risk_grouped_cms_summary, local_coursectrl {{/str}} ({{grouped_cms_count}})
+              <i class="fa fa-list-ul fa-fw me-1" aria-hidden="true"></i>{{#str}} risk_grouped_cms_summary, local_coursectrl {{/str}} ({{grouped_cms_count}})
             </summary>
             <ul class="mt-1 mb-0 ps-3 small">
               {{#grouped_cms}}
@@ -287,7 +287,7 @@
           {{#has_subsection_children}}
           <details class="mt-2">
             <summary class="small text-warning fw-semibold" style="cursor:pointer">
-              <i class="fa fa-sitemap fa-fw me-1"></i>{{#str}} risk_subsection_children_summary, local_coursectrl {{/str}} ({{subsection_child_count}})
+              <i class="fa fa-sitemap fa-fw me-1" aria-hidden="true"></i>{{#str}} risk_subsection_children_summary, local_coursectrl {{/str}} ({{subsection_child_count}})
             </summary>
             <ul class="mt-1 mb-0 ps-3 small">
               {{#subsection_children}}
@@ -302,14 +302,14 @@
           {{/has_subsection_children}}
           {{#hascascade}}
           <p class="mb-0 text-info small mt-1">
-            <i class="fa fa-chain fa-fw me-1"></i>{{cascade_count}} {{#str}} checks_cascade_suffix, local_coursectrl {{/str}}:
+            <i class="fa fa-chain fa-fw me-1" aria-hidden="true"></i>{{cascade_count}} {{#str}} checks_cascade_suffix, local_coursectrl {{/str}}:
             {{#cascade}}{{#url}}<a href="{{url}}" target="_blank" rel="noopener noreferrer" class="me-1" data-link="position">{{name}}</a>{{/url}}{{^url}}<span class="me-1">{{name}}</span>{{/url}}{{/cascade}}
           </p>
           {{/hascascade}}
           {{#hasjourneysteps}}
           <details class="mt-2">
             <summary class="small text-muted" style="cursor:pointer">
-              <i class="fa fa-list-ol fa-fw me-1"></i>{{#str}} risk_journey_show_steps, local_coursectrl {{/str}}
+              <i class="fa fa-list-ol fa-fw me-1" aria-hidden="true"></i>{{#str}} risk_journey_show_steps, local_coursectrl {{/str}}
             </summary>
             <ol class="mt-1 mb-0 ps-3 small">
               {{#journey_steps}}

@@ -124,6 +124,13 @@ for (const lang of ['en', 'de']) {
             expect(found[kind].length, `${name} has no ${kind} links`).toBeGreaterThan(0);
           }
         }
+        // Every text is complete: no placeholder and no missing string is shown.
+        expect(await page.locator('#region-main').innerText(), name).not.toMatch(/\{\$a|\[\[/);
+        // A control that is only an icon takes its name from the title: the icon's own character must not count.
+        const nameless = await page.locator('#region-main').locator('button, a').evaluateAll((els) => els
+          .filter((el) => !el.textContent.trim() && !el.getAttribute('aria-label')
+            && (!el.title || el.querySelector('i:not([aria-hidden])'))).map((el) => el.outerHTML.slice(0, 200)));
+        expect(nameless, name).toEqual([]);
         // No other link looks like an activity link without following the contract.
         const strays = await page.locator('#region-main a:not([data-link])').evaluateAll((els) => els
           .filter((el) => /\/mod\/[a-z0-9]+\/view\.php/.test(el.getAttribute('href') || '')

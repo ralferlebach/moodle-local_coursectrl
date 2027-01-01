@@ -343,6 +343,7 @@ class simulation_page implements renderable, templatable {
                     'has_future_label' => $futurelabel !== '',
                     'future_unreachable' => !$accessible && $result['future']['status'] === 'unreachable',
                     'name'    => $result['name'],
+                    'cmname'  => $result['name'],
                     'modname' => $result['modname'],
                     'accessible'      => $accessible,
                     // Not decidable is neither yes nor no (#66).
@@ -371,7 +372,7 @@ class simulation_page implements renderable, templatable {
                     'reasons'      => $reasonrows,
                     'hasreasons'   => count($reasonrows) > 0,
                     'reason_groups' => $reasongrouprows,
-                    'url' => activity_links::for_cmid((int) $this->snapshot->course->id, $cmid)['position'],
+                    ...$this->link_context($cmid),
                 ];
             }
         }

@@ -381,7 +381,11 @@ class checks_page implements renderable, templatable {
                 (object)['name' => $depname]
             );
             $consequence = get_string('consistency_consequence_impossible_dep', 'local_coursectrl');
-            $action = get_string('consistency_action_impossible_dep', 'local_coursectrl');
+            $action = get_string(
+                'consistency_action_impossible_dep',
+                'local_coursectrl',
+                (object)['name' => $depname]
+            );
         } else if ($type === 'dangling_group' || $type === 'dangling_grouping') {
             $headline = get_string('consistency_headline_dangling_group', 'local_coursectrl');
             $detail = get_string('consistency_detail_dangling_group', 'local_coursectrl');

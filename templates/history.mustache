@@ -37,12 +37,12 @@
   {{#hasrollbackresult}}
   <div class="alert {{#rollbacksuccess}}alert-success{{/rollbacksuccess}}{{^rollbacksuccess}}alert-danger{{/rollbacksuccess}} small mb-3">
     {{#rollbacksuccess}}
-      <i class="fa fa-check-circle me-1"></i>
+      <i class="fa fa-check-circle me-1" aria-hidden="true"></i>
       {{#str}} rollback_success, local_coursectrl {{/str}}
-      ({{rollbackrestored}} {{#str}} history_items, local_coursectrl {{/str}})
+      ({{#str}} history_items, local_coursectrl {{/str}}: {{rollbackrestored}})
     {{/rollbacksuccess}}
     {{^rollbacksuccess}}
-      <i class="fa fa-times-circle me-1"></i>
+      <i class="fa fa-times-circle me-1" aria-hidden="true"></i>
       {{#str}} rollback_failed, local_coursectrl {{/str}}
       {{#rollbackerror}}&mdash; {{rollbackerror}}{{/rollbackerror}}
     {{/rollbacksuccess}}
@@ -93,18 +93,18 @@
           <span class="small text-muted ms-1" data-region="local_coursectrl-history-shiftmode">{{shiftmodelabel}}</span>
           {{/shiftmodelabel}}
           <span class="badge {{#rolledback}}cc-badge-secondary{{/rolledback}}{{^rolledback}}bg-light text-dark border{{/rolledback}} ms-1">
-            {{status}}
+            {{statuslabel}}
           </span>
           <span class="text-muted small ms-2">
-            <i class="fa fa-user fa-fw"></i>{{username}}
+            <i class="fa fa-user fa-fw" aria-hidden="true"></i>{{username}}
           </span>
           <span class="text-muted small ms-2" title="{{timeformatted}}">
-            <i class="fa fa-clock fa-fw"></i>{{timeago}}
+            <i class="fa fa-clock fa-fw" aria-hidden="true"></i>{{timeago}}
           </span>
           {{! F4: activity count + entry count }}
           <span class="text-muted small ms-2">
-            <i class="fa fa-list fa-fw"></i>{{activitycount}} {{#str}} history_activities, local_coursectrl {{/str}},
-            {{itemcount}} {{#str}} history_items, local_coursectrl {{/str}}
+            <i class="fa fa-list fa-fw" aria-hidden="true"></i>{{#str}} history_activities, local_coursectrl {{/str}}: {{activitycount}},
+            {{#str}} history_items, local_coursectrl {{/str}}: {{itemcount}}
           </span>
           {{#impacturl}}
           <a class="small ms-2" href="{{impacturl}}" data-region="local_coursectrl-history-impact">{{#str}} impact_link, local_coursectrl {{/str}}</a>
@@ -116,7 +116,7 @@
                   data-action="show-batch-detail"
                   data-batchid="{{batchid}}"
                   title="{{#str}} history_detail_title, local_coursectrl {{/str}}">
-            <i class="fa fa-info-circle"></i>
+            <i class="fa fa-info-circle" aria-hidden="true"></i>
           </button>
           {{/hasdetailrows}}
         </div>
@@ -124,7 +124,7 @@
         <div class="flex-shrink-0">
           <a href="{{rollbackurl}}" class="btn btn-sm btn-outline-danger"
              onclick="return confirm('{{#str}} rollback_confirm, local_coursectrl {{/str}}')">
-            <i class="fa fa-undo fa-fw"></i>
+            <i class="fa fa-undo fa-fw" aria-hidden="true"></i>
             {{#str}} rollback_action, local_coursectrl {{/str}}
           </a>
         </div>
@@ -151,7 +151,7 @@
                 {{/hascmname}}
                 {{^hascmname}}<code class="small">{{component}}</code>{{/hascmname}}
               </td>
-              <td>{{status}}</td>
+              <td>{{statuslabel}}</td>
               <td>
                 {{#haschanged}}{{#changed}}<span class="badge bg-light text-dark border me-1">{{field}}</span>{{/changed}}{{/haschanged}}
                 {{^haschanged}}<span class="text-muted">—</span>{{/haschanged}}

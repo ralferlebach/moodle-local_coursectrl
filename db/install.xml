@@ -163,7 +163,7 @@
         <FIELD NAME="leadtime"     TYPE="int"  LENGTH="10" NOTNULL="true"  COMMENT="Seconds before the deadline"/>
         <FIELD NAME="deadline"     TYPE="int"  LENGTH="10" NOTNULL="true"  COMMENT="Deadline the plan refers to"/>
         <FIELD NAME="timeplanned"  TYPE="int"  LENGTH="10" NOTNULL="true"/>
-        <FIELD NAME="status"       TYPE="char" LENGTH="16" NOTNULL="true"  DEFAULT="active" COMMENT="active | sent | done | gone"/>
+        <FIELD NAME="status"       TYPE="char" LENGTH="16" NOTNULL="true"  DEFAULT="active" COMMENT="active | sent | failed | done | gone"/>
         <FIELD NAME="attempts"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0"/>
         <FIELD NAME="timesent"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0"/>
         <FIELD NAME="timechecked"  TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0"/>

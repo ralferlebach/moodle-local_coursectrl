@@ -123,8 +123,8 @@ final class activity_links {
         if (!$section->uservisible && !has_capability('moodle/course:viewhiddensections', $context)) {
             return '';
         }
-        $course = get_course($section->course);
-        $url = course_get_url($course, $section, ['navigation' => true]);
+        // By id: Moodle keeps the course format, so further activities cost no query.
+        $url = course_get_url((int) $section->course, $section, ['navigation' => true]);
         return $url ? $url->out(false) : (new \moodle_url('/course/view.php', ['id' => $section->course]))->out(false);
     }
 }

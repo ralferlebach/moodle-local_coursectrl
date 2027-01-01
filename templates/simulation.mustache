@@ -278,7 +278,7 @@
           <tr class="table-secondary" style="cursor:pointer" data-cc-toggle="ccsub{{cmid}}">
             <td colspan="3" class="py-1 ps-1 fw-semibold">
               <span data-cc-arrow="ccsub{{cmid}}">&#9660;</span>&nbsp;
-              {{#url}}<a href="{{url}}" target="_blank" rel="noopener noreferrer" data-link="position">{{name}}</a>{{/url}}{{^url}}<span>{{name}}</span>{{/url}}
+              {{> local_coursectrl/activity_link }}
             </td>
             <td class="py-1 fw-semibold">
               {{#accessible}}<span class="badge cc-badge-success">{{#str}} yes, core {{/str}}</span>{{/accessible}}
@@ -294,7 +294,7 @@
           <tr class="{{#iscomplete}}cc-sim-completed{{/iscomplete}} cc-subrow" data-cc-subbody="ccsub{{subcmid}}" data-simaccess="{{status}}">
             <td class="ps-5 small">
               {{#pix}}monologo, mod_{{modname}}, {{name}}{{/pix}}
-              {{#url}}<a href="{{url}}" target="_blank" rel="noopener noreferrer" data-link="position">{{name}}</a>{{/url}}{{^url}}<span>{{name}}</span>{{/url}}
+              {{> local_coursectrl/activity_link }}
             </td>
             <td>{{#tracking_active}}<span class="badge cc-badge-success">{{#str}} sim_tracking_active, local_coursectrl {{/str}}</span>{{/tracking_active}}{{#tracking_hidden}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_hidden, local_coursectrl {{/str}}</span>{{/tracking_hidden}}{{#tracking_off}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_off, local_coursectrl {{/str}}</span>{{/tracking_off}}</td>
             <td>{{#has_completion_tracking}}{{#status_pass}}<span class="badge cc-badge-success">{{#str}} sim_status_pass, local_coursectrl {{/str}}</span>{{/status_pass}}{{#status_fail}}<span class="badge cc-badge-danger">{{#str}} sim_status_fail, local_coursectrl {{/str}}</span>{{/status_fail}}{{#status_unknown}}<span class="badge cc-badge-secondary">{{#str}} sim_status_unknown, local_coursectrl {{/str}}</span>{{/status_unknown}}{{/has_completion_tracking}}{{^has_completion_tracking}}<span class="text-muted small">–</span>{{/has_completion_tracking}}</td>
@@ -308,7 +308,7 @@
           <tr class="{{#iscomplete}}cc-sim-completed{{/iscomplete}}" data-simaccess="{{status}}">
             <td class="ps-1">
               {{#pix}}monologo, mod_{{modname}}, {{name}}{{/pix}}
-              {{#url}}<a href="{{url}}" target="_blank" rel="noopener noreferrer" data-link="position">{{name}}</a>{{/url}}{{^url}}<span>{{name}}</span>{{/url}}
+              {{> local_coursectrl/activity_link }}
             </td>
             <td>{{#tracking_active}}<span class="badge cc-badge-success">{{#str}} sim_tracking_active, local_coursectrl {{/str}}</span>{{/tracking_active}}{{#tracking_hidden}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_hidden, local_coursectrl {{/str}}</span>{{/tracking_hidden}}{{#tracking_off}}<span class="badge cc-badge-secondary">{{#str}} sim_tracking_off, local_coursectrl {{/str}}</span>{{/tracking_off}}</td>
             <td>{{#has_completion_tracking}}{{#status_pass}}<span class="badge cc-badge-success">{{#str}} sim_status_pass, local_coursectrl {{/str}}</span>{{/status_pass}}{{#status_fail}}<span class="badge cc-badge-danger">{{#str}} sim_status_fail, local_coursectrl {{/str}}</span>{{/status_fail}}{{#status_unknown}}<span class="badge cc-badge-secondary">{{#str}} sim_status_unknown, local_coursectrl {{/str}}</span>{{/status_unknown}}{{/has_completion_tracking}}{{^has_completion_tracking}}<span class="text-muted small">–</span>{{/has_completion_tracking}}</td>
@@ -401,7 +401,7 @@
           {{#blockedrows}}
           <tr>
             <td class="py-1 ps-1 small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-              <i class="fa fa-lock fa-fw text-danger"></i>
+              <i class="fa fa-lock fa-fw text-danger" aria-hidden="true"></i>
               {{#pix}}monologo, mod_{{modname}}, {{cmname}}{{/pix}}
               {{#cmurl}}<a href="{{cmurl}}" target="_blank" rel="noopener noreferrer" data-link="position">{{cmname}}</a>{{/cmurl}}{{^cmurl}}{{cmname}}{{/cmurl}}{{#viewurl}}<a href="{{viewurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_view, local_coursectrl {{/str}}" aria-label="{{#str}} link_view, local_coursectrl {{/str}}: {{cmname}}" data-link="view"><i class="fa fa-search" aria-hidden="true"></i></a>{{/viewurl}}{{#settingsurl}}<a href="{{settingsurl}}" class="ms-1 text-decoration-none" target="_blank" rel="noopener noreferrer" title="{{#str}} link_settings, local_coursectrl {{/str}}" aria-label="{{#str}} link_settings, local_coursectrl {{/str}}: {{cmname}}" data-link="settings"><i class="fa fa-cog" aria-hidden="true"></i></a>{{/settingsurl}}
             </td>

@@ -228,7 +228,7 @@ async function dates(page) {
   story('Dates block, Dates #7');
   const block = page.locator('[data-region="block-coursectrldates"]');
   await visit(page, `/course/view.php?id=${env('COURSECTRLDATES_COURSEID')}&lang=en`);
-  await reach('A day with dates in the calendar', block.locator('a.coursectrl-cal-daylink, [data-daykey] a, a[data-daykey]').first(), [/\d{4}: \d+ date/, /link/i]);
+  await reach('A day with dates in the calendar', block.locator('a.block-coursectrldates-day').first(), [/\d{4}: \d+ date/, /link/i]);
   const entry = block.locator('[data-region="coursectrldates-eventlist"] li').filter({ hasText: 'Essay due soon' });
   await reach('Name of an entry', entry.locator('[data-link="position"]'), [/Essay due soon/, /link/i]);
   await reach('Magnifier', entry.locator('[data-link="view"]'), [/Open activity/, /Essay due soon/, /link/i]);

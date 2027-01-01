@@ -55,7 +55,7 @@ Actions are bound to full commit SHAs, tools to versions, downloads to a checksu
 - `negative_probe.py` breaks the code on purpose in the cell with coverage and expects red: Assignment adapter no longer offers shifting; Quiz adapter no longer offers shifting.
 - `upgrade_check.sh` installs `main`, upgrades to the state under test and compares the schema.
 - `selftest.sh` checks that a missing suite, a skipped or cancelled job, an unreachable sibling and an invalid
-  matrix end red.
+  matrix end red, and that the coverage report names files as in the repository.
 - **CI complete** (profile `dev`) and **CI complete (full)** are the names to look at: green only when every planned job
   has succeeded.
 
@@ -66,18 +66,21 @@ Actions are bound to full commit SHAs, tools to versions, downloads to a checksu
 
 ## Branch rules
 
-`.github/ruleset-main.json` is the rule for `main`: changes only through a pull request, **CI complete (full)** green, no force
-push, no deletion. The owner switches it on under *Settings → Rules → Rulesets → New ruleset → Import a ruleset*. A second
-person for the review is not demanded. The workflows neither check nor change this rule.
+`.github/ruleset-main.json` is the rule for `main`: changes only through a pull request, **CI complete (full)** green for a
+branch that contains the current `main`, no force push, no deletion. The owner switches it on under *Settings → Rules →
+Rulesets → New ruleset → Import a ruleset*. If a stricter rule exists, keep it and add only the required check. A second person
+for the review is not demanded. The file is a template and says nothing about whether a rule is active; the workflows neither
+check nor change it. After each merge `main` is one merge commit ahead of `development`: press *Update branch* right after opening
+the next pull request, so that the full profile runs only once.
 
 ## External services
 
-State on 30 December 2026:
+State on 31 December 2026:
 
 | Service | State | Where |
 |---|---|---|
 | CodeQL | runs on GitHub | https://github.com/ralferlebach/moodle-local_coursectrl/actions/workflows/codeql.yml |
 | OpenSSF Scorecard | published for `main` | https://scorecard.dev/viewer/?uri=github.com/ralferlebach/moodle-local_coursectrl |
-| Coveralls | coverage is uploaded; no badge, the repository is not connected to an account | https://coveralls.io/github/ralferlebach/moodle-local_coursectrl |
+| Coveralls | line coverage per commit, shown publicly; no branch coverage (PCOV does not measure it), no badge | https://coveralls.io/github/ralferlebach/moodle-local_coursectrl |
 | OpenSSF Best Practices | not registered, no badge | https://www.bestpractices.dev/ |
 | MDL Shield | no scan ordered, no badge | https://mdlshield.com/ |

@@ -38,7 +38,7 @@ final class catquiz_signals implements learner_signal_provider {
     /** @var string[] Remarks of CATQuiz (scale_result::REASON_*) that do not speak against a result: not the main scale. */
     private const HARMLESS = ['', 'not_primary'];
 
-    /** @var string Class of CATQuiz that reads the results of an attempt; the plugin is optional. */
+    /** @var string Class of CATQuiz that stores results per scale; the plugin is optional. */
     private const REPOSITORY = '\\local_catquiz\\local\\result\\attemptscale_repository';
 
     /** @var float Standard errors for a certain need (90 %). */
@@ -84,13 +84,13 @@ final class catquiz_signals implements learner_signal_provider {
                 $last[(int) $attempt->scaleid] = (int) $attempt->id;
             }
         }
-        sort($last);
-        $repository = self::REPOSITORY;
+        if (!$last) {
+            return [];
+        }
+        // The rows of attemptscale_repository::get_for_attempt(), read once for all main scales.
         $results = [];
-        foreach ($last as $id) {
-            foreach ($repository::get_for_attempt($id) as $row) {
-                $results[(int) $row->catscaleid] = $row;
-            }
+        foreach ($DB->get_records_list('local_catquiz_attemptscale', 'catattemptid', $last, 'catattemptid, id') as $row) {
+            $results[(int) $row->catscaleid] = $row;
         }
         if (!$results) {
             return [];

@@ -82,13 +82,13 @@ class group_resolver {
     /**
      * Return all groups in the course as an array for template export.
      *
-     * @return array[] Each entry: ['id' => int, 'name' => string].
+     * @return array[] Each entry: ['id' => int, 'name' => string, 'groupings' => string (ids, comma-separated)].
      */
     public function get_groups_for_template(): array {
         $this->ensure_loaded();
         $result = [];
         foreach ($this->groups as $id => $name) {
-            $result[] = ['id' => $id, 'name' => $name];
+            $result[] = ['id' => $id, 'name' => $name, 'groupings' => implode(',', $this->derive_grouping_ids([$id]))];
         }
         return $result;
     }
@@ -125,6 +125,45 @@ class group_resolver {
     public function get_grouping_ids(): array {
         $this->ensure_loaded();
         return array_keys($this->groupings);
+    }
+
+    /**
+     * Groups of every grouping of this course.
+     *
+     * @return array<int, int[]> Grouping id => group ids.
+     */
+    public function get_grouping_groups(): array {
+        $this->ensure_loaded();
+        return $this->groupinggroups + array_fill_keys(array_keys($this->groupings), []);
+    }
+
+    /**
+     * Groupings a member of these groups belongs to (#63).
+     *
+     * @param int[] $groupids Group ids; groups of other courses have no effect.
+     * @return int[] Sorted grouping ids.
+     */
+    public function derive_grouping_ids(array $groupids): array {
+        return self::derive($this->get_grouping_groups(), $groupids);
+    }
+
+    /**
+     * The one rule for grouping membership: one group is enough for each grouping containing it.
+     *
+     * Used by the simulation form, stored scenarios, the deep-analysis profiles and the evidence graph.
+     *
+     * @param array $groupinggroups Grouping id => group ids.
+     * @param int[] $groupids Group ids of the learner.
+     * @return int[] Sorted grouping ids.
+     */
+    public static function derive(array $groupinggroups, array $groupids): array {
+        $groupids = array_map('intval', $groupids);
+        $derived = array_keys(array_filter(
+            $groupinggroups,
+            fn (array $members) => (bool) array_intersect(array_map('intval', $members), $groupids)
+        ));
+        sort($derived);
+        return $derived;
     }
 
     /**

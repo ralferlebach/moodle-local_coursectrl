@@ -82,6 +82,22 @@ final class preview_bulk_action_test extends \advanced_testcase {
     }
 
     /**
+     * A name that contains markup passes the check of the web service and arrives as stored.
+     */
+    public function test_name_with_markup(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id, 'duedate' => self::BASE_TIME]);
+        $name = 'Goal <b>one</b> "<5"';
+        $DB->set_field('assign', 'name', $name, ['id' => $assign->id]);
+        $result = preview_bulk_action::execute((int) $course->id, 'shift_dates', json_encode(['delta' => self::ONE_DAY]));
+        $result = external_api::clean_returnvalue(preview_bulk_action::execute_returns(), $result);
+        $this->assertSame([$name], array_column($result['changes'], 'name'));
+    }
+
+    /**
      * A non-enrolled user must be rejected by validate_context.
      */
     public function test_execute_rejects_unenrolled_user(): void {

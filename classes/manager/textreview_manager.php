@@ -32,6 +32,7 @@ namespace local_coursectrl\manager;
 
 use local_coursectrl\event\batch_created;
 use local_coursectrl\event\batch_executed;
+use local_coursectrl\local\access\edit_rights;
 use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
@@ -337,6 +338,13 @@ class textreview_manager {
             // field indicates a programming error, not a recoverable runtime
             // condition, and must not be silently swallowed.
             $this->require_allowed_field($entitytype, $fieldname);
+            if (!edit_rights::may_change_text($courseid, $entitytype, $entityid, $fieldname, $userid)) {
+                $errors[] = ['key' => $key, 'code' => edit_rights::CODE,
+                    'message' => get_string('error_no_permission', 'local_coursectrl')];
+                $audit($entitytype, $entityid, batch_item::STATUS_ERROR, ['field' => $fieldname, 'code' => edit_rights::CODE]);
+                $summary['error']++;
+                continue;
+            }
 
             // Load original text.
             try {

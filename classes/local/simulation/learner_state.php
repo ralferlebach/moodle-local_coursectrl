@@ -53,6 +53,12 @@ final class learner_state {
     /** @var bool Whether item grades are the learner's real grades (also when there are none). */
     private bool $itemgradesknown = false;
 
+    /** @var array<int, bool> Activities whose completion result must not be known to the learner. */
+    private array $undisclosedcms;
+
+    /** @var array<int, bool> Grade items whose grade must not be known to the learner. */
+    private array $undiscloseditems;
+
     /** @var int[] Group ids the simulated learner belongs to. */
     public readonly array $groupids;
 
@@ -73,6 +79,8 @@ final class learner_state {
      * @param array $grades    cmid → grade percentage (0.0–100.0).
      * @param bool $accessallgroups Whether group restrictions do not apply (real users with the capability).
      * @param array|null $itemgrades Grade percentage per grade item id (real learners only; null = simulated).
+     * @param int[] $undisclosedcms Activities with an undisclosed result (hidden grade).
+     * @param int[] $undiscloseditems Grade items with an undisclosed grade.
      */
     public function __construct(
         int $timestamp = 0,
@@ -81,8 +89,12 @@ final class learner_state {
         array $groupingids = [],
         array $grades = [],
         bool $accessallgroups = false,
-        ?array $itemgrades = null
+        ?array $itemgrades = null,
+        array $undisclosedcms = [],
+        array $undiscloseditems = []
     ) {
+        $this->undisclosedcms = array_fill_keys(array_map('intval', $undisclosedcms), true);
+        $this->undiscloseditems = array_fill_keys(array_map('intval', $undiscloseditems), true);
         $this->itemgradesknown = $itemgrades !== null;
         $this->itemgrades = array_map('floatval', $itemgrades ?? []);
         $this->timestamp = $timestamp > 0 ? $timestamp : time();
@@ -133,6 +145,61 @@ final class learner_state {
     }
 
     /**
+     * Whether the completion result of an activity is undisclosed: it depends on a hidden grade.
+     *
+     * @param int $cmid Course module id.
+     * @return bool
+     */
+    public function is_completion_undisclosed(int $cmid): bool {
+        return isset($this->undisclosedcms[$cmid]);
+    }
+
+    /**
+     * Whether the grade of an item is undisclosed.
+     *
+     * @param int $itemid grade_items.id.
+     * @return bool
+     */
+    public function is_item_undisclosed(int $itemid): bool {
+        return isset($this->undiscloseditems[$itemid]);
+    }
+
+    /**
+     * The same learner after completing one activity with full marks.
+     *
+     * @param int $cmid Course module id.
+     * @param int|null $completion New completion state, null without tracking.
+     * @param int[] $itemids Grade items of the activity.
+     * @param bool $graded Whether the activity is graded.
+     * @return self
+     */
+    public function with_activity_done(int $cmid, ?int $completion, array $itemids, bool $graded): self {
+        $completions = $this->completions;
+        $grades = $this->grades;
+        $itemgrades = $this->itemgradesknown ? $this->itemgrades : null;
+        if ($completion !== null) {
+            $completions[$cmid] = $completion;
+        }
+        if ($graded) {
+            $grades[$cmid] = 100.0;
+            if ($itemgrades !== null) {
+                $itemgrades = array_fill_keys($itemids, 100.0) + $itemgrades;
+            }
+        }
+        return new self(
+            $this->timestamp,
+            $completions,
+            $this->groupids,
+            $this->groupingids,
+            $grades,
+            $this->accessallgroups,
+            $itemgrades,
+            array_keys(array_diff_key($this->undisclosedcms, [$cmid => true])),
+            array_keys(array_diff_key($this->undiscloseditems, array_flip($itemids)))
+        );
+    }
+
+    /**
      * Whether real item grades are known (real learner, not a simulation).
      *
      * @return bool
@@ -175,6 +242,8 @@ final class learner_state {
             'grades' => $this->grades,
             'accessallgroups' => $this->accessallgroups,
             'itemgrades' => $this->itemgradesknown ? $this->itemgrades : null,
+            'undisclosedcms' => array_keys($this->undisclosedcms),
+            'undiscloseditems' => array_keys($this->undiscloseditems),
         ];
     }
 
@@ -192,7 +261,9 @@ final class learner_state {
             array_map('intval', (array) ($data['groupingids'] ?? [])),
             array_map('floatval', (array) ($data['grades'] ?? [])),
             !empty($data['accessallgroups']),
-            isset($data['itemgrades']) && is_array($data['itemgrades']) ? $data['itemgrades'] : null
+            isset($data['itemgrades']) && is_array($data['itemgrades']) ? $data['itemgrades'] : null,
+            (array) ($data['undisclosedcms'] ?? []),
+            (array) ($data['undiscloseditems'] ?? [])
         );
     }
 }

@@ -104,7 +104,7 @@ test('calendar days keep 09:00 across the clock change, elapsed time moves to 10
   // The activity page shows the same wall-clock time as the timeline.
   for (const [name, clock] of [['Spring calendar', '9:00'], ['Spring elapsed', '10:00']]) {
     await open(page, timeline());
-    const link = page.locator('[data-region="local_coursectrl-days"] li', { hasText: name }).first().locator('a').first();
+    const link = page.locator('[data-region="local_coursectrl-days"] li', { hasText: name }).first().locator('[data-link="view"]');
     const href = await link.getAttribute('href');
     await open(page, href);
     await expect(page.locator('[data-region="activity-dates"], .activity-dates').first())

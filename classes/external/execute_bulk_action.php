@@ -28,6 +28,7 @@
 
 namespace local_coursectrl\external;
 
+use local_coursectrl\local\strict_json;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -85,9 +86,10 @@ class execute_bulk_action extends external_api {
         self::validate_context($context);
         require_capability('local/coursectrl:bulkaction', $context);
 
-        $payload = json_decode($params['payloadjson'], true);
-        if (!is_array($payload)) {
-            $payload = [];
+        // Malformed or ambiguous JSON is refused, never read as an empty payload (#43).
+        $payload = strict_json::decode_array($params['payloadjson']);
+        if ($payload === null) {
+            throw new \moodle_exception('invalid_payload', 'local_coursectrl');
         }
 
         $manager = new batch_manager();

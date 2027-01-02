@@ -16,6 +16,8 @@
 
 namespace local_coursectrl\local\simulation;
 
+use local_coursectrl\local\strict_json;
+
 /**
  * Turns a simulation request into an untrusted scenario payload (issues #67, #69).
  *
@@ -149,8 +151,9 @@ final class scenario_request_parser {
         if (strlen($json) > simulation_scenario::MAX_PAYLOAD_BYTES) {
             return ['payload' => null, 'error' => 'scenario_too_large'];
         }
-        $data = json_decode($json, true, 16);
-        if (!is_array($data) || !isset($data['cms']) || !is_array($data['cms'])) {
+        // Repeated keys would let the last one win silently (#67).
+        $data = strict_json::decode_array($json);
+        if ($data === null || !isset($data['cms']) || !is_array($data['cms'])) {
             return ['payload' => null, 'error' => 'scenario_json'];
         }
         $cms = [];

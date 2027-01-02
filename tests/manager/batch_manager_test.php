@@ -72,7 +72,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [$fixture['assign_cmid']],
-            0
+            2
         );
         $this->assertGreaterThan(0, $batchid);
         $reloaded = new batch($batchid);
@@ -100,7 +100,7 @@ final class batch_manager_test extends \advanced_testcase {
                 $fixture['quiz_cmid'],
                 $fixture['feedback_cmid'],
             ],
-            0
+            2
         );
         $assignrec = $DB->get_record('assign', ['id' => $fixture['assign_iid']]);
         $quizrec = $DB->get_record('quiz', ['id' => $fixture['quiz_iid']]);
@@ -127,7 +127,7 @@ final class batch_manager_test extends \advanced_testcase {
                 $fixture['quiz_cmid'],
                 $fixture['feedback_cmid'],
             ],
-            0
+            2
         );
         $snapshots = snapshot::get_records(['batchid' => $batchid]);
         $this->assertCount(3, $snapshots);
@@ -151,7 +151,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => 7 * self::ONE_DAY],
             [$fixture['assign_cmid']],
-            0
+            2
         );
         $snapshots = snapshot::get_records(['batchid' => $batchid, 'entityid' => $fixture['assign_cmid']]);
         $this->assertCount(1, $snapshots);
@@ -177,7 +177,7 @@ final class batch_manager_test extends \advanced_testcase {
                 $fixture['assign_cmid'],
                 $fixture['quiz_cmid'],
             ],
-            0
+            2
         );
         $items = batch_item::get_records(['batchid' => $batchid]);
         $this->assertCount(2, $items);
@@ -190,31 +190,28 @@ final class batch_manager_test extends \advanced_testcase {
     }
 
     /**
-     * cmids without a registered adapter and no CM-level date fields to shift
-     * (completionexpected=0, no availability conditions) produce no batch_item.
-     *
-     * The old behaviour logged a skipped item; the new behaviour silently
-     * skips CMs where there is genuinely nothing to do at any level.
+     * A course module without adapter and without any date is reported as skipped, as in the
+     * preview (#42: the result shows the actual skipped values).
      * @return void
      */
-    public function test_execute_no_adapter_no_cm_dates_produces_no_item(): void {
+    public function test_execute_no_adapter_no_cm_dates_is_skipped(): void {
         $this->resetAfterTest();
         $fixture = $this->create_mixed_course();
         $label = $this->getDataGenerator()->create_module('label', [
             'course' => $fixture['courseid'],
             'name'   => 'L1',
         ]);
-        // Label has no adapter, completionexpected=0, no availability → nothing to shift.
-        $manager = new batch_manager();
-        $batchid = $manager->execute(
+        $batchid = (new batch_manager())->execute(
             $fixture['courseid'],
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [(int)$label->cmid],
-            0
+            2
         );
-        $items = batch_item::get_records(['batchid' => $batchid]);
-        $this->assertCount(0, $items);
+        $items = array_values(batch_item::get_records(['batchid' => $batchid]));
+        $this->assertCount(1, $items);
+        $this->assertSame(batch_item::STATUS_SKIPPED, $items[0]->get('status'));
+        $this->assertSame('no_adapter', json_decode($items[0]->get('resultjson'), true)['reason']);
     }
 
     /**
@@ -240,7 +237,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [(int)$label->cmid],
-            0
+            2
         );
         $items = batch_item::get_records(['batchid' => $batchid]);
         $this->assertCount(1, $items);
@@ -264,7 +261,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [],
-            0
+            2
         );
         $items = batch_item::get_records(['batchid' => $batchid]);
         $successful = array_filter(
@@ -290,7 +287,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => 0],
             [$fixture['assign_cmid']],
-            0
+            2
         );
         $reloaded = new batch($batchid);
         $this->assertSame(batch::STATUS_EXECUTED, $reloaded->get('status'));
@@ -322,7 +319,7 @@ final class batch_manager_test extends \advanced_testcase {
                 $fixture['quiz_cmid'],
                 $fixture['feedback_cmid'],
             ],
-            0
+            2
         );
         $items = batch_item::get_records(['batchid' => $batchid]);
         $this->assertCount(3, $items);
@@ -347,7 +344,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [$fixture['assign_cmid']],
-            0
+            2
         );
         $events = $sink->get_events();
         $batchevents = array_values(array_filter(
@@ -376,7 +373,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [$fixture['assign_cmid'], $fixture['quiz_cmid']],
-            0
+            2
         );
 
         $batchrec = new batch($batchid);
@@ -440,7 +437,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [$cmid],
-            0
+            2
         );
 
         $newavail = $DB->get_field('course_modules', 'availability', ['id' => $cmid]);
@@ -488,7 +485,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => -self::ONE_DAY],
             [$cmid],
-            0
+            2
         );
 
         $decoded = json_decode(
@@ -531,7 +528,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $quiz->cmid],
-            0
+            2
         );
 
         $row = $DB->get_record('quiz', ['id' => $quiz->id], 'timeopen, timeclose', MUST_EXIST);
@@ -578,7 +575,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $assign->cmid],
-            0
+            2
         );
 
         // Completionexpected must be shifted.
@@ -639,7 +636,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $assign->cmid, (int) $forum->cmid],
-            0
+            2
         );
 
         // Assign duedate must be shifted.
@@ -679,6 +676,7 @@ final class batch_manager_test extends \advanced_testcase {
                 // Second date condition: until (availability_until_1).
                 ['type' => 'date', 'd' => '<', 't' => self::BASE_TIME + 2 * self::ONE_DAY],
             ],
+            'showc' => [true, true],
         ]);
         $DB->set_field('course_modules', 'availability', $avail, ['id' => $forum->cmid]);
 
@@ -699,7 +697,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $forum->cmid],
-            0
+            2
         );
 
         $decoded = json_decode(
@@ -760,7 +758,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $assign->cmid],
-            0
+            2
         );
 
         // Duedate must be shifted.
@@ -825,7 +823,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $assign->cmid],
-            0
+            2
         );
 
         // Duedate must be shifted exactly once.
@@ -862,6 +860,7 @@ final class batch_manager_test extends \advanced_testcase {
      */
     public function test_preview_execute_consistency_mixed_sources(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
@@ -893,6 +892,7 @@ final class batch_manager_test extends \advanced_testcase {
                 // Second condition: availability_until_1 (not targeted).
                 ['type' => 'date', 'd' => '<', 't' => self::BASE_TIME + 2 * self::ONE_DAY],
             ],
+            'showc' => [true, true],
         ]);
         $DB->set_field('course_modules', 'availability', $avail, ['id' => $forum->cmid]);
 
@@ -948,7 +948,7 @@ final class batch_manager_test extends \advanced_testcase {
         ];
 
         $batchmgr = new batch_manager();
-        $batchmgr->execute((int) $course->id, 'shift_dates', $payload, [(int)$assign->cmid, (int)$forum->cmid], 0);
+        $batchmgr->execute((int) $course->id, 'shift_dates', $payload, [(int)$assign->cmid, (int)$forum->cmid], 2);
 
         // Assert DB diffs match preview exactly.
 

@@ -27,6 +27,7 @@
 
 namespace local_coursectrl\external;
 
+use core_external\external_api;
 use local_coursectrl\local\persistent\text_hit;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\external\get_text_hits::class)]
@@ -310,5 +311,26 @@ final class get_text_hits_test extends \advanced_testcase {
         $this->assertSame(get_text_hits::SCAN_BUSY, $result['scanstatus']);
         $this->assertSame('unscanned', $result['scanstate']);
         $this->assertSame([], $result['hits']);
+    }
+
+    /**
+     * Names that contain markup pass the check of the web service and arrive as stored.
+     */
+    public function test_names_with_markup(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module('page', ['course' => $course->id, 'content' => 'Until 20.03.2027']);
+        $name = 'Goal <b>one</b> "<5"';
+        $DB->set_field('page', 'name', $name, ['id' => $page->id]);
+        $DB->set_field('course', 'fullname', $name, ['id' => $course->id]);
+        rebuild_course_cache($course->id, true);
+        $clean = fn (string $class, array $result) => external_api::clean_returnvalue($class::execute_returns(), $result);
+        $hits = $clean(get_text_hits::class, get_text_hits::execute((int) $course->id));
+        $this->assertSame([$name], array_column($hits['hits'], 'cmname'));
+        $inventory = $clean(get_inventory::class, get_inventory::execute((int) $course->id));
+        $this->assertSame($name, $inventory['course']['fullname']);
+        $this->assertSame([$name], array_column($inventory['cms'], 'name'));
     }
 }

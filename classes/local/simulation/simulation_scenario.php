@@ -16,6 +16,8 @@
 
 namespace local_coursectrl\local\simulation;
 
+use local_coursectrl\local\analysis\group_resolver;
+
 /**
  * Versioned, course-bound simulation scenario (issue #69).
  *
@@ -144,12 +146,7 @@ final class simulation_scenario {
         );
 
         if ($groupinggroups !== null) {
-            $derived = [];
-            foreach ($groupinggroups as $groupingid => $members) {
-                if (array_intersect(array_map('intval', $members), $groupids)) {
-                    $derived[] = (int) $groupingid;
-                }
-            }
+            $derived = group_resolver::derive($groupinggroups, $groupids);
             foreach (array_diff($groupingids, $derived) as $id) {
                 $notices[] = ['code' => 'scenario_grouping_not_derived', 'id' => (int) $id];
             }

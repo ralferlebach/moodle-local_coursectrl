@@ -284,4 +284,49 @@ final class simulation_controller_test extends \advanced_testcase {
         $this->assertTrue(simulation_controller::is_legacy_query(['run' => '1', 'simdate' => '2026-01-01']));
         $this->assertFalse(simulation_controller::is_legacy_query(['scenario' => 'x']));
     }
+
+    /**
+     * Whatever the course size and the order of the inputs: every value arrives as entered (#67, #69).
+     */
+    public function test_transport_is_lossless_for_large_courses(): void {
+        mt_srand(67);
+        foreach ([1, 10, 100, 500] as $number) {
+            $cmmeta = [];
+            $cms = [];
+            for ($cmid = 1001; $cmid <= 1000 + $number; $cmid++) {
+                $cmmeta[$cmid] = simulation_state_model::meta(['completion_enabled' => true, 'grade_enabled' => true,
+                    'has_pass_grade' => true, 'gradepass_pct' => 50.0]);
+                $grade = [null, 0.0, 49.9, 50.0, 100.0][mt_rand(0, 4)];
+                $cms[$cmid] = ['completed' => (bool) mt_rand(0, 1), 'passed' => $grade !== null && $grade >= 50, 'grade' => $grade];
+            }
+            $keys = array_keys($cms);
+            shuffle($keys);
+            $shuffled = [];
+            $fields = ['sim_present' => [], 'sim_complete' => [], 'sim_passed' => [], 'sim_grade' => []];
+            foreach ($keys as $cmid) {
+                $shuffled[$cmid] = $cms[$cmid];
+                $fields['sim_present'][$cmid] = 1;
+                $fields['sim_grade'][$cmid] = $cms[$cmid]['grade'] === null ? '' : (string) $cms[$cmid]['grade'];
+                // An unchecked box is absent from the request.
+                foreach (['completed' => 'sim_complete', 'passed' => 'sim_passed'] as $key => $name) {
+                    if ($cms[$cmid][$key]) {
+                        $fields[$name][$cmid] = 1;
+                    }
+                }
+            }
+            $json = scenario_request_parser::payload_from_json(json_encode(['version' => 1, 'cms' => $shuffled]), 100, []);
+            $this->assertNull($json['error'], "$number activities fit into one request");
+            $form = scenario_request_parser::payload_from_fields($fields, 100);
+            foreach ([$json['payload'], $form] as $payload) {
+                $scenario = simulation_scenario::from_payload($payload, 5, $cmmeta, [], [], 'r', [])['scenario'];
+                $this->assertCount($number, $scenario->cms);
+                foreach ($cms as $cmid => $expected) {
+                    $actual = array_intersect_key($scenario->cms[$cmid], $expected);
+                    ksort($actual);
+                    ksort($expected);
+                    $this->assertSame($expected, $actual, "$number activities, cmid $cmid");
+                }
+            }
+        }
+    }
 }

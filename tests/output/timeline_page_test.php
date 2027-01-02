@@ -27,6 +27,7 @@ namespace local_coursectrl\output;
 use local_coursectrl\local\entity\cm_item;
 use local_coursectrl\local\entity\course_item;
 use local_coursectrl\local\entity\section_item;
+use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\inventory\inventory_snapshot;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\local_coursectrl\output\timeline_page::class)]
@@ -122,14 +123,17 @@ final class timeline_page_test extends \advanced_testcase {
     }
 
     /**
-     * Entries must carry activity and edit URLs.
+     * Entries carry position, activity and settings links of a real course (#64).
      * @return void
      */
     public function test_entry_urls(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         global $PAGE;
 
-        $page = new timeline_page($this->build_snapshot());
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id, 'duedate' => time() + WEEKSECS]);
+        $page = new timeline_page((new inventory_service())->build_for_course((int) $course->id));
         $data = $page->export_for_template($PAGE->get_renderer('core'));
 
         $this->assertNotEmpty($data['days']);
@@ -137,7 +141,8 @@ final class timeline_page_test extends \advanced_testcase {
         $firstslot = $firstday['slots'][0];
         $firstentry = $firstslot['entries'][0];
 
-        $this->assertStringContainsString('/mod/', $firstentry['activityurl']);
+        $this->assertStringEndsWith('#module-' . $assign->cmid, $firstentry['positionurl']);
+        $this->assertStringContainsString('/mod/assign/view.php?id=' . $assign->cmid, $firstentry['activityurl']);
         $this->assertStringContainsString('modedit.php', $firstentry['editurl']);
         $this->assertStringContainsString('#cm-', $firstentry['dashboardanchor']);
     }

@@ -64,6 +64,9 @@ final class shift_plan {
     /** @var string Shift mode. */
     private string $mode;
 
+    /** @var int Calendar days contained in the delta (calendar mode only, else 0). */
+    private int $calendardays;
+
     /** @var \DateTimeZone Time zone for calendar-day arithmetic. */
     private \DateTimeZone $timezone;
 
@@ -81,9 +84,18 @@ final class shift_plan {
      * @param \DateTimeZone $timezone Time zone for calendar days.
      * @param string[]|null $fields   Restricted fields or null.
      * @param array         $expected Expected values by cmid and field.
+     * @param int|null      $calendardays Calendar days of the request, null = whole days of the delta.
      */
-    private function __construct(int $delta, string $mode, \DateTimeZone $timezone, ?array $fields, array $expected) {
+    private function __construct(
+        int $delta,
+        string $mode,
+        \DateTimeZone $timezone,
+        ?array $fields,
+        array $expected,
+        ?int $calendardays = null
+    ) {
         $this->delta = $delta;
+        $this->calendardays = $mode === self::MODE_CALENDAR ? $calendardays ?? intdiv($delta, 86400) : 0;
         $this->mode = $mode;
         $this->timezone = $timezone;
         $this->fields = $fields;
@@ -149,18 +161,45 @@ final class shift_plan {
     }
 
     /**
+     * Validate the calendar days of a payload (#44, E9).
+     *
+     * In calendar mode the requested days are applied to the date first and hours and minutes
+     * afterwards as elapsed time. The total in seconds cannot express that: "+1 day -1 hour" and
+     * "+23 hours" have the same total but differ across a clock change. 'calendardays' therefore
+     * travels with the delta. Requests and stored batches without it use the whole days contained
+     * in the delta, as before.
+     *
+     * @param array $payload Payload.
+     * @return array{valid: bool, days: ?int}
+     */
+    private static function parse_calendar_days(array $payload): array {
+        if (!array_key_exists('calendardays', $payload)) {
+            return ['valid' => true, 'days' => null];
+        }
+        $days = self::parse_delta($payload['calendardays']);
+        $valid = $days !== null && abs($days) <= intdiv(self::MAX_DELTA, 86400);
+        return ['valid' => $valid, 'days' => $valid ? $days : null];
+    }
+
+    /**
      * Build a plan from a validated delta (manager-level code paths).
      *
      * @param int         $delta    Delta in seconds; must come from parse_delta().
      * @param string      $mode     Shift mode.
      * @param string|null $timezone Time zone name; null = current user's time zone.
+     * @param int|null    $calendardays Calendar days contained in the delta; null = its whole days.
      * @return self
      */
-    public static function from_delta(int $delta, string $mode = self::DEFAULT_MODE, ?string $timezone = null): self {
+    public static function from_delta(
+        int $delta,
+        string $mode = self::DEFAULT_MODE,
+        ?string $timezone = null,
+        ?int $calendardays = null
+    ): self {
         if (self::parse_delta($delta) === null) {
             throw new \coding_exception('Unvalidated shift delta');
         }
-        return new self($delta, self::normalise_mode($mode), self::timezone($timezone), null, []);
+        return new self($delta, self::normalise_mode($mode), self::timezone($timezone), null, [], $calendardays);
     }
 
     /**
@@ -172,7 +211,8 @@ final class shift_plan {
      */
     public static function from_payload(array $payload, array $shiftable): array {
         $delta = array_key_exists('delta', $payload) ? self::parse_delta($payload['delta']) : null;
-        if ($delta === null) {
+        $calendar = self::parse_calendar_days($payload);
+        if ($delta === null || !$calendar['valid']) {
             return ['valid' => false, 'errors' => [['code' => 'invalid_delta']], 'plan' => null];
         }
         $mode = (string) ($payload['shiftmode'] ?? self::DEFAULT_MODE);
@@ -221,7 +261,7 @@ final class shift_plan {
         } catch (\Throwable $e) {
             return ['valid' => false, 'errors' => [['code' => 'invalid_timezone']], 'plan' => null];
         }
-        return ['valid' => true, 'errors' => [], 'plan' => new self($delta, $mode, $tz, $fields, $expected)];
+        return ['valid' => true, 'errors' => [], 'plan' => new self($delta, $mode, $tz, $fields, $expected, $calendar['days'])];
     }
 
     /**
@@ -262,6 +302,10 @@ final class shift_plan {
         $payload['delta'] = $this->delta;
         $payload['shiftmode'] = $this->mode;
         $payload['timezone'] = $this->get_timezone_name();
+        unset($payload['calendardays']);
+        if ($this->mode === self::MODE_CALENDAR) {
+            $payload['calendardays'] = $this->calendardays;
+        }
         return $payload;
     }
 
@@ -275,7 +319,8 @@ final class shift_plan {
      */
     public static function for_request(array $payload): self {
         $delta = self::parse_delta($payload['delta'] ?? null);
-        if ($delta === null) {
+        $calendar = self::parse_calendar_days($payload);
+        if ($delta === null || !$calendar['valid']) {
             throw new \moodle_exception('invalid_delta', 'local_coursectrl');
         }
         $mode = $payload['shiftmode'] ?? self::DEFAULT_MODE;
@@ -286,7 +331,7 @@ final class shift_plan {
         if ($timezone !== null && (!is_string($timezone) || !self::is_valid_timezone($timezone))) {
             throw new \moodle_exception('invalid_timezone', 'local_coursectrl');
         }
-        return self::from_delta($delta, $mode, $timezone);
+        return self::from_delta($delta, $mode, $timezone, $calendar['days']);
     }
 
     /**
@@ -329,7 +374,7 @@ final class shift_plan {
         if ($old === 0 || $this->mode !== self::MODE_CALENDAR) {
             return false;
         }
-        $days = intdiv($this->delta, 86400);
+        $days = $this->calendardays;
         if ($days === 0) {
             return false;
         }
@@ -374,13 +419,13 @@ final class shift_plan {
      * @return int New timestamp.
      */
     public function shift(int $old): int {
-        if ($old === 0 || $this->delta === 0) {
+        if ($old === 0) {
             return $old;
         }
         if ($this->mode === self::MODE_SECONDS) {
             return $old + $this->delta;
         }
-        $days = intdiv($this->delta, 86400);
+        $days = $this->calendardays;
         $remainder = $this->delta - $days * 86400;
         $new = $old;
         if ($days !== 0) {

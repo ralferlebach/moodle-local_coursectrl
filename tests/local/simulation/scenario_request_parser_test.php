@@ -90,6 +90,14 @@ final class scenario_request_parser_test extends \advanced_testcase {
 
         $this->assertSame('scenario_json', scenario_request_parser::payload_from_json('nope', 100, [])['error']);
         $this->assertSame('scenario_json', scenario_request_parser::payload_from_json('{"cms":{"5":3}}', 100, [])['error']);
+        // A repeated key inside the JSON is as ambiguous as a repeated form field: refused, not guessed.
+        foreach (
+            ['{"cms":{"5":{"grade":1,"grade":2}}}', '{"cms":{"5":{"passed":true},"5":{"passed":false}}}',
+            '{"cms":{},"cms":{"5":{"passed":true}}}', '{"cms":{"5":{"grade":1,"gr\\u0061de":2}}}'] as $ambiguous
+        ) {
+            $error = scenario_request_parser::payload_from_json($ambiguous, 100, [])['error'];
+            $this->assertSame('scenario_json', $error, $ambiguous);
+        }
         $big = str_repeat(' ', simulation_scenario::MAX_PAYLOAD_BYTES + 1);
         $this->assertSame('scenario_too_large', scenario_request_parser::payload_from_json($big, 100, [])['error']);
     }

@@ -4,8 +4,8 @@
 # One workflow for every purpose of this repository: profile "dev" for development and pull
 # requests into it, profile "full" for main, release tags and pull requests into main. The
 # Moodle/PHP/DB cells live in .github/ci-matrix.json. Siblings are fetched from development
-# (else main), third-party modules from a branch per Moodle release; no commit pins. Moodle
-# checks the declared dependencies at install. Feature branches are tested
+# (main only when development does not exist); third-party test modules from checked exact
+# commits. Moodle checks the declared dependencies at install. Feature branches are tested
 # through their pull request, so no commit runs twice in the same context. No schedules.
 ##############################################################################
 
@@ -50,6 +50,7 @@ jobs:
       phpunit: ${{ steps.plan.outputs.phpunit }}
       behat: ${{ steps.plan.outputs.behat }}
       playwright: ${{ steps.plan.outputs.playwright }}
+      siblings: ${{ steps.siblings.outputs.refs }}
     steps:
       - name: Check out plugin
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -61,6 +62,11 @@ jobs:
           REF: ${{ github.ref }}
           BASE: ${{ github.base_ref }}
           REQUESTED: ${{ inputs.profile || 'auto' }}
+      - name: Newest commits of the siblings, the same for every job of this run
+        id: siblings
+        run: |
+          refs=$(bash .github/scripts/fetch_family.sh . --resolve)
+          echo "refs=$refs" | tee -a "$GITHUB_OUTPUT"
 
   phplint:
     name: PHP syntax / PHP ${{ matrix.php }}
@@ -86,6 +92,34 @@ jobs:
             | xargs -0 -n 50 -P 4 php -l > /tmp/phplint.log
           grep -v '^No syntax errors detected' /tmp/phplint.log || true
           echo "$(grep -c '^No syntax errors detected' /tmp/phplint.log) files without syntax errors"
+
+  workflow-lint:
+    # Required for main under this name. No "needs": a skipped required check would count as passed.
+    name: Workflow lint
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: actionlint 1.7.12 with shellcheck
+        run: |
+          curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum --check
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          shellcheck --version | head -2
+          /tmp/actionlint -color -shellcheck shellcheck
+          shellcheck .github/scripts/*.sh
+      - name: The checks the rule for main asks for exist and cannot be skipped
+        run: python3 .github/scripts/required_checks.py .
+
+  npm-audit:
+    # Required for main under this name, for the same reason without "needs".
+    name: npm audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Known vulnerabilities in the Playwright tooling, from the lock file
+        run: npm --prefix tests/playwright audit --package-lock-only --audit-level=high
 
   static:
     # Quality checks run once per core context, outside the database matrix. Third-party test
@@ -134,19 +168,11 @@ jobs:
           (cd ci/vendor/bin && pwd) >> "$GITHUB_PATH"
           sudo locale-gen en_AU.UTF-8
           echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
-      - name: Workflow lint (actionlint 1.7.12 with shellcheck)
-        if: ${{ always() }}
-        run: |
-          set -o pipefail
-          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12 /tmp
-          shellcheck --version | head -2
-          (cd plugin && /tmp/actionlint -color -shellcheck shellcheck) 2>&1 | tee ci-logs/actionlint.log
-          shellcheck plugin/.github/scripts/*.sh 2>&1 | tee ci-logs/shellcheck.log
       - name: Repository conventions (CI script modes and interpreter calls)
         if: ${{ always() }}
         run: |
           rc=0
-          for f in .github/scripts/ci_plan.py .github/scripts/fetch_family.sh .github/scripts/run_phpunit.sh; do
+          for f in .github/scripts/ci_plan.py .github/scripts/fetch_family.sh .github/scripts/run_phpunit.sh .github/scripts/ci_complete.sh .github/scripts/required_checks.py; do
             m=$(git -C plugin ls-files -s -- "$f" | cut -d' ' -f1)
             if [[ "$m" != "100644" ]]; then echo "::error::$f has mode $m; convention: 100644, called via interpreter"; rc=1; fi
           done
@@ -157,9 +183,9 @@ jobs:
       - name: JavaScript unit tests (shared contract vectors)
         if: ${{ always() }}
         run: set -o pipefail; node --test plugin/tests/js/*.test.js 2>&1 | tee ci-logs/jstests.log
-      - name: npm audit (Playwright tooling)
+      - name: Self-test of the CI scripts (missing suite, skipped job, missing sibling)
         if: ${{ always() }}
-        run: set -o pipefail; (cd plugin/tests/playwright && npm audit --audit-level=high) 2>&1 | tee ci-logs/npm-audit.log
+        run: bash plugin/.github/scripts/selftest.sh plugin ci-logs
       - name: Files removed in earlier releases must not exist
         if: ${{ always() }}
         run: |
@@ -169,12 +195,13 @@ jobs:
             if [[ -e "plugin/$path" ]]; then echo "::error::stale file still present: $path"; rc=1; fi
           done < plugin/db/removed_files.txt
           exit "$rc"
-      - name: Fetch siblings (development, else main)
+      - name: Fetch siblings (development; main only if development is missing)
         id: fetch
         if: ${{ always() }}
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins" --siblings-only
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Install Moodle and plugin (no test init)
         id: install
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
@@ -283,6 +310,7 @@ jobs:
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Install Moodle, plugin and dependencies (no test init)
         run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins" --no-init
         env:
@@ -367,13 +395,21 @@ jobs:
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Install Moodle, plugin and dependencies
         run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins"
         env:
           DB: ${{ matrix.database }}
           MOODLE_BRANCH: ${{ matrix.moodle }}
+      - name: Record the environment
+        run: bash plugin/.github/scripts/environment.sh moodle ci-logs/environment.txt
       - name: PHPUnit (plugin and every subplugin suite)
         run: bash plugin/.github/scripts/run_phpunit.sh "$COMPONENT" ${{ matrix.coverage && '--coverage' || '' }}
+      - name: Negative probe (a deliberate defect must turn its suite red)
+        if: ${{ matrix.coverage }}
+        run: python3 plugin/.github/scripts/negative_probe.py plugin moodle ci-logs
+      - name: Upgrade from the published state (main), schema check
+        run: bash plugin/.github/scripts/upgrade_check.sh plugin "$COMPONENT" local/coursectrl
       - name: Coverage floor
         if: ${{ matrix.coverage }}
         run: |
@@ -381,17 +417,19 @@ jobs:
           # find the test fixtures of tool packages (pdepend ships clover.xml files).
           report="$GITHUB_WORKSPACE/coverage.xml"
           if [[ ! -s "$report" ]]; then echo "::error::no Clover report at $report"; exit 1; fi
-          php plugin/tools/coverage_gate.php "$report" 50 | tee ci-logs/coverage.log
-          echo "COVERAGE_REPORT=$report" >> "$GITHUB_ENV"
+          php plugin/tools/coverage_gate.php "$report" 50 coverage-repository.xml | tee ci-logs/coverage.log
+          # Coveralls finds the sources by the paths of the repository, seen from the working directory.
+          for entry in plugin/classes plugin/lib.php plugin/block_*.php; do
+            if [ -e "$entry" ]; then ln -s "$entry" "$(basename "$entry")"; fi
+          done
       - name: Upload coverage to Coveralls (report; needs the repository enabled on coveralls.io)
         if: ${{ matrix.coverage }}
         id: coveralls
         continue-on-error: true
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329  # v2
         with:
-          file: ${{ env.COVERAGE_REPORT }}
+          file: coverage-repository.xml
           format: clover
-          base-path: moodle/local/coursectrl
       - name: Record the Coveralls status
         if: ${{ matrix.coverage }}
         run: |
@@ -465,11 +503,14 @@ jobs:
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" "$GITHUB_WORKSPACE/extra-plugins"
         env:
           MOODLE_BRANCH: ${{ matrix.moodle }}
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Install Moodle, plugin and dependencies
         run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1 --extra-plugins "$GITHUB_WORKSPACE/extra-plugins"
         env:
           DB: ${{ matrix.database }}
           MOODLE_BRANCH: ${{ matrix.moodle }}
+      - name: Record the environment
+        run: bash plugin/.github/scripts/environment.sh moodle ci-logs/environment.txt
       - name: Behat (Chrome)
         run: set -o pipefail; moodle-plugin-ci behat --profile chrome --tags "@$COMPONENT&&~@broken" --dump 2>&1 | tee ci-logs/behat.log
       - name: Collect Behat failure dumps
@@ -524,8 +565,10 @@ jobs:
           node-version: '22'
       - name: Check out Moodle
         run: git clone --depth 1 --branch "$MOODLE_BRANCH" https://github.com/moodle/moodle.git moodle
-      - name: Fetch siblings (development, else main)
+      - name: Fetch siblings (development; main only if development is missing)
         run: bash plugin/.github/scripts/fetch_family.sh plugin "$MOODLE_BRANCH" extra-plugins --siblings-only
+        env:
+          SIBLING_REFS: ${{ needs.plan.outputs.siblings }}
       - name: Copy plugin and siblings into Moodle
         run: |
           root=moodle
@@ -564,26 +607,41 @@ jobs:
           done
           if [ "$code" != "200" ]; then echo "::error::Moodle not reachable (HTTP $code)"; tail -50 /tmp/moodle-server.log; exit 1; fi
           npm test
-      - name: Collect failed tests only
-        if: ${{ failure() }}
+      - name: Collect the reports
+        if: ${{ !cancelled() }}
         run: |
-          dest="$RUNNER_TEMP/playwright-failures"
+          dest="$GITHUB_WORKSPACE/ci-logs"
           mkdir -p "$dest"
-          find "$MOODLE_ROOT/local/coursectrl/tests/playwright/test-results" -name error-context.md -print0 2>/dev/null \
-            | while IFS= read -r -d '' ctx; do cp -a "$(dirname "$ctx")" "$dest/"; done
-          find "$dest" -name '*.webm' -delete
-          if [ -s /tmp/moodle-server.log ]; then gzip -c /tmp/moodle-server.log > "$dest/moodle-server.log.gz"; fi
-      - name: Upload playwright-failures-${{ matrix.moodle }}
+          bash plugin/.github/scripts/environment.sh moodle "$dest/environment.txt"
+          for part in results.json junit.xml axe screenshots; do
+            if [ -e "$MOODLE_ROOT/local/coursectrl/tests/playwright/reports/$part" ]; then
+              cp -a "$MOODLE_ROOT/local/coursectrl/tests/playwright/reports/$part" "$dest/"
+            else
+              echo "::error::browser report $part is missing"
+              exit 1
+            fi
+          done
+          # Traces: of failed stories, and of the one story that always records.
+          find "$MOODLE_ROOT/local/coursectrl/tests/playwright/test-results" -name trace.zip -print0 2>/dev/null \
+            | while IFS= read -r -d '' t; do
+                mkdir -p "$dest/traces"
+                cp "$t" "$dest/traces/$(basename "$(dirname "$t")").zip"
+              done
+      - name: Collect the server log of a failed run
         if: ${{ failure() }}
+        run: if [ -s /tmp/moodle-server.log ]; then mkdir -p ci-logs; gzip -c /tmp/moodle-server.log > ci-logs/moodle-server.log.gz; fi
+      - name: Upload playwright-${{ matrix.moodle }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
-          name: playwright-failures-${{ matrix.moodle }}
-          path: ${{ runner.temp }}/playwright-failures
+          name: playwright-${{ matrix.moodle }}
+          path: ci-logs
           retention-days: 7
           if-no-files-found: ignore
 
   release:
-    # Release profile only: what the distributed ZIP contains, and the family version lockstep.
+    # Release profile only: what the distributed ZIP contains. Family compatibility is Moodle's
+    # dependency check at install; there is no version-equality rule.
     name: Release checks
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.expected), 'release') }}
@@ -595,49 +653,39 @@ jobs:
         run: |
           git archive --format=tar HEAD | tar -t > /tmp/files.txt
           rc=0
-          for forbidden in '^\.github/' '^tools/' '^tests/playwright/' '^tests/performance/' '^makefile$' '^phpcs\.xml$' '^phpstan\.neon\.dist$' '^RELEASE-MANIFEST\.json$'; do
+          for forbidden in '^\.github/' '^tools/' '^tests/playwright/' '^tests/performance/' '^tests/screenreader/' '^makefile$' '^phpcs\.xml$' '^phpstan\.neon\.dist$' '^RELEASE-MANIFEST\.json$'; do
             if grep -E "$forbidden" /tmp/files.txt; then echo "::error::development file in the release: $forbidden"; rc=1; fi
           done
           for required in '^version\.php$' '^lang/en/'; do
             if ! grep -qE "$required" /tmp/files.txt; then echo "::error::missing in the release: $required"; rc=1; fi
           done
           exit "$rc"
-      - name: Family version lockstep (enforced on tags)
-        run: |
-          version_of() { grep -oE "plugin->version[[:space:]]*=[[:space:]]*[0-9]+" "$1" | grep -oE '[0-9]+$'; }
-          own=$(version_of version.php)
-          echo "local_coursectrl: $own"
-          rc=0
-          while IFS=$'\t' read -r name url; do
-            git clone --quiet --depth 1 --branch main "$url" "/tmp/$name"
-            v=$(version_of "/tmp/$name/version.php")
-            echo "$name@main $(git -C "/tmp/$name" rev-parse HEAD): $v"
-            if [[ "$v" != "$own" ]]; then rc=1; fi
-          done < <(jq -r '.siblings | to_entries[] | [.key, .value.repository] | @tsv' .github/coursectrl-family.json)
-          if [[ $rc -ne 0 && "$GITHUB_REF_TYPE" == "tag" ]]; then echo "::error::family versions differ on a release tag"; exit 1; fi
-          if [[ $rc -ne 0 ]]; then echo "::warning::family versions differ (allowed outside tags)"; fi
 
-  ci-complete:
-    # Stable aggregate check: fails on any failed or cancelled job and on a job of the profile
-    # that was skipped. Whether it is required for merging is a repository setting (not set here).
-    name: CI complete
-    needs: [plan, phplint, static, phpstan, phpunit, behat, playwright, release]
+  static-rules:
+    # Required for main under this name: one result for the coding rules and PHPStan on all Moodle versions.
+    name: Static rules
+    needs: [plan, static, phpstan]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Static checks and PHPStan must have succeeded
+        run: bash .github/scripts/ci_complete.sh static '["phpstan", "static"]' "plan=${{ needs.plan.result }}" "static=${{ needs.static.result }}" "phpstan=${{ needs.phpstan.result }}"
+
+  ci-complete:
+    # Stable aggregate check: fails on any failed or cancelled job and on a job of the profile
+    # that was skipped. The rule for main asks for "CI complete", so only the full profile has this name:
+    # the "dev" run of the same commit must not be enough.
+    name: ${{ needs.plan.outputs.profile == 'full' && 'CI complete' || 'CI complete (dev)' }}
+    needs: [plan, workflow-lint, npm-audit, phplint, static, phpstan, phpunit, behat, playwright, release]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: All jobs of the profile must have succeeded
         env:
           EXPECTED: ${{ needs.plan.outputs.expected }}
           PROFILE: ${{ needs.plan.outputs.profile }}
-        run: |
-          echo "profile: $PROFILE; expected: $EXPECTED"
-          rc=0
-          for entry in "plan=${{ needs.plan.result }}" "phplint=${{ needs.phplint.result }}" "static=${{ needs.static.result }}" "phpstan=${{ needs.phpstan.result }}" "phpunit=${{ needs.phpunit.result }}" "behat=${{ needs.behat.result }}" "playwright=${{ needs.playwright.result }}" "release=${{ needs.release.result }}"; do
-            name="${entry%%=*}"; result="${entry#*=}"
-            if [[ "$name" == "plan" ]] || [[ "$EXPECTED" == *"\"$name\""* ]]; then
-              if [[ "$result" != "success" ]]; then echo "::error::$name: $result"; rc=1; else echo "$name: success"; fi
-            else
-              if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then echo "::error::$name: $result"; rc=1; else echo "$name: $result (not in profile)"; fi
-            fi
-          done
-          exit "$rc"
+        run: bash .github/scripts/ci_complete.sh "$PROFILE" "$EXPECTED" "plan=${{ needs.plan.result }}" "workflow-lint=${{ needs.workflow-lint.result }}" "npm-audit=${{ needs.npm-audit.result }}" "phplint=${{ needs.phplint.result }}" "static=${{ needs.static.result }}" "phpstan=${{ needs.phpstan.result }}" "phpunit=${{ needs.phpunit.result }}" "behat=${{ needs.behat.result }}" "playwright=${{ needs.playwright.result }}" "release=${{ needs.release.result }}"

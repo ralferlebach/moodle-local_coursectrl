@@ -24,8 +24,8 @@
 
 namespace coursectrlmod_quiz;
 
-use local_coursectrl\local\contract\batch_attempts_provider;
 use local_coursectrl\local\contract\abstract_activity_adapter;
+use local_coursectrl\local\contract\recovery_facts;
 use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\local\contract\check_helper;
 use local_coursectrl\local\contract\shift_dates_executor;
@@ -33,7 +33,7 @@ use local_coursectrl\local\contract\shift_dates_executor;
 /**
  * Activity adapter wrapping mod_quiz.
  */
-class adapter extends abstract_activity_adapter implements batch_attempts_provider, recovery_provider {
+class adapter extends abstract_activity_adapter implements recovery_provider {
     use shift_dates_executor;
     use check_helper;
 
@@ -256,77 +256,81 @@ class adapter extends abstract_activity_adapter implements batch_attempts_provid
     }
 
     /**
-     * Quiz attempts setting (0 = unlimited) and grading method.
+     * Retry facts: attempts, time window and delays with user and group overrides.
      *
-     * @param int $cmid Course module id.
-     * @return array
-     */
-    public function get_recovery_policy(int $cmid): array {
-        global $DB;
-        $row = $DB->get_record_sql(
-            "SELECT q.attempts, q.grademethod
-               FROM {course_modules} cm
-               JOIN {quiz} q ON q.id = cm.instance
-              WHERE cm.id = :cmid",
-            ['cmid' => $cmid]
-        );
-        if (!$row) {
-            return ['attempts_allowed' => null, 'reopen' => self::REOPEN_NONE, 'grade_method' => null];
-        }
-        $methods = [1 => 'highest', 2 => 'average', 3 => 'first', 4 => 'last'];
-        return [
-            'attempts_allowed' => (int) $row->attempts,
-            'reopen' => self::REOPEN_NONE,
-            'grade_method' => $methods[(int) $row->grademethod] ?? null,
-        ];
-    }
-
-    /**
-     * Finished and abandoned attempts of a user (previews are not counted).
+     * The effective settings equal quiz_settings::create($quizid, $userid) (compared in the tests).
+     * An unfinished attempt is not used up; it can be continued.
      *
-     * @param int $cmid Course module id.
-     * @param int $userid User id.
-     * @return int|null
+     * @param int[] $cmids Course module ids.
+     * @param int|null $userid Learner, null for the structural policy.
+     * @param int $now Time base.
+     * @return array[]
      */
-    public function count_attempts(int $cmid, int $userid): ?int {
+    public function get_recovery_facts(array $cmids, ?int $userid, int $now): array {
         global $DB;
-        return (int) $DB->count_records_sql(
-            "SELECT COUNT(1)
-               FROM {course_modules} cm
-               JOIN {quiz_attempts} qa ON qa.quiz = cm.instance
-              WHERE cm.id = :cmid AND qa.userid = :userid AND qa.preview = 0
-                AND qa.state IN ('finished', 'abandoned')",
-            ['cmid' => $cmid, 'userid' => $userid]
-        );
-    }
-
-    /**
-     * Attempts of a user for several activities in one query.
-     *
-     * @param int[] $cmids  Course module ids.
-     * @param int   $userid User id.
-     * @return array<int, int>
-     */
-    public function count_attempts_batch(array $cmids, int $userid): array {
-        global $DB;
-        if (empty($cmids)) {
+        if (!$cmids) {
             return [];
         }
         [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
-        $params['userid'] = $userid;
         $rows = $DB->get_records_sql(
-            "SELECT cm.id, COUNT(qa.id) AS attempts
+            "SELECT cm.id AS cmid, q.id, q.course, q.attempts, q.grademethod, q.timeopen, q.timeclose, q.delay1, q.delay2,
+                    q.timelimit
                FROM {course_modules} cm
-          LEFT JOIN {quiz_attempts} qa ON qa.quiz = cm.instance AND qa.userid = :userid AND qa.preview = 0
-                    AND qa.state IN ('finished', 'abandoned')
-              WHERE cm.id $insql
-           GROUP BY cm.id",
+               JOIN {quiz} q ON q.id = cm.instance
+              WHERE cm.id $insql",
             $params
         );
-        $out = [];
-        foreach ($rows as $row) {
-            $out[(int) $row->id] = (int) $row->attempts;
+        $methods = [1 => 'highest', 2 => 'average', 3 => 'first', 4 => 'last'];
+        $overrides = [];
+        $attempts = [];
+        if ($userid !== null && $rows) {
+            $quizids = array_map(fn ($row) => (int) $row->id, array_values($rows));
+            $overrides = recovery_facts::overrides(
+                'quiz_overrides',
+                'quiz',
+                $quizids,
+                (int) reset($rows)->course,
+                $userid
+            );
+            [$quizsql, $quizparams] = $DB->get_in_or_equal($quizids, SQL_PARAMS_NAMED);
+            $attempts = $DB->get_records_sql(
+                "SELECT quiz,
+                        SUM(CASE WHEN state IN ('submitted', 'finished', 'abandoned') THEN 1 ELSE 0 END) AS used,
+                        SUM(CASE WHEN state IN ('inprogress', 'overdue') THEN 1 ELSE 0 END) AS running,
+                        MAX(timefinish) AS lastfinish
+                   FROM {quiz_attempts}
+                  WHERE quiz $quizsql AND userid = :userid AND preview = 0
+               GROUP BY quiz",
+                $quizparams + ['userid' => $userid]
+            );
         }
-        return $out;
+        $facts = [];
+        foreach ($rows as $cmid => $quiz) {
+            $own = $overrides[(int) $quiz->id] ?? [];
+            $fact = [
+                'attempts_allowed' => recovery_facts::effective($own, 'attempts', (int) $quiz->attempts),
+                'grade_method' => $methods[(int) $quiz->grademethod] ?? null,
+                'deadline' => recovery_facts::effective($own, 'timeclose', (int) $quiz->timeclose) ?: null,
+                'timelimit' => recovery_facts::effective($own, 'timelimit', (int) $quiz->timelimit) ?: null,
+            ];
+            if ($userid !== null) {
+                $attempt = $attempts[$quiz->id] ?? null;
+                $used = (int) ($attempt->used ?? 0);
+                $from = recovery_facts::effective($own, 'timeopen', (int) $quiz->timeopen, true);
+                $to = recovery_facts::effective($own, 'timeclose', (int) $quiz->timeclose);
+                $delay = $used === 0 ? 0 : (int) ($used === 1 ? $quiz->delay1 : $quiz->delay2);
+                if ($delay > 0) {
+                    $from = max($from, (int) $attempt->lastfinish + $delay);
+                    // The waiting time ends after the quiz closes: no further attempt fits in.
+                    $to = $to > 0 && $from >= $to ? $now : $to;
+                }
+                $fact += recovery_facts::window($from, $to, $now) + [
+                    'attempts_used' => $used,
+                    'can_continue' => (int) ($attempt->running ?? 0) > 0,
+                ];
+            }
+            $facts[(int) $cmid] = recovery_facts::make($fact);
+        }
+        return $facts;
     }
 }

@@ -41,7 +41,9 @@
 namespace local_coursectrl\manager;
 
 use local_coursectrl\event\batch_rolled_back;
+use local_coursectrl\local\access\edit_rights;
 use local_coursectrl\local\calendar\calendar_refresh;
+use local_coursectrl\local\impact\impact_recorder;
 use local_coursectrl\local\contract\restore_result;
 use local_coursectrl\local\persistent\batch;
 use local_coursectrl\local\persistent\batch_item;
@@ -206,6 +208,25 @@ class rollback_manager {
         }
         $cms = $this->load_course_modules($courseid, array_map(fn ($s) => (int) $s->entityid, $snapshots));
 
+        // What Moodle does not let this user edit is not undone either, and nothing else of the batch.
+        $visibility = [];
+        $settings = [];
+        foreach ($snapshots as $snap) {
+            if (isset($cms[(int) $snap->entityid])) {
+                if ($snap->component === entity_state::CM_VISIBILITY) {
+                    $visibility[] = (int) $snap->entityid;
+                } else {
+                    $settings[] = (int) $snap->entityid;
+                }
+            }
+        }
+        if (
+            edit_rights::denied_cms($courseid, $settings, $userid)
+            || edit_rights::denied_cms($courseid, $visibility, $userid, edit_rights::VISIBILITY)
+        ) {
+            return $this->error_result(edit_rights::CODE);
+        }
+
         // Fail closed when anything the batch wrote was changed afterwards: restoring the
         // snapshot would silently overwrite that later change (Local #41). Checked for all
         // snapshots before the first write, so nothing is touched on a conflict.
@@ -226,6 +247,7 @@ class rollback_manager {
         $failed = 0;
         $calendar = [];
         $transaction = null;
+        $impact = new impact_recorder($courseid);
         try {
             $transaction = $DB->start_delegated_transaction();
             foreach ($snapshots as $snap) {
@@ -286,6 +308,7 @@ class rollback_manager {
         rebuild_course_cache($courseid, true);
         // Failures are recorded on the batch and retried, never hidden (#53).
         $calendarfailures = calendar_refresh::run($calendar, array_keys($cms), $batchid, 'rollback');
+        $impact->finish($batchid, impact_recorder::ROLLBACK);
 
         $rolledbackevent = batch_rolled_back::create([
             'context'  => \context_course::instance((int) $batchrecord->courseid),

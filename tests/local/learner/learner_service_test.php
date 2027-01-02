@@ -53,7 +53,7 @@ final class learner_service_test extends \advanced_testcase {
             'availability' => json_encode(['op' => '&', 'showc' => [true],
                 'c' => [['type' => 'completion', 'cm' => (int) $intro->cmid, 'e' => 1]]])]);
         $assign = $gen->create_module('assign', ['course' => $course->id, 'name' => 'Essay', 'grade' => 100,
-            'duedate' => time() + 30 * DAYSECS]);
+            'duedate' => time() + 30 * DAYSECS, 'assignsubmission_onlinetext_enabled' => 1]);
         $DB->set_field('grade_items', 'gradepass', 50, ['itemmodule' => 'assign', 'iteminstance' => $assign->id]);
         $secret = $gen->create_module('page', ['course' => $course->id, 'name' => 'Secret', 'visible' => 0]);
         rebuild_course_cache((int) $course->id, true);

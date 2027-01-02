@@ -30,7 +30,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define(['core/templates'], function(Templates) {
+define(['core/templates', 'local_coursectrl/dialog'], function(Templates, Dialog) {
 
     /**
      * Escape a string for safe HTML insertion.
@@ -239,6 +239,20 @@ define(['core/templates'], function(Templates) {
     };
 
     /**
+     * Form fields of a pinned plan. Calendar days stay as entered: "+1 day -1 hour" must not
+     * become "+23 hours", which is another moment across a clock change (#44).
+     *
+     * @param {object} plan Pinned plan.
+     * @return {{days: number, hours: number, minutes: number}}
+     */
+    var deltaParts = function(plan) {
+        var days = typeof plan.calendardays === 'number' ? plan.calendardays : Math.trunc(plan.delta / 86400);
+        var rest = plan.delta - days * 86400;
+        // Adding 0 turns a negative zero into 0.
+        return {days: days + 0, hours: Math.trunc(rest / 3600) + 0, minutes: Math.trunc((rest % 3600) / 60) + 0};
+    };
+
+    /**
      * Pinned plan of a preview: delta, shift mode and time zone as the server fixed them (#44).
      *
      * @param {object} preview Result from fetchPreview.
@@ -248,7 +262,11 @@ define(['core/templates'], function(Templates) {
         try {
             var p = JSON.parse((preview && preview.payloadjson) || '{}');
             if (typeof p.delta === 'number' && typeof p.shiftmode === 'string' && typeof p.timezone === 'string') {
-                return {delta: p.delta, shiftmode: p.shiftmode, timezone: p.timezone};
+                var plan = {delta: p.delta, shiftmode: p.shiftmode, timezone: p.timezone};
+                if (typeof p.calendardays === 'number') {
+                    plan.calendardays = p.calendardays;
+                }
+                return plan;
             }
         } catch (e) {
             return null;
@@ -448,7 +466,7 @@ define(['core/templates'], function(Templates) {
                 '<span class="badge bg-light text-dark border small">' + fieldNames.length + '</span>' +
                 '<button type="button" class="btn btn-link btn-sm p-0 ms-1 ccwf-preview-toggle"' +
                 ' data-target="' + detailId + '" title="' + escHtml(lbl.lblShowFields || '') + '">' +
-                '<i class="fa fa-info-circle"></i></button>' +
+                '<i class="fa fa-info-circle" aria-hidden="true"></i></button>' +
                 '</div>' +
                 '<div id="' + detailId + '" class="ccwf-preview-detail d-none mt-1">' +
                 fieldBadges +
@@ -632,7 +650,7 @@ define(['core/templates'], function(Templates) {
                 '<button type="button" class="btn btn-link btn-sm p-0 ms-1 ccwf-ctx-btn"' +
                 ' data-before="' + beforeFull + '" data-match="' + matched + '" data-after="' + afterFull + '"' +
                 ' title="' + escHtml(lbl.lblFullContext || '') + '">' +
-                '<i class="fa fa-info-circle"></i></button>' +
+                '<i class="fa fa-info-circle" aria-hidden="true"></i></button>' +
                 '<span class="ccwf-ctx-long text-muted d-none">' +
                 '\u2026' + beforeFull +
                 (replacementDisplay
@@ -788,6 +806,7 @@ define(['core/templates'], function(Templates) {
      * @param {number}  opts.courseid    Course id.
      * @param {Array}    opts.getTargets Function returning the shift target array.
      * @param {Function} opts.getDelta   Function returning delta in seconds, or null for invalid input.
+     * @param {Function} opts.getDays    Function returning the entered whole days (calendar mode).
      * @param {boolean} opts.getScanText Function returning whether text scan is wanted.
      * @param {Function} opts.onComplete Optional callback when workflow is done.
      */
@@ -823,6 +842,8 @@ define(['core/templates'], function(Templates) {
             if (target) {
                 target.classList.remove('d-none');
             }
+            // The button that led here is hidden now: the focus must not fall out of the dialog.
+            Dialog.changed(modal);
         };
 
         /**
@@ -848,6 +869,9 @@ define(['core/templates'], function(Templates) {
             var modeEl = form ? form.querySelector('input[name="shiftmode_choice"]:checked') : null;
             if (modeEl) {
                 payload.shiftmode = modeEl.value;
+            }
+            if (payload.shiftmode === 'calendar' && opts.getDays) {
+                payload.calendardays = opts.getDays();
             }
             if (targets.length > 0) {
                 payload.targets = targets;
@@ -1019,9 +1043,10 @@ define(['core/templates'], function(Templates) {
                     }
                     var fDays = form.querySelector('[name="delta_days"]');
                     var fHours = form.querySelector('[name="delta_hours"]');
-                    var days = Math.trunc(deltaS / 86400);
-                    var hours = Math.trunc((deltaS % 86400) / 3600);
-                    var minutes = Math.trunc((deltaS % 3600) / 60);
+                    var parts = deltaParts(lastPlan);
+                    var days = parts.days;
+                    var hours = parts.hours;
+                    var minutes = parts.minutes;
                     if (fDays) {
                         fDays.value = days;
                     }
@@ -1042,6 +1067,8 @@ define(['core/templates'], function(Templates) {
                             '</div>';
                         Templates.replaceNodeContents(previewBody, spinnerHtml, '');
                     }
+                    // The button is disabled now: keep the focus in the dialog.
+                    Dialog.changed(modal);
 
                     // Closure vars so the flat promise chain can share state across .then() calls.
                     var shiftResult = null;
@@ -1065,8 +1092,8 @@ define(['core/templates'], function(Templates) {
                             var shiftedfields = s.fieldcount || s.success;
                             var shiftedacts = s.success;
                             successHtml =
-                                '<div class="alert alert-success py-2 mb-2 small">' +
-                                '<i class="fa fa-check-circle mr-1"></i>' +
+                                '<div class="alert alert-success py-2 mb-2 small" role="status">' +
+                                '<i class="fa fa-check-circle mr-1" aria-hidden="true"></i>' +
                                 '<strong>' + shiftedfields + '</strong> ' +
                                 escHtml(lbl.msgShifted) +
                                 ' <span class="text-muted">(' + shiftedacts + ' ' + escHtml(lbl.lblActivities) + ')</span>' +
@@ -1101,6 +1128,8 @@ define(['core/templates'], function(Templates) {
                                         }
                                     });
                                 }
+                                setTitle(modal.getAttribute('data-label-result') || '');
+                                Dialog.changed(modal);
                                 return null;
                             }
 
@@ -1258,6 +1287,7 @@ define(['core/templates'], function(Templates) {
         readLabels: readLabels,
         planFromPreview: planFromPreview,
         shiftWallClock: shiftWallClock,
+        deltaParts: deltaParts,
         /**
          * Wire context-expand toggle buttons inside a panel.
          *

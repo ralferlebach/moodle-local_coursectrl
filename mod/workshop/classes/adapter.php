@@ -26,12 +26,14 @@ namespace coursectrlmod_workshop;
 
 use local_coursectrl\local\contract\abstract_activity_adapter;
 use local_coursectrl\local\contract\check_helper;
+use local_coursectrl\local\contract\recovery_facts;
+use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\local\contract\shift_dates_executor;
 
 /**
  * Activity adapter wrapping mod_workshop.
  */
-class adapter extends abstract_activity_adapter {
+class adapter extends abstract_activity_adapter implements recovery_provider {
     use shift_dates_executor;
     use check_helper;
 
@@ -286,5 +288,63 @@ class adapter extends abstract_activity_adapter {
             }
         }
         return $results;
+    }
+
+    /**
+     * Retry facts: the submission phase for the own work, the assessment phase for peer assessments.
+     *
+     * The teacher switches phases, also back, so later phases never count as final: outside the
+     * submission phase the rule gives no answer for the submission grade. Open peer assessments
+     * are an own task of the learner in the assessment phase.
+     *
+     * @param int[] $cmids Course module ids.
+     * @param int|null $userid Learner, null for the structural policy.
+     * @param int $now Time base.
+     * @return array[]
+     */
+    public function get_recovery_facts(array $cmids, ?int $userid, int $now): array {
+        global $DB;
+        if (!$cmids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
+        $rows = $DB->get_records_sql(
+            "SELECT cm.id AS cmid, w.phase, w.submissionstart, w.submissionend, w.latesubmissions,
+                    w.assessmentstart, w.assessmentend,
+                    (SELECT COUNT(1)
+                       FROM {workshop_assessments} wa
+                       JOIN {workshop_submissions} ws ON ws.id = wa.submissionid
+                      WHERE ws.workshopid = w.id AND ws.example = 0 AND wa.reviewerid = :userid
+                            AND wa.grade IS NULL) AS pending
+               FROM {course_modules} cm
+               JOIN {workshop} w ON w.id = cm.instance
+              WHERE cm.id $insql",
+            $params + ['userid' => $userid ?? 0]
+        );
+        $facts = [];
+        foreach ($rows as $cmid => $workshop) {
+            $phase = (int) $workshop->phase;
+            // Phases of workshop: 10 setup, 20 submission, 30 assessment, 40 evaluation, 50 closed.
+            $fact = [
+                'attempts_allowed' => $phase === 20 ? 0 : null,
+                'deadline' => (int) match ($phase) {
+                    20 => $workshop->submissionend,
+                    30 => $workshop->assessmentend,
+                    default => 0,
+                } ?: null,
+            ];
+            if ($userid !== null && $phase === 20) {
+                $fact += recovery_facts::window(
+                    $workshop->submissionstart,
+                    empty($workshop->latesubmissions) ? $workshop->submissionend : 0,
+                    $now
+                );
+            } else if ($userid !== null && $phase === 30) {
+                $window = recovery_facts::window($workshop->assessmentstart, $workshop->assessmentend, $now);
+                $fact['open_task'] = (int) $workshop->pending > 0 && $window['window'] === recovery_facts::WINDOW_OPEN;
+            }
+            $facts[(int) $cmid] = recovery_facts::make($fact);
+        }
+        return $facts;
     }
 }

@@ -119,7 +119,21 @@ $DB->set_field('tool_usertours_tours', 'enabled', 0);
 set_user_preference('drawer-open-block', 1, $teacher);
 cache_helper::purge_by_definition('tool_usertours', 'tourdata');
 
+// Assistants may look at everything and edit nothing (a role of the site: the capability is not a
+// default of non-editing teachers); themes are chosen by address.
+$viewer = $gen->create_role(['shortname' => 'ccviewer' . $suffix, 'archetype' => 'teacher']);
+assign_capability('local/coursectrl:view', CAP_ALLOW, $viewer, context_system::instance()->id);
+$assistant = $gen->create_user(['username' => 'ccassistant' . $suffix, 'password' => $password, 'firstname' => 'Alex',
+    'lastname' => 'Assistant']);
+$gen->enrol_user($assistant->id, $course->id, 'ccviewer' . $suffix);
+$gen->enrol_user($assistant->id, $shiftcourse->id, 'ccviewer' . $suffix);
+set_config('allowthemechangeonurl', 1);
+
+$themes = core_component::get_plugin_list('theme');
 $exports = [
+    // Classic is part of Moodle up to 5.2.
+    'COURSECTRL_THEMES' => implode(',', array_intersect(['boost', 'classic'], array_keys($themes))),
+    'COURSECTRL_ASSISTANT' => $assistant->username,
     'COURSECTRL_BASE_URL' => $CFG->wwwroot,
     'COURSECTRL_COURSEID' => (string) $course->id,
     'COURSECTRL_COURSENAME' => $course->fullname,

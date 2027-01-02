@@ -51,6 +51,9 @@ use local_coursectrl\local\entity\cm_item;
  * Derives the set of meaningful learner group profiles for a course.
  */
 class group_profile_extractor {
+    /** @var string Label code of the profile without groups; shown through a language string. */
+    public const NO_GROUPS = 'nogroups';
+
     /** @var int Maximum number of profiles to return as a safety cap. */
     private int $maxprofiles;
 
@@ -89,16 +92,24 @@ class group_profile_extractor {
      *
      * @param int       $courseid    Course id.
      * @param cm_item[] $cms         Course modules keyed by cmid.
+     * @param string[] $sectiontrees Availability JSON of the sections: they gate their activities.
      * @return array[] List of profile arrays.
      */
-    public function extract(int $courseid, array $cms): array {
+    public function extract(int $courseid, array $cms, array $sectiontrees = []): array {
         global $DB;
         $this->truncated = false;
+        $trees = [];
+        foreach (array_merge(array_map(fn ($cm) => $cm->availability, array_values($cms)), $sectiontrees) as $json) {
+            $tree = empty($json) ? null : json_decode($json, true);
+            if (is_array($tree)) {
+                $trees[] = $tree;
+            }
+        }
 
         // Step 1: collect all group ids referenced in any availability tree, including the
         // groups behind grouping conditions and one group for "any group" conditions (#65).
-        $referencedgroups = $this->collect_referenced_groups($cms);
-        [$groupingids, $anygroup] = $this->collect_grouping_refs($cms);
+        $referencedgroups = $this->collect_referenced_groups($trees);
+        [$groupingids, $anygroup] = $this->collect_grouping_refs($trees, $cms);
         if (!empty($groupingids)) {
             [$gsql, $gparams] = $DB->get_in_or_equal($groupingids, SQL_PARAMS_NAMED);
             $referencedgroups = array_merge($referencedgroups, array_map(
@@ -116,12 +127,12 @@ class group_profile_extractor {
 
         if (empty($referencedgroups)) {
             // No group conditions in this course — only the no-group profile.
-            return [['groupids' => [], 'groupingids' => [], 'label' => '(no groups)']];
+            return [['groupids' => [], 'groupingids' => [], 'label' => self::NO_GROUPS]];
         }
 
         // Step 2: every (group, grouping) membership of the referenced groups and groupings.
         // A recordset keeps every pair: one group may belong to several groupings (#65).
-        $directgroups = array_values(array_unique($this->collect_referenced_groups($cms)));
+        $directgroups = array_values(array_unique($this->collect_referenced_groups($trees)));
         $groupingof = [];
         $where = [];
         $params = ['courseid' => $courseid];
@@ -169,20 +180,13 @@ class group_profile_extractor {
         sort($reps);
 
         // Step 4/5: subsets of the representatives, smallest first, capped.
-        $profiles = [['groupids' => [], 'groupingids' => [], 'label' => '(no groups)']];
+        $profiles = [['groupids' => [], 'groupingids' => [], 'label' => self::NO_GROUPS]];
+        $resolver = new group_resolver($courseid);
         $total = count($reps) >= 31 ? PHP_INT_MAX : (1 << count($reps));
         foreach ($this->subsets_by_size($reps, $this->maxprofiles - 1) as $groupids) {
-            $groupingidsofprofile = [];
-            foreach ($groupids as $gid) {
-                foreach ($groupingof[$gid] ?? [] as $giid) {
-                    $groupingidsofprofile[$giid] = $giid;
-                }
-            }
-            $groupingidsofprofile = array_values($groupingidsofprofile);
-            sort($groupingidsofprofile);
             $profiles[] = [
                 'groupids'    => $groupids,
-                'groupingids' => $groupingidsofprofile,
+                'groupingids' => $resolver->derive_grouping_ids($groupids),
                 'label'       => implode('+', $groupids),
             ];
         }
@@ -226,21 +230,14 @@ class group_profile_extractor {
     }
 
     /**
-     * Collect all group ids referenced in any CM availability tree.
+     * Collect all group ids referenced in any availability tree.
      *
-     * @param cm_item[] $cms Course modules keyed by cmid.
+     * @param array[] $trees Decoded availability trees.
      * @return int[] Unique group ids found in availability conditions.
      */
-    private function collect_referenced_groups(array $cms): array {
+    private function collect_referenced_groups(array $trees): array {
         $groupids = [];
-        foreach ($cms as $cm) {
-            if (empty($cm->availability)) {
-                continue;
-            }
-            $tree = json_decode($cm->availability, true);
-            if (!is_array($tree)) {
-                continue;
-            }
+        foreach ($trees as $tree) {
             $this->collect_groups_from_node($tree, $groupids);
         }
         return array_values(array_unique($groupids));
@@ -249,10 +246,11 @@ class group_profile_extractor {
     /**
      * Grouping ids of grouping conditions and whether any "any group" condition exists.
      *
-     * @param cm_item[] $cms Course modules.
-     * @return array{0: int[], 1: bool}
+     * @param array[] $trees Decoded availability trees.
+     * @param cm_item[] $cms Course modules, for their own groupings.
+     * @return array
      */
-    private function collect_grouping_refs(array $cms): array {
+    private function collect_grouping_refs(array $trees, array $cms): array {
         $groupingids = [];
         $any = false;
         $walk = function (array $node) use (&$walk, &$groupingids, &$any): void {
@@ -268,11 +266,8 @@ class group_profile_extractor {
                 }
             }
         };
+        array_walk($trees, fn (array $tree) => $walk($tree));
         foreach ($cms as $cm) {
-            $tree = empty($cm->availability) ? null : json_decode($cm->availability, true);
-            if (is_array($tree)) {
-                $walk($tree);
-            }
             if (!empty($cm->groupingid)) {
                 $groupingids[] = (int) $cm->groupingid;
             }

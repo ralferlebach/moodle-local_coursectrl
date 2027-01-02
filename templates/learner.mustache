@@ -1,0 +1,199 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_coursectrl/learner
+
+    Study times, reminders and calendar of a learner. Plain forms, no JavaScript needed.
+
+    Example context (json):
+    {"courseid": 2, "actionurl": "#", "sesskey": "x", "form": "", "hasexceptions": true,
+     "exceptions": [{"date": "2026-12-24", "label": "24 December 2026", "kind": "kept free"}],
+     "hasreminders": true, "reminders": [{"cmid": 5, "name": "Essay", "course": "M1", "url": "#",
+       "deadline": "Friday, 8:00", "state": "Planned"}],
+     "haspossible": true, "possible": [{"cmid": 6, "label": "Quiz (Monday)"}],
+     "leads": [{"hours": 24, "label": "1 day before"}], "maxhours": 336,
+     "hasfeeds": true, "feeds": [{"id": 1, "scope": "M1", "selection": "with a reminder", "expires": "June", "used": "never"}],
+     "newfeed": null, "feeddays": 180, "downloadall": "#", "downloadreminders": "#", "notificationurl": "#",
+     "courseurl": "/course/view.php?id=2"}
+}}
+<div data-region="local_coursectrl-learner">
+    <p class="float-end float-right ms-2 ml-2"><a class="btn btn-sm btn-outline-secondary" href="{{courseurl}}" data-link="course">{{#str}} nav_course, local_coursectrl {{/str}}</a></p>
+    <p>{{#str}} learner_intro, local_coursectrl {{/str}}</p>
+
+    <section class="mb-4" aria-labelledby="cc-learner-times">
+        <h3 id="cc-learner-times">{{#str}} learner_times, local_coursectrl {{/str}}</h3>
+        <p>{{#str}} learner_times_desc, local_coursectrl {{/str}}</p>
+        {{{form}}}
+        <h4>{{#str}} timeprefs_exceptions, local_coursectrl {{/str}}</h4>
+        {{#hasexceptions}}
+        <ul class="list-unstyled" data-region="local_coursectrl-exceptions">
+            {{#exceptions}}
+            <li class="d-flex flex-wrap align-items-center mb-1">
+                <span class="me-2 mr-2">{{label}}: {{kind}}</span>
+                <form method="post" action="{{actionurl}}">
+                    <input type="hidden" name="courseid" value="{{courseid}}">
+                    <input type="hidden" name="sesskey" value="{{sesskey}}">
+                    <input type="hidden" name="action" value="exception">
+                    <input type="hidden" name="date" value="{{date}}">
+                    <input type="hidden" name="kind" value="flexible">
+                    <button class="btn btn-sm btn-outline-secondary" aria-label="{{#str}} timeprefs_exception_remove, local_coursectrl, {{label}} {{/str}}">{{#str}} remove {{/str}}</button>
+                </form>
+            </li>
+            {{/exceptions}}
+        </ul>
+        {{/hasexceptions}}
+        <form method="post" action="{{actionurl}}" class="d-flex flex-wrap align-items-end" data-region="local_coursectrl-addexception">
+            <input type="hidden" name="courseid" value="{{courseid}}">
+            <input type="hidden" name="sesskey" value="{{sesskey}}">
+            <input type="hidden" name="action" value="exception">
+            <div class="me-2 mr-2 mb-2">
+                <label for="cc-learner-date">{{#str}} timeprefs_exception_date, local_coursectrl {{/str}}</label>
+                <input type="date" class="form-control" id="cc-learner-date" name="date" required>
+            </div>
+            <div class="me-2 mr-2 mb-2">
+                <label for="cc-learner-kind">{{#str}} timeprefs_exception_kind, local_coursectrl {{/str}}</label>
+                <select class="form-select custom-select" id="cc-learner-kind" name="kind">
+                    <option value="avoid">{{#str}} timeprefs_exception_avoid, local_coursectrl {{/str}}</option>
+                    <option value="prefer">{{#str}} timeprefs_exception_prefer, local_coursectrl {{/str}}</option>
+                </select>
+            </div>
+            <button class="btn btn-secondary mb-2">{{#str}} timeprefs_exception_add, local_coursectrl {{/str}}</button>
+        </form>
+    </section>
+
+    <section class="mb-4" aria-labelledby="cc-learner-reminders">
+        <h3 id="cc-learner-reminders">{{#str}} learner_reminders, local_coursectrl {{/str}}</h3>
+        <p>{{#str}} learner_reminders_desc, local_coursectrl {{/str}}
+            <a href="{{notificationurl}}">{{#str}} learner_notifications, local_coursectrl {{/str}}</a></p>
+        {{#hasreminders}}
+        <div class="table-responsive">
+        <table class="table table-sm" data-region="local_coursectrl-reminders">
+            <caption class="visually-hidden sr-only">{{#str}} learner_reminders, local_coursectrl {{/str}}</caption>
+            <thead><tr>
+                <th scope="col">{{#str}} activity {{/str}}</th>
+                <th scope="col">{{#str}} reminder_deadline, local_coursectrl {{/str}}</th>
+                <th scope="col">{{#str}} status {{/str}}</th>
+                <th scope="col">{{#str}} actions {{/str}}</th>
+            </tr></thead>
+            <tbody>
+            {{#reminders}}
+            <tr data-cmid="{{cmid}}">
+                <th scope="row"><a href="{{url}}">{{name}}</a> <span class="text-muted">({{course}})</span></th>
+                <td>{{deadline}}</td>
+                <td data-region="local_coursectrl-reminderstate">{{state}}</td>
+                <td>
+                    <form method="post" action="{{actionurl}}">
+                        <input type="hidden" name="courseid" value="{{courseid}}">
+                        <input type="hidden" name="sesskey" value="{{sesskey}}">
+                        <input type="hidden" name="action" value="unremind">
+                        <input type="hidden" name="cmid" value="{{cmid}}">
+                        <button class="btn btn-sm btn-outline-secondary" aria-label="{{#str}} reminder_remove, local_coursectrl, {{name}} {{/str}}">{{#str}} remove {{/str}}</button>
+                    </form>
+                </td>
+            </tr>
+            {{/reminders}}
+            </tbody>
+        </table>
+        </div>
+        {{/hasreminders}}
+        {{^hasreminders}}<p>{{#str}} reminder_none, local_coursectrl {{/str}}</p>{{/hasreminders}}
+        {{#haspossible}}
+        <form method="post" action="{{actionurl}}" data-region="local_coursectrl-addreminder">
+            <input type="hidden" name="courseid" value="{{courseid}}">
+            <input type="hidden" name="sesskey" value="{{sesskey}}">
+            <input type="hidden" name="action" value="remind">
+            <div class="mb-2">
+                <label for="cc-learner-cm">{{#str}} reminder_activity, local_coursectrl {{/str}}</label>
+                <select class="form-select custom-select" id="cc-learner-cm" name="cmid">
+                    {{#possible}}<option value="{{cmid}}">{{label}}</option>{{/possible}}
+                </select>
+            </div>
+            <fieldset class="mb-2">
+                <legend class="h6">{{#str}} reminder_when, local_coursectrl {{/str}}</legend>
+                {{#leads}}
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="hours" id="cc-learner-lead-{{hours}}" value="{{hours}}" required>
+                    <label class="form-check-label" for="cc-learner-lead-{{hours}}">{{label}}</label>
+                </div>
+                {{/leads}}
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="hours" id="cc-learner-lead-own" value="own" required>
+                    <label class="form-check-label" for="cc-learner-lead-own">{{#str}} reminder_own, local_coursectrl {{/str}}</label>
+                    <input type="number" class="form-control d-inline-block w-auto" name="ownhours" min="1" max="{{maxhours}}" value="48" aria-label="{{#str}} reminder_ownhours, local_coursectrl {{/str}}">
+                </div>
+            </fieldset>
+            <button class="btn btn-secondary">{{#str}} reminder_add, local_coursectrl {{/str}}</button>
+        </form>
+        {{/haspossible}}
+        {{^haspossible}}<p>{{#str}} reminder_nodeadlines, local_coursectrl {{/str}}</p>{{/haspossible}}
+    </section>
+
+    <section class="mb-4" aria-labelledby="cc-learner-calendar">
+        <h3 id="cc-learner-calendar">{{#str}} learner_calendar, local_coursectrl {{/str}}</h3>
+        <p>{{#str}} learner_calendar_desc, local_coursectrl {{/str}}</p>
+        <ul>
+            <li><a href="{{downloadreminders}}" data-region="local_coursectrl-icsreminders">{{#str}} feed_download_reminders, local_coursectrl {{/str}}</a></li>
+            <li><a href="{{downloadall}}" data-region="local_coursectrl-icsall">{{#str}} feed_download_all, local_coursectrl {{/str}}</a></li>
+        </ul>
+        <h4>{{#str}} feed_heading, local_coursectrl {{/str}}</h4>
+        <p>{{#str}} feed_desc, local_coursectrl, {{feeddays}} {{/str}}</p>
+        {{#newfeed}}
+        <div class="alert alert-warning" role="status" data-region="local_coursectrl-newfeed">
+            <label for="cc-learner-newfeed">{{#str}} feed_new, local_coursectrl {{/str}}</label>
+            <input type="text" class="form-control" id="cc-learner-newfeed" readonly value="{{newfeed}}">
+        </div>
+        {{/newfeed}}
+        {{#hasfeeds}}
+        <ul class="list-unstyled" data-region="local_coursectrl-feeds">
+            {{#feeds}}
+            <li class="d-flex flex-wrap align-items-center mb-1">
+                <span class="me-2 mr-2">{{scope}}, {{selection}} – {{#str}} feed_expires, local_coursectrl, {{expires}} {{/str}}, {{#str}} feed_used, local_coursectrl, {{used}} {{/str}}</span>
+                <form method="post" action="{{actionurl}}">
+                    <input type="hidden" name="courseid" value="{{courseid}}">
+                    <input type="hidden" name="sesskey" value="{{sesskey}}">
+                    <input type="hidden" name="action" value="feedrevoke">
+                    <input type="hidden" name="value" value="{{id}}">
+                    <button class="btn btn-sm btn-outline-secondary" aria-label="{{#str}} feed_revoke_label, local_coursectrl, {{scope}} {{/str}}">{{#str}} feed_revoke, local_coursectrl {{/str}}</button>
+                </form>
+            </li>
+            {{/feeds}}
+        </ul>
+        {{/hasfeeds}}
+        <form method="post" action="{{actionurl}}" class="d-flex flex-wrap align-items-end" data-region="local_coursectrl-addfeed">
+            <input type="hidden" name="courseid" value="{{courseid}}">
+            <input type="hidden" name="sesskey" value="{{sesskey}}">
+            <input type="hidden" name="action" value="feedcreate">
+            <div class="me-2 mr-2 mb-2">
+                <label for="cc-learner-scope">{{#str}} feed_scope, local_coursectrl {{/str}}</label>
+                <select class="form-select custom-select" id="cc-learner-scope" name="scope">
+                    <option value="course">{{#str}} feed_scope_course, local_coursectrl {{/str}}</option>
+                    <option value="all">{{#str}} feed_scope_all, local_coursectrl {{/str}}</option>
+                </select>
+            </div>
+            <div class="me-2 mr-2 mb-2">
+                <label for="cc-learner-selection">{{#str}} feed_selection, local_coursectrl {{/str}}</label>
+                <select class="form-select custom-select" id="cc-learner-selection" name="selection">
+                    <option value="reminders">{{#str}} feed_selection_reminders, local_coursectrl {{/str}}</option>
+                    <option value="all">{{#str}} feed_selection_all, local_coursectrl {{/str}}</option>
+                </select>
+            </div>
+            <button class="btn btn-secondary mb-2">{{#str}} feed_create, local_coursectrl {{/str}}</button>
+        </form>
+        <h4>{{#str}} feed_others, local_coursectrl {{/str}}</h4>
+        <p>{{#str}} feed_others_desc, local_coursectrl {{/str}}</p>
+    </section>
+</div>

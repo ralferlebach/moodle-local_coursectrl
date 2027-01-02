@@ -397,4 +397,25 @@ final class condition_evaluator_test extends \advanced_testcase {
         $result = $ev->evaluate($json, $state);
         $this->assertTrue($result['accessible']);
     }
+
+    /**
+     * A completion or grade the learner may not know is unknown for every expectation, also negated,
+     * and the reason names neither grade nor limits (#47).
+     */
+    public function test_undisclosed_facts_are_unknown(): void {
+        $state = new learner_state(self::NOW, [], [], [], [], false, [], [7], [70]);
+        $evaluator = new condition_evaluator();
+        $conditions = array_map(fn (int $e) => ['type' => 'completion', 'cm' => 7, 'e' => $e], [0, 1, 2, 3]);
+        $conditions[] = ['type' => 'grade', 'id' => 70, 'min' => 50];
+        $conditions[] = ['type' => 'grade', 'id' => 70, 'max' => 50];
+        foreach ($conditions as $condition) {
+            foreach (['&', '|', '!&', '!|'] as $op) {
+                $result = $evaluator->evaluate($this->avail($op, [$condition]), $state);
+                $this->assertSame('unknown', $result['status'], json_encode($condition) . $op);
+            }
+            $reason = $evaluator->evaluate_leaf($condition, $state, [])['reason'];
+            $this->assertSame('not_disclosed', $reason['detail']);
+            $this->assertSame([], array_intersect_key($reason, ['grade' => 0, 'min' => 0, 'max' => 0]));
+        }
+    }
 }

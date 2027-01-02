@@ -62,6 +62,9 @@ class field_label_resolver {
     ): string {
         $mgr = get_string_manager();
 
+        // Dates in access restrictions are numbered (availability_from_0): the number says nothing to people.
+        $field = preg_replace('/^(availability_[a-z]+)_\d+$/', '$1', $field);
+
         // Step 1: entity-type-specific component (highest priority).
         $step1components = self::step1_components($entitytype, $modname);
         foreach ($step1components as $component) {

@@ -38,6 +38,7 @@ use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\analysis\group_profile_extractor;
 use local_coursectrl\local\analysis\cascade_analyzer;
 use local_coursectrl\local\analysis\finding_deduplicator;
+use local_coursectrl\local\inventory\section_names;
 
 /**
  * Orchestrates the full risk assessment pipeline for a course.
@@ -124,13 +125,18 @@ class risk_assessment_runner {
         // Structural dead-end detection.
         $findings = $this->deadenddetector->detect($cms, $depindex);
 
-        // Derive learner group profiles; the extractor reports when its cap cut the set short.
-        $groupprofiles = $this->profileextractor->extract($courseid, $cms);
+        // Derive learner group profiles from the restrictions of activities and sections; the
+        // extractor reports when its cap cut the set short.
+        $structure = \local_coursectrl\local\evidence\course_structure::load($courseid);
+        $groupprofiles = $this->profileextractor->extract(
+            $courseid,
+            $cms,
+            array_filter(array_column($structure->sections, 'availability'))
+        );
         $truncated = $this->profileextractor->is_truncated();
 
         // Reachability on the shared evidence graph (issues #70, #71): constructive and
         // critical learners per profile, root causes, witness scenarios, no probabilities.
-        $structure = \local_coursectrl\local\evidence\course_structure::load($courseid);
         $analysis = (new evidence_findings($structure))->analyse($groupprofiles, $truncated, time());
         $evidencefindings = $analysis['findings'];
         $this->lastcoverage = $analysis['coverage'];
@@ -161,7 +167,7 @@ class risk_assessment_runner {
             $cms,
             $depindex,
             $datesbycm,
-            null,
+            new group_resolver($courseid),
             $course
         );
         $items = array_merge($items, $this->convert_consistency_warnings($consistencywarnings, $cms));
@@ -367,7 +373,7 @@ class risk_assessment_runner {
                 $modinfo = get_fast_modinfo($courseid);
                 $course = get_course($courseid);
                 foreach ($modinfo->get_section_info_all() as $sinfo) {
-                    $sname = get_section_name($course, $sinfo);
+                    $sname = section_names::plain($course, $sinfo);
                     $sectionnamesbysid[(int) $sinfo->id] = $sname;
                 }
             } catch (\Throwable $e) {

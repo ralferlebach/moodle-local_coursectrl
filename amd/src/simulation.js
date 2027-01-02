@@ -242,6 +242,27 @@ define(['local_coursectrl/simulation_state'], function(Model) {
     };
 
     /**
+     * Show the groupings that follow from the selected groups; they cannot be chosen themselves (#63).
+     *
+     * @param {HTMLElement} root Root element.
+     */
+    var renderGroupings = function(root) {
+        var derived = [];
+        Array.prototype.forEach.call(root.querySelectorAll('input[name="groupids[]"]:checked'), function(input) {
+            derived = derived.concat((input.getAttribute('data-groupings') || '').split(','));
+        });
+        var any = false;
+        Array.prototype.forEach.call(root.querySelectorAll('[data-groupingid]'), function(badge) {
+            badge.hidden = derived.indexOf(badge.getAttribute('data-groupingid')) === -1;
+            any = any || !badge.hidden;
+        });
+        var none = root.querySelector('[data-region="local_coursectrl-simnogrouping"]');
+        if (none) {
+            none.hidden = any;
+        }
+    };
+
+    /**
      * Close other open dropdown details when one opens or the user clicks outside.
      *
      * @param {HTMLElement} root Root element.
@@ -293,6 +314,8 @@ define(['local_coursectrl/simulation_state'], function(Model) {
         root.addEventListener('change', function(e) {
             if (e.target.matches('[data-field], [data-proxy-field]')) {
                 onChange(store, e.target);
+            } else if (e.target.name === 'groupids[]') {
+                renderGroupings(root);
             }
         });
         var form = root.querySelector('[data-region="local_coursectrl-simform"]');
@@ -312,6 +335,7 @@ define(['local_coursectrl/simulation_state'], function(Model) {
                 store.states[cmid] = initialState(row, store.metas[cmid]);
                 render(store, cmid, null);
             });
+            renderGroupings(root);
         });
         root.setAttribute('data-sim-ready', '1');
         return store;

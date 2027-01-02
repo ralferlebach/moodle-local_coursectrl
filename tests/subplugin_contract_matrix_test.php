@@ -369,6 +369,38 @@ final class subplugin_contract_matrix_test extends \advanced_testcase {
         $this->assertSame($before, self::read_fields($name, $instanceid, $fields), "$name: restore is not exact");
     }
 
+    #[\PHPUnit\Framework\Attributes\DataProvider('adapter_provider')]
+    /**
+     * Every shiftable field of every adapter as a single target through the managers: exactly the
+     * previewed value is written, every other field stays (#42 DoD 2).
+     *
+     * @dataProvider adapter_provider
+     * @param string $name Subplugin name.
+     */
+    public function test_every_field_as_single_target(string $name): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        if (!in_array('shift_dates', $this->adapter($name)->get_supported_actions(), true)) {
+            $this->assertSame([], $this->adapter($name)->get_supported_fields());
+            return;
+        }
+        [$cmid, $instanceid, $values] = $this->create_instance($name);
+        $courseid = (int) $DB->get_field('course_modules', 'course', ['id' => $cmid]);
+        foreach (array_keys($values) as $field) {
+            // One hour: smaller than the distance of the fixture dates, so every order stays valid.
+            $payload = ['delta' => HOURSECS, 'targets' => [['cmid' => $cmid, 'source' => 'adapter', 'field' => $field,
+                'timestamp' => $values[$field]]]];
+            $preview = (new \local_coursectrl\manager\preview_manager())->build($courseid, 'shift_dates', $payload);
+            $this->assertSame([], $preview['errors'], "$name.$field");
+            $this->assertSame([$field], array_keys($preview['changes'][$cmid]->get_fields()), "$name.$field");
+            (new \local_coursectrl\manager\batch_manager())->execute($courseid, 'shift_dates', $preview['payload']
+                + ['expected' => [$cmid => [$field => $values[$field]]]], [], 2);
+            $values[$field] += HOURSECS;
+            $this->assertSame($values, self::read_fields($name, $instanceid, array_keys($values)), "$name.$field");
+        }
+    }
+
     #[\PHPUnit\Framework\Attributes\DataProvider('provider_provider')]
     /**
      * Every calendar provider implements its contract without network access.

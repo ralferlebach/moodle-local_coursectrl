@@ -13,7 +13,7 @@ Since: 1.3.0 (2026101800).
    * **critical**: fails every reachable activity that has a pass grade and uses up all attempts.
 3. **Course completion** – criteria that the constructive learner cannot reach.
 
-The profile set comes from `group_profile_extractor` (groups of group conditions, groups behind grouping conditions and activity groupings, one group for "any group"). When its cap cuts the set short, `is_truncated()` is true and the coverage line says so.
+The profile set comes from `group_profile_extractor` (groups of group conditions of activities and sections, groups behind grouping conditions and activity groupings, one group for "any group"). When its cap cuts the set short, `is_truncated()` is true and the coverage line says so.
 
 ## Finding model
 
@@ -80,3 +80,4 @@ Export compatibility: the persisted rows keep their table layout; the JSON expor
 * `tests/local/analysis/evidence_findings_test.php` – one matching and one non-matching fixture per case class, root folding, truncation, witness scenario validity, migration table.
 * `tests/output/checks_page_test.php::test_risks_tab_evidence_view` – overview, five questions, actions, reload without probability.
 * `tests/behat/deep_analysis.feature` – report, evidence drill-down, filters, witness scenario link (Moodle 4.5 and 5.3).
+* `tests/output/finding_suggestions_test.php` – a realistic course with one mistake of every case class: the report names exactly these, in words a teacher can read, and every suggestion of the kind “settings” is followed through its own link and removes the finding without creating a new one.

@@ -238,6 +238,98 @@ final class calendar_refresh_test extends \advanced_testcase {
     }
 
     /**
+     * Course with two assignments shifted in one batch that has a pending refresh for the first.
+     *
+     * @param string $component Component of the pending entry.
+     * @return array [batchid, first assign, second assign]
+     */
+    private function pending_batch(string $component): array {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $assigns = [];
+        foreach ([0, 1] as $i) {
+            $assigns[$i] = $this->getDataGenerator()->create_module('assign', ['course' => $course->id,
+                'duedate' => self::BASE + 7 * DAYSECS]);
+        }
+        $batchid = (new batch_manager())->execute((int) $course->id, 'shift_dates', ['delta' => DAYSECS], [], 2);
+        $batch = new batch($batchid);
+        $entries = array_map(fn ($a) => ['component' => $component, 'cmids' => [(int) $a->cmid], 'message' => 'x',
+            'phase' => 'execute', 'state' => calendar_refresh::STATE_PENDING, 'time' => time()], $assigns);
+        $batch->set('sideeffectsjson', json_encode(['calendar' => $entries]));
+        $batch->update();
+        return [$batchid, $assigns[0], $assigns[1]];
+    }
+
+    /**
+     * A retry that runs after a later shift or undo keeps the later dates, repeats without effect
+     * and closes only the entry it belongs to.
+     */
+    public function test_late_retry_keeps_later_changes(): void {
+        global $DB;
+        [$batchid, $first, $second] = $this->pending_batch('mod_assign');
+        $courseid = (int) $first->course;
+        $later = (new batch_manager())->execute($courseid, 'shift_dates', ['delta' => 3 * DAYSECS], [(int) $first->cmid], 2);
+        $retry = fn () => calendar_refresh::retry($batchid, 'mod_assign', [(int) $first->cmid], 'execute');
+
+        $retry();
+        $this->assertSame(self::BASE + 11 * DAYSECS, (int) $DB->get_field('assign', 'duedate', ['id' => $first->id]));
+        $this->assertSame(self::BASE + 11 * DAYSECS, $this->events('assign', (int) $first->id)['due']);
+        $states = array_column(calendar_refresh::recorded(new batch($batchid)), 'state');
+        $this->assertSame([calendar_refresh::STATE_RECOVERED, calendar_refresh::STATE_PENDING], $states);
+
+        (new rollback_manager())->rollback_batch($courseid, $later, 2);
+        $retry();
+        $retry();
+        $this->assertSame(self::BASE + 8 * DAYSECS, (int) $DB->get_field('assign', 'duedate', ['id' => $first->id]));
+        $this->assertSame(self::BASE + 8 * DAYSECS, $this->events('assign', (int) $first->id)['due']);
+        $this->assertSame(1, $DB->count_records('event', ['modulename' => 'assign', 'instance' => $second->id,
+            'eventtype' => 'due']));
+    }
+
+    /**
+     * A retry touches course modules of the batch's course only and ends without batch.
+     */
+    public function test_retry_is_bound_to_the_course_and_batch(): void {
+        global $DB;
+        [$batchid] = $this->pending_batch('mod_assign');
+        $foreign = $this->getDataGenerator()->create_module('assign', [
+            'course' => $this->getDataGenerator()->create_course()->id, 'duedate' => self::BASE]);
+        $DB->set_field('assign', 'duedate', self::BASE + DAYSECS, ['id' => $foreign->id]);
+        calendar_refresh::retry($batchid, 'mod_assign', [(int) $foreign->cmid], 'execute');
+        calendar_refresh::retry($batchid + 1000, 'mod_assign', [(int) $foreign->cmid], 'execute');
+        $this->assertSame(self::BASE, $this->events('assign', (int) $foreign->id)['due']);
+        $this->assertSame(2, calendar_refresh::pending_count(new batch($batchid)));
+    }
+
+    /**
+     * After the last permitted attempt the entry is given up, the task ends and the history says so.
+     */
+    public function test_retries_are_limited(): void {
+        global $PAGE;
+        [$batchid, $first] = $this->pending_batch('mod_missing');
+        $retry = fn () => calendar_refresh::retry($batchid, 'mod_missing', [(int) $first->cmid], 'execute');
+        for ($i = 1; $i < calendar_refresh::MAX_ATTEMPTS; $i++) {
+            try {
+                $retry();
+                $this->fail('attempt ' . $i . ' must be rescheduled');
+            } catch (\moodle_exception $e) {
+                $this->assertSame($i, calendar_refresh::recorded(new batch($batchid))[0]['attempts']);
+            }
+        }
+        $this->expectOutputRegex('/given up/');
+        $retry();
+        $batch = new batch($batchid);
+        $this->assertSame(calendar_refresh::STATE_GIVENUP, calendar_refresh::recorded($batch)[0]['state']);
+        $this->assertSame(1, calendar_refresh::givenup_count($batch));
+        $this->assertSame(1, calendar_refresh::pending_count($batch), 'The other entry keeps its own attempts.');
+        $row = (new \local_coursectrl\output\history_page((int) $first->course))
+            ->export_for_template($PAGE->get_renderer('core'))['batchrows'][0];
+        $this->assertTrue($row['calendargivenup']);
+        $this->assertFalse($row['calendarrecovered']);
+    }
+
+    /**
      * The history marks pending and recovered calendar updates.
      */
     public function test_history_shows_calendar_state(): void {

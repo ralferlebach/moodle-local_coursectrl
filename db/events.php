@@ -15,28 +15,27 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Optional batch counterpart of recovery_provider::count_attempts().
+ * Event observers of local_coursectrl.
  *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-namespace local_coursectrl\local\contract;
+defined('MOODLE_INTERNAL') || die();
 
-/**
- * Adapters that can count a user's attempts for many activities in one query.
- *
- * The real learner context uses it to read all attempts of one module type at once
- * instead of one query per activity.
- */
-interface batch_attempts_provider {
-    /**
-     * Attempts a user has used, for several activities of this module type.
-     *
-     * @param int[] $cmids  Course module ids.
-     * @param int   $userid User id.
-     * @return array<int, int> cmid => attempts (activities without attempts map to 0).
-     */
-    public function count_attempts_batch(array $cmids, int $userid): array;
+$observers = [];
+// Modules refresh their calendar events after every change of a date, including overrides.
+foreach (
+    [
+        '\core\event\course_module_updated',
+        '\core\event\course_module_deleted',
+        '\core\event\calendar_event_created',
+        '\core\event\calendar_event_updated',
+        '\core\event\calendar_event_deleted',
+    ] as $eventname
+) {
+    $observers[] = ['eventname' => $eventname, 'callback' => '\local_coursectrl\observer::dates_changed'];
 }
+$observers[] = ['eventname' => '\core\event\user_enrolment_deleted', 'callback' => '\local_coursectrl\observer::unenrolled'];
+$observers[] = ['eventname' => '\core\event\course_deleted', 'callback' => '\local_coursectrl\observer::course_deleted'];

@@ -249,6 +249,12 @@ class condition_evaluator {
             }
             $cmid = (int) $previous;
         }
+        if ($state->is_completion_undisclosed($cmid)) {
+            // The result depends on a grade hidden from the learner: say nothing about it (#47).
+            $reasons[] = ['type' => 'completion', 'status' => self::STATUS_UNKNOWN, 'cmid' => $cmid,
+                'expected' => $expected, 'detail' => 'not_disclosed'];
+            return self::STATUS_UNKNOWN;
+        }
         $actual = $state->get_completion($cmid);
         $pass = $this->completion_matches($actual, $expected);
         $status = $pass ? self::STATUS_PASS : self::STATUS_FAIL;
@@ -374,19 +380,21 @@ class condition_evaluator {
         if ($state->has_item_grades()) {
             // Real learner: the grade of exactly this item, like core's grade condition (#47); this
             // also covers course totals and secondary items. No grade means not met.
+            // Like core, the reason never names the grade or the limits, only the direction.
             $grade = $state->get_item_grade($itemid);
-            $pass = $grade !== null && ($min === null || $grade >= $min) && ($max === null || $grade < $max);
-            $reasons[] = [
-                'type'   => 'grade',
-                'status' => $pass ? self::STATUS_PASS : self::STATUS_FAIL,
-                'detail' => $grade === null ? 'no_grade' : null,
-                'itemid' => $itemid,
-                'cmid'   => $cmid,
-                'grade'  => $grade,
-                'min'    => $min,
-                'max'    => $max,
-            ];
-            return $pass ? self::STATUS_PASS : self::STATUS_FAIL;
+            if ($state->is_item_undisclosed($itemid)) {
+                [$status, $detail] = [self::STATUS_UNKNOWN, 'not_disclosed'];
+            } else if ($grade === null) {
+                [$status, $detail] = [self::STATUS_FAIL, 'no_grade'];
+            } else if ($min !== null && $grade < $min) {
+                [$status, $detail] = [self::STATUS_FAIL, 'below_min'];
+            } else if ($max !== null && $grade >= $max) {
+                [$status, $detail] = [self::STATUS_FAIL, 'above_max'];
+            } else {
+                [$status, $detail] = [self::STATUS_PASS, null];
+            }
+            $reasons[] = ['type' => 'grade', 'status' => $status, 'detail' => $detail, 'itemid' => $itemid, 'cmid' => $cmid];
+            return $status;
         }
         if ($cmid === null) {
             // Course total, category or secondary grade items are not simulated per activity.

@@ -27,6 +27,7 @@
 
 namespace local_coursectrl\external;
 
+use local_coursectrl\local\navigation\activity_links;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -180,10 +181,7 @@ class get_text_hits extends external_api {
                 $cmname  = $cminfo['name'] ?? '';
                 $modname = $cminfo['modname'] ?? '';
                 if ($cmname !== '' && $modname !== '') {
-                    $cmurl = (new \moodle_url(
-                        '/mod/' . $modname . '/view.php',
-                        ['id' => $entityid]
-                    ))->out(false);
+                    $cmurl = activity_links::for_cmid((int) $params['courseid'], $entityid)['position'];
                     $iconurl = (new \moodle_url('/theme/image.php', [
                         'theme'     => isset($PAGE->theme) ? $PAGE->theme->name : 'boost',
                         'component' => 'mod_' . $modname,
@@ -254,7 +252,7 @@ class get_text_hits extends external_api {
                     'id' => new external_value(PARAM_INT, 'Text hit row id'),
                     'entitytype' => new external_value(PARAM_ALPHANUMEXT, 'Owner entity type'),
                     'entityid' => new external_value(PARAM_INT, 'Owner entity id'),
-                    'cmname' => new external_value(PARAM_TEXT, 'Activity name', VALUE_OPTIONAL, ''),
+                    'cmname' => new external_value(PARAM_RAW, 'Activity name as stored; escape it for display', VALUE_OPTIONAL, ''),
                     'cmurl' => new external_value(PARAM_URL, 'Activity URL', VALUE_OPTIONAL, ''),
                     'modname' => new external_value(PARAM_ALPHANUMEXT, 'Module name', VALUE_OPTIONAL, ''),
                     'iconurl' => new external_value(PARAM_URL, 'Module icon URL', VALUE_OPTIONAL, ''),

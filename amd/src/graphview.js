@@ -205,7 +205,7 @@ define([], function() {
             if (!connected[node.id]) {
                 group.style.opacity = '0.35';
             }
-            var a = svgEl('a', {href: node.url, target: '_blank'});
+            var a = node.url ? svgEl('a', {href: node.url, target: '_blank'}) : svgEl('g', {});
             a.appendChild(svgEl('rect', {x: rx, y: ry, width: NODE_W, height: NODE_H,
                 rx: '5', fill: fill, stroke: stroke, 'stroke-width': sw, cursor: 'pointer'}));
 

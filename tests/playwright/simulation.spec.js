@@ -123,6 +123,55 @@ test('quick-edit controls in the next steps change the same scenario', async ({ 
   await expect(field(page, 'Read Page', 'completed')).toBeChecked();
 });
 
+test('two windows of the same course keep their own scenario', async ({ page, context }) => {
+  const other = await context.newPage();
+  for (const [window, value] of [[page, '20'], [other, '80']]) {
+    await open(window, simurl());
+    await openStates(window);
+    await field(window, 'Graded Task', 'grade').fill(value);
+    await field(window, 'Graded Task', 'grade').blur();
+    await window.getByRole('button', { name: 'Run simulation', exact: true }).click();
+    await expect(window).toHaveURL(/scenario=/);
+  }
+  // The second run must not leak into the first window, neither on reload nor on a new run.
+  await page.reload();
+  await openStates(page);
+  await expect(field(page, 'Graded Task', 'grade')).toHaveValue('20');
+  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await openStates(page);
+  await expect(field(page, 'Graded Task', 'grade')).toHaveValue('20');
+  await other.reload();
+  await openStates(other);
+  await expect(field(other, 'Graded Task', 'grade')).toHaveValue('80');
+  await other.close();
+});
+
+test('changing the list an activity belongs to never changes its values, and one action is one change', async ({ page }) => {
+  await open(page, simurl());
+  await openStates(page);
+  const changes = page.locator('[data-region="local_coursectrl-simchanges"] li');
+  await field(page, 'Graded Task', 'passed').check();
+  const once = await changes.count();
+  await field(page, 'Graded Task', 'grade').fill('30');
+  await field(page, 'Graded Task', 'grade').blur();
+
+  // Next step, then done, then next step again: the grade of the other activity stays.
+  for (const done of [true, false, true, false]) {
+    await field(page, 'Read Page', 'completed').setChecked(done);
+    await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+    await expect(page).toHaveURL(/scenario=/);
+    await openStates(page);
+    await expect(field(page, 'Graded Task', 'grade')).toHaveValue('30');
+    await expect(field(page, 'Read Page', 'completed')).toBeChecked({ checked: done });
+  }
+  // After several runs, one action still reports exactly one set of changes (no second listener).
+  await field(page, 'Graded Task', 'grade').fill('');
+  await field(page, 'Graded Task', 'grade').blur();
+  const before = await changes.count();
+  await field(page, 'Graded Task', 'passed').check();
+  expect(await changes.count() - before).toBeLessThanOrEqual(Math.max(once, 1));
+});
+
 test('the simulation can be used with the keyboard alone', async ({ page }) => {
   await open(page, simurl());
   await expect(page.locator('[data-region="local_coursectrl-simulation"][data-sim-ready="1"]')).toHaveCount(1);

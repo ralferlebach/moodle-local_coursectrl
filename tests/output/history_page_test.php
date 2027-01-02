@@ -149,6 +149,40 @@ final class history_page_test extends \advanced_testcase {
     }
 
     /**
+     * States and fields appear in words, never as stored (#54).
+     */
+    public function test_states_and_fields_in_words(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course->id]);
+        $statuses = ['pending' => 'Pending', 'previewed' => 'Previewed', 'executed' => 'Executed',
+            'rolled_back' => 'Rolled back', 'failed' => 'Failed'];
+        $time = time();
+        foreach (array_keys($statuses) as $status) {
+            $batchid = $DB->insert_record('local_coursectrl_batch', (object) ['courseid' => $course->id, 'userid' => 2,
+                'action' => 'shift_dates', 'payloadjson' => '{}', 'status' => $status, 'timecreated' => $time--,
+                'timemodified' => $time]);
+        }
+        $items = ['success' => 'Changed', 'skipped' => 'Skipped', 'error' => 'Error', 'pending' => 'Pending'];
+        foreach (array_keys($items) as $status) {
+            $DB->insert_record('local_coursectrl_batch_item', (object) ['batchid' => $batchid, 'entitytype' => 'cm',
+                'entityid' => $quiz->cmid, 'component' => 'mod_quiz', 'status' => $status,
+                'resultjson' => json_encode(['changed' => ['timeclose', 'availability_until_1', 'completionexpected',
+                    'visible']])]);
+        }
+        $rows = (new history_page((int) $course->id))->export_for_template($PAGE->get_renderer('core'))['batchrows'];
+        $this->assertSame(array_values($statuses), array_column($rows, 'statuslabel'));
+        $details = end($rows)['detailrows'];
+        $this->assertSame(array_values($items), array_column($details, 'statuslabel'));
+        $this->assertSame(
+            [get_string('field_timeclose', 'local_coursectrl'), get_string('field_availability_until', 'local_coursectrl'),
+                get_string('completionexpected', 'core_completion'), get_string('impact_field_visible', 'local_coursectrl')],
+            array_column($details[0]['changed'], 'field')
+        );
+    }
+
+    /**
      * Shift batches show the recorded mode and zone; a batch stored before the mode was recorded is
      * shown as elapsed time, the semantics of every earlier release (#44 B1.3).
      */

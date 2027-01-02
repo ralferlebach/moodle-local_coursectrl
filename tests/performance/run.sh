@@ -28,5 +28,8 @@ for phase in reads:cold reads:warm writes:- contention:-; do
   COURSECTRL_PERF_PHASE=$name "$K6" run --quiet --summary-export "$OUT/$name-$cache.json" "$here/coursectrl.k6.js" \
     > "$OUT/$name-$cache.log" 2>&1
 done
+# DB and RAM numbers of the web services (they have no performance footer).
+php "$MOODLE_ROOT/local/coursectrl/tests/performance/probe.php" --courses="$COURSECTRL_PERF_COURSES" \
+  --teacher="$COURSECTRL_PERF_TEACHER" --student="$COURSECTRL_PERF_STUDENT" | tee "$OUT/probe.csv"
 php "$MOODLE_ROOT/local/coursectrl/tests/performance/reset.php" --course="$COURSECTRL_PERF_WRITECOURSE" | tee "$OUT/reset.txt"
 echo "results: $OUT"

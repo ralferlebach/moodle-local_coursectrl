@@ -25,11 +25,13 @@
 namespace coursectrlmod_h5pactivity;
 
 use local_coursectrl\local\contract\abstract_activity_adapter;
+use local_coursectrl\local\contract\recovery_facts;
+use local_coursectrl\local\contract\recovery_provider;
 
 /**
  * Activity adapter wrapping mod_h5pactivity.
  */
-class adapter extends abstract_activity_adapter {
+class adapter extends abstract_activity_adapter implements recovery_provider {
     /**
      * Returns the frankenstyle component name of the wrapped module.
      *
@@ -114,5 +116,44 @@ class adapter extends abstract_activity_adapter {
             'name'       => (string)$h5pactivityrecord->name,
             'visible'    => (bool)$cm->visible,
         ];
+    }
+
+    /**
+     * Retry facts: H5P has no attempt limit, but only tracked attempts reach the gradebook.
+     *
+     * Without tracking or with manual grading no rule says how a grade improves (no answer).
+     *
+     * @param int[] $cmids Course module ids.
+     * @param int|null $userid Learner, null for the structural policy.
+     * @param int $now Time base (H5P activities have no time window).
+     * @return array[]
+     */
+    public function get_recovery_facts(array $cmids, ?int $userid, int $now): array {
+        global $DB;
+        if (!$cmids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
+        $rows = $DB->get_records_sql(
+            "SELECT cm.id AS cmid, h.enabletracking, h.grademethod,
+                    (SELECT COUNT(1)
+                       FROM {h5pactivity_attempts} ha
+                      WHERE ha.h5pactivityid = h.id AND ha.userid = :userid AND ha.completion = 1) AS used
+               FROM {course_modules} cm
+               JOIN {h5pactivity} h ON h.id = cm.instance
+              WHERE cm.id $insql",
+            $params + ['userid' => $userid ?? 0]
+        );
+        $methods = [1 => 'highest', 2 => 'average', 3 => 'last', 4 => 'first'];
+        $facts = [];
+        foreach ($rows as $cmid => $h5p) {
+            $method = $methods[(int) $h5p->grademethod] ?? null;
+            $facts[(int) $cmid] = recovery_facts::make([
+                'attempts_allowed' => $h5p->enabletracking && $method !== null ? 0 : null,
+                'grade_method' => $method,
+                'attempts_used' => $userid !== null ? (int) $h5p->used : null,
+            ]);
+        }
+        return $facts;
     }
 }

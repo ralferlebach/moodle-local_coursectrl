@@ -151,6 +151,7 @@ final class fixture_date_shift_test extends \advanced_testcase {
      */
     public function test_preview_shift_dates_returns_changes(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $data = $this->create_dated_course();
         $preview = new preview_manager();
         $result = $preview->build(
@@ -175,6 +176,7 @@ final class fixture_date_shift_test extends \advanced_testcase {
      */
     public function test_preview_shows_old_and_new_value(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $data = $this->create_dated_course();
         $preview = new preview_manager();
         $result = $preview->build(

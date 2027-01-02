@@ -180,6 +180,8 @@ $PAGE->set_title(
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_pagelayout('incourse');
 $PAGE->set_pagetype('course-view-' . $course->format);
+// The page type belongs to the course so that its blocks appear; the styles of the plugin need their own scope.
+$PAGE->add_body_class('path-local-coursectrl');
 
 $PAGE->navbar->add(
     get_string('pluginname', 'local_coursectrl'),
@@ -187,8 +189,11 @@ $PAGE->navbar->add(
 );
 $PAGE->navbar->add(get_string('checks_title', 'local_coursectrl'));
 
+// A new analysis replaces the stored findings: a link without the session key shows the last ones.
+$sesskey    = optional_param('sesskey', '', PARAM_RAW);
+$freshrun   = $run && $tab !== 'simulation' && $sesskey !== '' && confirm_sesskey($sesskey);
 $navbar     = navigation_builder::make($courseid, navigation_builder::KEY_CHECKS);
-$renderable = new checks_page($course, $tab, (bool)$run && $tab !== 'simulation', $simrequest);
+$renderable = new checks_page($course, $tab, $freshrun, $simrequest);
 $renderer   = $PAGE->get_renderer('local_coursectrl');
 
 echo $OUTPUT->header();

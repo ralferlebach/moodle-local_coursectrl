@@ -74,13 +74,9 @@ $PAGE->navbar->add(get_string('result_title', 'local_coursectrl'));
 if (strlen($payloadjson) > 65536) {
     throw new \invalid_parameter_exception('payloadjson too long.');
 }
-try {
-    $payload = json_decode($payloadjson, true, 8, JSON_THROW_ON_ERROR);
-} catch (\JsonException $e) {
-    throw new \invalid_parameter_exception('payloadjson is not valid JSON.');
-}
-if (!is_array($payload)) {
-    throw new \invalid_parameter_exception('payloadjson must be a JSON object.');
+$payload = \local_coursectrl\local\strict_json::decode_array($payloadjson);
+if ($payload === null) {
+    throw new \moodle_exception('invalid_payload', 'local_coursectrl');
 }
 
 if (strlen($cmidsjson) > 16384) {
@@ -94,10 +90,16 @@ try {
 if (!is_array($cmidsarr)) {
     throw new \invalid_parameter_exception('cmidsjson must be a JSON array.');
 }
-$cmids = array_values(array_filter(
-    array_map('intval', $cmidsarr),
-    fn($id) => $id > 0
-));
+// Dropping invalid ids could leave an empty list, which means "the whole course" (#42).
+foreach ($cmidsarr as $cmid) {
+    if (!is_int($cmid) || $cmid <= 0) {
+        throw new \moodle_exception('invalidcmid', 'local_coursectrl');
+    }
+}
+$cmids = array_values($cmidsarr);
+if (!$cmids) {
+    throw new \moodle_exception('error_nothing_executable', 'local_coursectrl', '', 'no_target');
+}
 
 $manager = new \local_coursectrl\manager\batch_manager();
 $batchid = $manager->execute($courseid, $action, $payload, $cmids, (int) $USER->id);

@@ -30,6 +30,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\field_label_resolver;
 use local_coursectrl\local\analysis\calendar_grid_builder;
 use local_coursectrl\local\analysis\consistency_runner;
@@ -117,18 +118,13 @@ class dashboard_page implements renderable, templatable {
             $this->note_gaps($datecollector->get_failures());
             return $result;
         }, []);
-        [$circularset, $allwarnings] = $this->guard('problems', function () use ($datesbycm, $course): array {
-            $depindex = $this->dependency_index();
-            $circularset = $this->build_circular_set($depindex->find_circular_deps());
-            $warnings = $this->create_consistency_runner()->get_warnings(
-                $this->snapshot->cms,
-                $depindex,
-                $datesbycm,
-                null,
-                $course
-            );
-            return [$circularset, $warnings];
-        }, [[], []]);
+        $allwarnings = $this->guard('problems', fn (): array => $this->create_consistency_runner()->get_findings(
+            $this->snapshot->cms,
+            $this->dependency_index(),
+            $datesbycm,
+            new \local_coursectrl\local\analysis\group_resolver((int) $course->id),
+            $course
+        ), []);
         $dateformat = get_string('strftimedaydatetime', 'core_langconfig');
 
         // Build URL helpers.
@@ -138,7 +134,7 @@ class dashboard_page implements renderable, templatable {
         ))->out(false);
         $deepurl = (new \moodle_url(
             '/local/coursectrl/checks.php',
-            ['courseid' => $courseid, 'tab' => 'risks', 'run' => '1']
+            ['courseid' => $courseid, 'tab' => 'risks', 'run' => '1', 'sesskey' => sesskey()]
         ))->out(false);
         $timelineurl = (new \moodle_url(
             '/local/coursectrl/timeline.php',
@@ -150,24 +146,21 @@ class dashboard_page implements renderable, templatable {
         ))->out(false);
 
         // Build CM url/name/modname lookups.
-        $cmurls = [];
         $cmnames = [];
         $cmmodnames = [];
         foreach ($this->snapshot->cms as $cm) {
             $cmnames[$cm->id] = $cm->name;
             $cmmodnames[$cm->id] = $cm->modname;
-            $cmurls[$cm->id] = (new \moodle_url(
-                '/mod/' . $cm->modname . '/view.php',
-                ['id' => $cm->id]
-            ))->out(false);
         }
+        // A name leads to the activity's place in the course (#64).
+        $cmurls = $this->snapshot->cms ? activity_links::positions((int) $this->snapshot->course->id) : [];
 
         // Build section url/name lookups for section-type text hits.
         $sectionnames = [];
         $sectionurls  = [];
         foreach ($this->snapshot->sections as $section) {
             $sname = ($section->name !== '')
-                ? format_string($section->name)
+                ? format_string($section->name, true, ['escape' => false])
                 : get_string('sectionname', 'format_topics') . ' ' . $section->sectionnum;
             $sectionnames[$section->id] = $sname;
             $sectionurls[$section->id]  = (new \moodle_url(
@@ -184,26 +177,10 @@ class dashboard_page implements renderable, templatable {
         $warningcount = 0;
         $noticecount = 0;
 
-        foreach ($circularset as $cmid => $unused) {
-            $errorcount++;
-            if (count($errorrows) < $effectivewarncap) {
-                $errorrows[] = $this->build_problem_row(
-                    (int)$cmid,
-                    $cmnames,
-                    $cmurls,
-                    $cmmodnames,
-                    get_string('warning_circular_dep', 'local_coursectrl')
-                );
-            }
-        }
-
         foreach ($allwarnings as $cmid => $issues) {
             foreach ($issues as $issue) {
                 $severity = $issue['severity'] ?? 'warning';
-                $msg = $this->format_issue_message($issue);
-                if ($msg === '') {
-                    continue;
-                }
+                $msg = $this->format_issue_message($issue, (int) $cmid);
                 $row = $this->build_problem_row(
                     (int)$cmid,
                     $cmnames,
@@ -257,7 +234,7 @@ class dashboard_page implements renderable, templatable {
                 $cmmodnames,
                 $sectionnames,
                 $sectionurls,
-                format_string($course->fullname),
+                format_string($course->fullname, true, ['escape' => false]),
                 $courseurl
             ),
             // Only an unscanned or changed course is scanned in the background; a scan without
@@ -292,7 +269,6 @@ class dashboard_page implements renderable, templatable {
                 $this->dependency_index(),
                 $datesbycm,
                 $cmnames,
-                $circularset,
                 $allwarnings,
                 $dateformat
             ), []);
@@ -317,7 +293,7 @@ class dashboard_page implements renderable, templatable {
             'calendartruncated' => $calbuilder->was_truncated(),
             'calendarmaxmonths' => calendar_grid_builder::MAX_MONTHS,
             'courseid' => $courseid,
-            'coursefullname' => format_string($course->fullname),
+            'coursefullname' => format_string($course->fullname, true, ['escape' => false]),
             'courseshortname' => $course->shortname,
             'coursestartdate' => $course->startdate,
             'courseenddate' => $course->enddate,
@@ -515,7 +491,6 @@ class dashboard_page implements renderable, templatable {
      * @param dependency_index $depindex Dependency index.
      * @param array $datesbycm Date entries keyed by cmid.
      * @param array $cmnames Lookup: cmid to name.
-     * @param array $circularset Cmids in circular dependencies.
      * @param array $allwarnings Warnings keyed by cmid.
      * @param string $dateformat Date format.
      * @return array
@@ -524,7 +499,6 @@ class dashboard_page implements renderable, templatable {
         dependency_index $depindex,
         array $datesbycm,
         array $cmnames,
-        array $circularset,
         array $allwarnings,
         string $dateformat
     ): array {
@@ -536,7 +510,6 @@ class dashboard_page implements renderable, templatable {
                 $depindex,
                 $datesbycm[$cm->id] ?? [],
                 $cmnames,
-                $circularset,
                 $allwarnings[$cm->id] ?? [],
                 $dateformat
             );
@@ -578,45 +551,21 @@ class dashboard_page implements renderable, templatable {
         return [
             'cmid' => $cmid,
             'cmname' => $cmnames[$cmid] ?? 'ID ' . $cmid,
-            'cmurl' => $cmurls[$cmid] ?? '#',
+            'cmurl' => $cmurls[$cmid] ?? '',
             'modname' => $cmmodnames[$cmid] ?? '',
             'message' => $message,
-        ];
+        ] + activity_links::actions((int) $this->snapshot->course->id, $cmid);
     }
 
     /**
-     * Format a structured warning issue to a display string.
+     * Words of a finding, the same as on the consistency check (#80).
      *
-     * @param array $issue Issue array from consistency_runner.
-     * @return string Empty string for unknown types.
+     * @param array $issue Finding.
+     * @param int $cmid Course module.
+     * @return string
      */
-    private function format_issue_message(array $issue): string {
-        $type = $issue['type'] ?? '';
-        if ($type === 'temporal_conflict') {
-            return get_string(
-                'warning_temporal_conflict',
-                'local_coursectrl',
-                (object)[
-                    'field_early' => $issue['field_early'] ?? '',
-                    'field_late' => $issue['field_late'] ?? '',
-                ]
-            );
-        }
-        if ($type === 'dangling_dep') {
-            return get_string(
-                'warning_dangling_dep',
-                'local_coursectrl',
-                (object)['cmid' => $issue['depcmid'] ?? 0]
-            );
-        }
-        if ($type === 'impossible_dep') {
-            return get_string(
-                'warning_impossible_dep',
-                'local_coursectrl',
-                (object)['name' => $issue['depname'] ?? '']
-            );
-        }
-        return (string)($issue['message'] ?? '');
+    private function format_issue_message(array $issue, int $cmid): string {
+        return consistency_text::summary($issue, $this->snapshot->course, $this->snapshot->cms[$cmid] ?? null);
     }
 
     /**
@@ -649,7 +598,7 @@ class dashboard_page implements renderable, templatable {
                 $flat[] = [
                     'cmid' => (int)$cmid,
                     'cmname' => $cmnames[$cmid] ?? 'ID ' . $cmid,
-                    'cmurl' => $cmurls[$cmid] ?? '#',
+                    'cmurl' => $cmurls[$cmid] ?? '',
                     'modname' => $cmmodnames[$cmid] ?? '',
                     'field' => $entry['fieldlabel'] ?? $entry['field'] ?? '',
                     'timeformatted' => userdate($ts, $dateformat),
@@ -658,7 +607,10 @@ class dashboard_page implements renderable, templatable {
             }
         }
         usort($flat, fn($a, $b) => $a['timestamp'] <=> $b['timestamp']);
-        return array_slice($flat, 0, $count);
+        return array_map(
+            fn (array $row) => $row + activity_links::actions((int) $this->snapshot->course->id, $row['cmid']),
+            array_slice($flat, 0, $count)
+        );
     }
 
     /**
@@ -707,7 +659,7 @@ class dashboard_page implements renderable, templatable {
             switch ($entitytype) {
                 case 'section':
                     $entityname = $sectionnames[$entityid] ?? '';
-                    $entityurl  = $sectionurls[$entityid] ?? '#';
+                    $entityurl  = $sectionurls[$entityid] ?? '';
                     break;
                 case 'course':
                     $entityname = $coursename;
@@ -715,7 +667,7 @@ class dashboard_page implements renderable, templatable {
                     break;
                 default:
                     $entityname = $cmnames[$entityid] ?? '';
-                    $entityurl  = $cmurls[$entityid] ?? '#';
+                    $entityurl  = $cmurls[$entityid] ?? '';
                     break;
             }
             $rows[] = [
@@ -730,7 +682,7 @@ class dashboard_page implements renderable, templatable {
                 'cmname' => $entityname,
                 'cmurl' => $entityurl,
                 'hascm' => ($entityname !== ''),
-            ];
+            ] + activity_links::actions($courseid, $entitytype === 'cm' ? $entityid : 0);
         }
         return $rows;
     }
@@ -742,7 +694,6 @@ class dashboard_page implements renderable, templatable {
      * @param dependency_index                       $depindex     Dependency index.
      * @param array                                  $dates        Date entries for this CM.
      * @param array                                  $cmnames      Lookup: cmid → name.
-     * @param array                                  $circularset  Set of cmids in circular deps.
      * @param array                                  $checkresults Consistency issues for this CM.
      * @param string                                 $dateformat   Date format string.
      * @return array
@@ -752,18 +703,13 @@ class dashboard_page implements renderable, templatable {
         dependency_index $depindex,
         array $dates,
         array $cmnames,
-        array $circularset,
         array $checkresults,
         string $dateformat
     ): array {
-        $activityurl = (new \moodle_url(
-            '/mod/' . $cm->modname . '/view.php',
-            ['id' => $cm->id]
-        ))->out(false);
-        $editurl = (new \moodle_url(
-            '/course/modedit.php',
-            ['update' => $cm->id, 'return' => 1]
-        ))->out(false);
+        $links = activity_links::for_cmid((int) $this->snapshot->course->id, (int) $cm->id);
+        $positionurl = $links['position'];
+        $activityurl = $links['view'];
+        $editurl = $links['settings'];
 
         $formatteddates = [];
         foreach ($dates as $entry) {
@@ -813,26 +759,16 @@ class dashboard_page implements renderable, templatable {
         }
 
         $warnings = [];
-        if (isset($circularset[$cm->id])) {
-            $warnings[] = [
-                'type' => 'circular',
-                'icon' => '❗',
-                'message' => get_string('warning_circular_dep', 'local_coursectrl'),
-                'cmname' => $cm->name,
-                'cmurl' => $activityurl,
-            ];
-        }
         foreach ($checkresults as $issue) {
-            $msg = $this->format_issue_message($issue);
-            if ($msg !== '') {
-                $warnings[] = [
-                    'type' => $issue['type'] ?? 'check',
-                    'icon' => '⚠️',
-                    'message' => $msg,
-                    'cmname' => $cm->name,
-                    'cmurl' => $activityurl,
-                ];
-            }
+            $warnings[] = [
+                'type' => $issue['type'] ?? 'check',
+                'icon' => ($issue['severity'] ?? '') === 'error' ? '❗' : '⚠️',
+                'message' => $this->format_issue_message($issue, (int) $cm->id),
+                'cmname' => $cm->name,
+                'cmurl' => $positionurl,
+                'viewurl' => $activityurl,
+                'settingsurl' => $editurl,
+            ];
         }
 
         return [
@@ -841,6 +777,7 @@ class dashboard_page implements renderable, templatable {
             'modname' => $cm->modname,
             'component' => $cm->get_component(),
             'visible' => $cm->visible,
+            'positionurl' => $positionurl,
             'activityurl' => $activityurl,
             'editurl' => $editurl,
             'hascompletion' => $cm->completion > 0,
@@ -860,20 +797,5 @@ class dashboard_page implements renderable, templatable {
             'warnings' => $warnings,
             'haswarnings' => count($warnings) > 0,
         ];
-    }
-
-    /**
-     * Build a lookup set of cmids involved in circular dependencies.
-     *
-     * @param array $circular Circular pairs from dependency_index.
-     * @return array<int,true>
-     */
-    private function build_circular_set(array $circular): array {
-        $set = [];
-        foreach ($circular as $pair) {
-            $set[$pair['a']] = true;
-            $set[$pair['b']] = true;
-        }
-        return $set;
     }
 }

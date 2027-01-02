@@ -66,5 +66,6 @@
 /tests/load                            export-ignore
 /tests/playwright                      export-ignore
 /tests/performance                     export-ignore
+/tests/screenreader                    export-ignore
 /db/removed_files.txt                  export-ignore
 /phpstan.neon.dist export-ignore

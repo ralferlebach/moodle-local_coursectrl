@@ -92,6 +92,7 @@ class result_page implements renderable, templatable {
             'summary_success' => (int)($this->summary['success'] ?? 0),
             'summary_skipped' => (int)($this->summary['skipped'] ?? 0),
             'summary_error' => (int)($this->summary['error'] ?? 0),
+            'courseurl' => (new \moodle_url('/course/view.php', ['id' => $this->courseid]))->out(false),
             'dashboardurl' => (new \moodle_url(
                 '/local/coursectrl/index.php',
                 ['courseid' => $this->courseid]

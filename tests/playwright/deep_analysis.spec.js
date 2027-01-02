@@ -23,6 +23,7 @@
 
 const { test, expect } = require('@playwright/test');
 const { loginAs, open, env, fitsViewport, expectAccessible } = require('./helpers');
+const { withKey } = require('./session');
 
 const risksurl = (run) => `/local/coursectrl/checks.php?courseid=${env('COURSECTRL_COURSEID')}&tab=risks`
   + (run ? '&run=1' : '');
@@ -32,7 +33,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('the report names status, cause, the five questions and what the teacher can change', async ({ page }) => {
-  await open(page, risksurl(true));
+  await open(page, await withKey(page, risksurl(true)));
   const overview = page.locator('[data-region="local_coursectrl-riskoverview"]');
   await expect(overview).toContainText('critical');
   await expect(overview).toContainText('worth checking');
@@ -54,7 +55,7 @@ test('the report names status, cause, the five questions and what the teacher ca
 });
 
 test('the evidence can be exported as JSON', async ({ page }) => {
-  await open(page, risksurl(true));
+  await open(page, await withKey(page, risksurl(true)));
   const href = await page.locator('[data-action="local_coursectrl-riskexport"]').getAttribute('href');
   const response = await page.request.get(href);
   expect(response.status()).toBe(200);
@@ -68,7 +69,7 @@ test('the evidence can be exported as JSON', async ({ page }) => {
 });
 
 test('the witness scenario of a finding opens in the simulation', async ({ page }) => {
-  await open(page, risksurl(true));
+  await open(page, await withKey(page, risksurl(true)));
   const card = page.locator('[data-region="local_coursectrl-riskrow"][data-case="impossible_prerequisite"]').first();
   await card.getByRole('link', { name: 'Open in Simulation' }).click();
   await expect(page).toHaveURL(/scenario=[A-Za-z0-9]{20}/);
@@ -76,7 +77,7 @@ test('the witness scenario of a finding opens in the simulation', async ({ page 
 });
 
 test('the report fits 360 px and has no serious accessibility violations', async ({ page }) => {
-  await open(page, risksurl(true));
+  await open(page, await withKey(page, risksurl(true)));
   await page.setViewportSize({ width: 360, height: 800 });
   await open(page, risksurl(false));
   await fitsViewport(page, '[data-region="local_coursectrl-riskoverview"]');

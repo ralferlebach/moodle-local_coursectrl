@@ -212,4 +212,48 @@ class consistency_runner {
 
         return $warnings;
     }
+
+    /**
+     * All findings a teacher sees in a course: the checks above, circular prerequisites and the
+     * checks of the activity types. Dashboard and consistency check show exactly this list (#80).
+     *
+     * @param cm_item[] $cms Course modules keyed by cmid.
+     * @param dependency_index $depindex Prebuilt dependency index.
+     * @param array $datesbycm Date entries by course module.
+     * @param group_resolver|null $groups Resolver for group checks.
+     * @param object|null $course Course record.
+     * @return array<int, array[]> cmid to findings, each with type and severity.
+     */
+    public function get_findings(
+        array $cms,
+        dependency_index $depindex,
+        array $datesbycm,
+        ?group_resolver $groups = null,
+        ?object $course = null
+    ): array {
+        $findings = $this->get_warnings($cms, $depindex, $datesbycm, $groups, $course);
+        $circular = [];
+        foreach ($depindex->find_circular_deps() as $pair) {
+            $circular += [(int) $pair['a'] => true, (int) $pair['b'] => true];
+        }
+        foreach (array_keys($circular) as $cmid) {
+            $findings[$cmid][] = ['type' => 'circular', 'severity' => 'error'];
+        }
+        $registry = new \local_coursectrl\manager\registry();
+        $bycomponent = [];
+        foreach ($cms as $cm) {
+            $bycomponent[$cm->get_component()][] = (int) $cm->id;
+        }
+        foreach ($bycomponent as $component => $cmids) {
+            // One call for all activities of a type, so the number of queries does not grow with them.
+            foreach ($registry->get_for_component($component)?->run_checks($cmids) ?? [] as $result) {
+                $findings[(int) $result['cmid']][] = [
+                    'type' => $result['code'] ?? 'adapter_check',
+                    'severity' => $result['severity'] ?? 'warning',
+                    'message' => $result['message'] ?? '',
+                ];
+            }
+        }
+        return $findings;
+    }
 }

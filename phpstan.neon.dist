@@ -32,5 +32,8 @@ parameters:
         - %env.MOODLE_DIRROOT%/blocks
         - %env.MOODLE_DIRROOT%/question
         - %env.MOODLE_DIRROOT%/backup
+        - %env.MOODLE_DIRROOT%/badges
+        - %env.MOODLE_DIRROOT%/competency
+        - %env.MOODLE_DIRROOT%/message
     bootstrapFiles:
         - tools/phpstan_bootstrap.php

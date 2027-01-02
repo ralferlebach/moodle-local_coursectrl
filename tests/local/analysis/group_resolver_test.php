@@ -132,4 +132,47 @@ final class group_resolver_test extends \advanced_testcase {
         $resolver = new group_resolver((int) $course2->id);
         $this->assertFalse($resolver->group_exists((int) $group->id));
     }
+
+    /**
+     * One rule for simulation, stored scenarios, deep analysis and graph: a group implies every
+     * grouping containing it; groups of other courses imply nothing (#63).
+     */
+    public function test_derive_grouping_ids(): void {
+        $this->resetAfterTest();
+        $gen = $this->getDataGenerator();
+        $course = $gen->create_course();
+        [$g1, $g2, $g3] = array_map(
+            fn () => (int) $gen->create_group(['courseid' => $course->id])->id,
+            range(1, 3)
+        );
+        [$gg1, $gg2] = array_map(fn () => (int) $gen->create_grouping(['courseid' => $course->id])->id, range(1, 2));
+        foreach ([[$gg1, $g1], [$gg2, $g1], [$gg1, $g2]] as [$groupingid, $groupid]) {
+            $gen->create_grouping_group(['groupingid' => $groupingid, 'groupid' => $groupid]);
+        }
+        $foreign = (int) $gen->create_group(['courseid' => $gen->create_course()->id])->id;
+        $expected = [
+            [[], []], [[$g1], [$gg1, $gg2]], [[$g2], [$gg1]], [[$g3], []], [[$g1, $g2], [$gg1, $gg2]],
+            [[$foreign], []], [[$g3, $foreign, 0], []],
+        ];
+        $resolver = new group_resolver((int) $course->id);
+        $structure = \local_coursectrl\local\evidence\course_structure::load((int) $course->id);
+        foreach ($expected as [$groups, $groupings]) {
+            $this->assertSame($groupings, $resolver->derive_grouping_ids($groups));
+            $this->assertSame($groupings, $structure->derive_groupings($groups));
+            $payload = ['timestamp' => 1767225600, 'groupids' => $groups, 'groupingids' => [$gg1, $gg2]];
+            $scenario = \local_coursectrl\local\simulation\simulation_scenario::from_payload(
+                $payload,
+                (int) $course->id,
+                [],
+                $resolver->get_group_ids(),
+                $resolver->get_grouping_ids(),
+                '1',
+                $resolver->get_grouping_groups()
+            )['scenario'];
+            $this->assertSame($groupings, $scenario->groupingids);
+        }
+        // A changed assignment counts from the next request on.
+        groups_unassign_grouping($gg2, $g1);
+        $this->assertSame([$gg1], (new group_resolver((int) $course->id))->derive_grouping_ids([$g1]));
+    }
 }

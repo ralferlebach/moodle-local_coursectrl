@@ -264,7 +264,7 @@
     white-space: nowrap;
 }
 
-.local_coursectrl_toolbar .form-check-input {
+.local_coursectrl_toolbar .form-check .form-check-input {
     float: none;
     position: static;
     margin: 0;
@@ -342,6 +342,32 @@
     align-self: stretch;
 }
 
+.path-local-coursectrl .fs-6 {
+    font-size: 1rem;
+}
+
+/* Days with dates: the link fills the cell and takes its text colour. */
+.coursectrl-cal-daylink {
+    display: block;
+    color: inherit;
+    text-decoration: underline;
+}
+
+/* The current month has its own background: links on it take the text colour. */
+.coursectrl-cal-month.month-current a {
+    color: inherit;
+    text-decoration: underline;
+}
+
+/* Severity of a finding as the colour of its card. */
+.path-local-coursectrl .card.border-error {
+    border-color: var(--bs-danger, #ca3120);
+}
+
+.path-local-coursectrl .card.border-notice {
+    border-color: var(--bs-info, #008196);
+}
+
 .path-local-coursectrl .text-body-secondary {
     color: var(--bs-secondary-color, #6a737b);
 }
@@ -374,6 +400,20 @@
     margin-top: var(--bs-gutter-y);
     padding-right: calc(var(--bs-gutter-x) * 0.5);
     padding-left: calc(var(--bs-gutter-x) * 0.5);
+}
+
+/* Days, hours and minutes side by side; below each other only where three do not fit. */
+.coursectrl-deltafields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    max-width: 30rem;
+}
+
+.coursectrl-deltafields > .input-group {
+    flex: 1 1 8rem;
+    width: auto;
+    min-width: 8rem;
 }
 
 /* Input group addons (.input-group-append): removed in Bootstrap 5. */

@@ -127,9 +127,8 @@ class provider extends abstract_calendar_provider {
             $this->fetch_school($daymap, $country, $language, $region, $dayfrom, $dayto, $year, $month);
         }
 
-        // Only cache non-empty results so a transient API failure does not
-        // poison the cache for the full TTL period.
-        if (!empty($daymap)) {
+        // Never cache an incomplete answer: it would hide a gap for the full TTL period.
+        if (!$this->unanswered) {
             $this->cache_set($cachekey, $daymap);
         }
         return $daymap;
@@ -189,7 +188,8 @@ class provider extends abstract_calendar_provider {
             if ($name === '' || $start === '') {
                 continue;
             }
-            $this->expand_range($daymap, $start, $end, $this->make_event($name, 'public_holiday'), $year, $month);
+            $event = $this->make_event($name, 'public_holiday', $this->regions($item));
+            $this->expand_range($daymap, $start, $end, $event, $year, $month);
         }
     }
 
@@ -237,8 +237,21 @@ class provider extends abstract_calendar_provider {
             if ($name === '' || $start === '') {
                 continue;
             }
-            $this->expand_range($daymap, $start, $end, $this->make_event($name, 'school_holiday'), $year, $month);
+            $this->expand_range($daymap, $start, $end, $this->make_event($name, 'school_holiday', [$region]), $year, $month);
         }
+    }
+
+    /**
+     * Regions a holiday is limited to.
+     *
+     * @param array $item Decoded holiday object.
+     * @return string[] ISO 3166-2 codes; empty for a nationwide holiday.
+     */
+    private function regions(array $item): array {
+        if (!empty($item['nationwide']) || !is_array($item['subdivisions'] ?? null)) {
+            return [];
+        }
+        return array_values(array_filter(array_map(fn ($sub) => (string) ($sub['code'] ?? ''), $item['subdivisions'])));
     }
 
     /**

@@ -21,7 +21,11 @@
  * plugin (it reported ~2% simply because core dominates the line count). The Clover XML carries
  * per-file counters, so the figure can be restricted to the plugin's own shipped code.
  *
- * Usage: php tools/coverage_gate.php <clover.xml> <floor-percent>
+ * Usage: php tools/coverage_gate.php <clover.xml> <floor-percent> [<output.xml>]
+ *
+ * With a third argument the report of this plugin alone is written with paths as in the repository
+ * (classes/foo.php instead of /.../moodle/public/local/bar/classes/foo.php). Coveralls needs them so to
+ * show the source next to the figures.
  *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach
@@ -83,6 +87,8 @@ echo "Komponente: $component (Pfadfilter: $needle)\n";
 
 $covered = 0;
 $total = 0;
+$own = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><coverage generated="' . (int) $xml['generated'] . '"/>');
+$project = dom_import_simplexml($own->addChild('project'));
 foreach ($xml->xpath('//file') as $file) {
     $name = (string) $file['name'];
     // Restricted to this plugin: the three sibling plugins are installed alongside it, but their
@@ -92,6 +98,9 @@ foreach ($xml->xpath('//file') as $file) {
     if (strpos($name, $needle) === false || strpos($name, '/tests/') !== false) {
         continue;
     }
+    $project->appendChild($project->ownerDocument->importNode(dom_import_simplexml($file), true));
+    $files = $own->project->file;
+    $files[count($files) - 1]['name'] = substr($name, strpos($name, $needle) + strlen($needle));
     $metrics = $file->metrics;
     $total += (int) $metrics['statements'];
     $covered += (int) $metrics['coveredstatements'];
@@ -103,5 +112,9 @@ if ($total === 0) {
 }
 
 $pct = round($covered / $total * 100, 2);
+if (isset($argv[3]) && !$own->asXML($argv[3])) {
+    fwrite(STDERR, "Report konnte nicht geschrieben werden: {$argv[3]}\n");
+    exit(1);
+}
 printf("Line coverage (nur dieses Plugin): %s%% (%d/%d), Mindestwert %s%%\n", $pct, $covered, $total, $floor);
 exit($pct < $floor ? 1 : 0);

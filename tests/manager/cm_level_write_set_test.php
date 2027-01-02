@@ -162,20 +162,20 @@ final class cm_level_write_set_test extends \advanced_testcase {
             );
         }
         $before = $this->current($cmid);
-
-        $batchid = (new batch_manager())->execute(
-            $courseid,
-            'shift_dates',
-            ['delta' => DAYSECS, 'targets' => $targets, 'expected' => $expected],
-            [$cmid],
-            2
-        );
-
+        try {
+            (new batch_manager())->execute(
+                $courseid,
+                'shift_dates',
+                ['delta' => DAYSECS, 'targets' => $targets, 'expected' => $expected],
+                [$cmid],
+                2
+            );
+            $this->fail('outdated preview executed');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('stale_preview', $e->errorcode);
+        }
         $this->assertSame($before, $this->current($cmid));
-        $item = $DB->get_record('local_coursectrl_batch_item', ['batchid' => $batchid, 'component' => 'core_coursemodule']);
-        $this->assertSame('error', $item->status);
-        $this->assertSame('stale_preview', json_decode($item->resultjson, true)['code']);
-        $this->assertSame('failed', $DB->get_field('local_coursectrl_batch', 'status', ['id' => $batchid]));
+        $this->assertSame(0, $DB->count_records('local_coursectrl_batch'));
     }
 
     /**
@@ -208,10 +208,12 @@ final class cm_level_write_set_test extends \advanced_testcase {
         foreach ($attempts as [$payload, $cmids]) {
             try {
                 $manager->execute($courseid, 'shift_dates', $payload, $cmids, 2);
+                $this->fail('accepted: ' . json_encode($payload));
             } catch (\moodle_exception $e) {
                 $this->assertNotEmpty($e->errorcode);
             }
         }
+        $this->assertSame(0, $DB->count_records('local_coursectrl_batch'));
         $this->assertSame($before, [$this->current($cmid), $this->current($othercmid)]);
         $this->assertSame(0, $DB->count_records('local_coursectrl_batch_item', ['status' => 'success']));
     }
@@ -246,7 +248,14 @@ final class cm_level_write_set_test extends \advanced_testcase {
                     }
                 }
             }
-            (new batch_manager())->execute((int) $course->id, 'shift_dates', $preview['payload'], [$cmid], 2);
+            try {
+                (new batch_manager())->execute((int) $course->id, 'shift_dates', $preview['payload'], [$cmid], 2);
+                $this->assertSame([], $preview['errors'], "round $round");
+            } catch (\moodle_exception $e) {
+                // The preview announced the invalid order; nothing is written.
+                $this->assertSame(['date_order_violation'], array_column($preview['errors'], 'code'), "round $round");
+                $this->assertSame([], $planned);
+            }
             $after = (array) $DB->get_record('assign', ['id' => $assign->id], implode(',', $fields));
 
             foreach ($fields as $field) {

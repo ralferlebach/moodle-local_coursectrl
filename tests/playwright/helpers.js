@@ -25,7 +25,9 @@
  * fillStable() and chooseCourse() in particular.
  */
 
-const { expect } = require('@playwright/test');
+const fs = require('fs');
+const path = require('path');
+const { expect, test } = require('@playwright/test');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 
 /**
@@ -238,6 +240,58 @@ async function fitsViewport(page, selector) {
 }
 
 /**
+ * Write a file of the machine-readable reports (folder reports/, uploaded by the CI).
+ *
+ * @param {string} folder Subfolder: axe or screenshots.
+ * @param {string} name Free text; becomes the file name together with the name of the story.
+ * @param {string} extension File extension.
+ * @param {string|Buffer} content Content.
+ * @returns {void}
+ */
+function report(folder, name, extension, content) {
+  const info = test.info();
+  const dir = path.join(__dirname, 'reports', folder);
+  fs.mkdirSync(dir, { recursive: true });
+  const base = [path.basename(info.file, '.spec.js'), info.title, name].join('-')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 150);
+  // One file per call: a story may look at the same region more than once.
+  let file = path.join(dir, `${base}.${extension}`);
+  for (let i = 2; fs.existsSync(file); i++) {
+    file = path.join(dir, `${base}-${i}.${extension}`);
+  }
+  fs.writeFileSync(file, content);
+}
+
+/**
+ * Take a screenshot for the report.
+ *
+ * @param {import('@playwright/test').Page|import('@playwright/test').Locator} target Page or region.
+ * @param {string} name Name of the picture.
+ * @param {object} options Options of screenshot().
+ * @returns {Promise<void>}
+ */
+async function shot(target, name, options = {}) {
+  report('screenshots', name, 'png', await target.screenshot(options));
+}
+
+/**
+ * Run axe on a region, keep its complete answer as JSON and return it.
+ *
+ * @param {import('@playwright/test').Page} page The page under test.
+ * @param {string} selector Region to scan.
+ * @returns {Promise<object>} Answer of axe.
+ */
+async function axe(page, selector) {
+  const results = await new AxeBuilder({ page }).include(selector).analyze();
+  report('axe', selector, 'json', JSON.stringify({
+    url: results.url, selector, timestamp: results.timestamp, engine: results.testEngine,
+    viewport: page.viewportSize(), violations: results.violations, incomplete: results.incomplete,
+    passes: results.passes.map((rule) => ({ id: rule.id, nodes: rule.nodes.length })),
+  }, null, 1));
+  return results;
+}
+
+/**
  * Run axe on a region and fail on serious or critical violations.
  *
  * Scoped to the plugin's own markup: theme and core issues are not this plugin's to fix.
@@ -247,11 +301,39 @@ async function fitsViewport(page, selector) {
  * @returns {Promise<void>}
  */
 async function expectAccessible(page, selector) {
-  const results = await new AxeBuilder({ page }).include(selector).analyze();
+  const results = await axe(page, selector);
   const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
   const summary = blocking.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`).join('\n');
   expect(blocking, summary).toEqual([]);
 }
 
+/**
+ * Switch the page to Bootstrap's dark colours.
+ *
+ * Moodle 4.5 ignores the attribute. Moodle 5.0 takes the light text but keeps its own page white, so that
+ * Moodle's own texts are unreadable: there the plugins cannot be judged.
+ *
+ * @param {import('@playwright/test').Page} page The page under test.
+ * @returns {Promise<boolean>} Whether Moodle's own content region stays readable.
+ */
+async function setDark(page) {
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  // The theme fades between colours; measured too early they are neither light nor dark.
+  await page.waitForTimeout(700);
+  return page.evaluate(() => {
+    const light = (colour) => {
+      const [r, g, b] = colour.match(/[\d.]+/g).map(Number);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b > 128;
+    };
+    let el = document.querySelector('#region-main');
+    const text = getComputedStyle(el).color;
+    while (el.parentElement && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(el).backgroundColor)) {
+      el = el.parentElement;
+    }
+    const background = getComputedStyle(el).backgroundColor;
+    return light(text) !== (/rgba\(0, 0, 0, 0\)|transparent/.test(background) ? true : light(background));
+  });
+}
+
 module.exports = { fillStable, loginAs, fillPasswordUnmask, open, submitForm, chooseCourse, env, fitsViewport,
-  expectAccessible, jsReady };
+  expectAccessible, axe, shot, jsReady, setDark };

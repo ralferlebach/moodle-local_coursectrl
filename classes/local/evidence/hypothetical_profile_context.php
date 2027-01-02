@@ -111,13 +111,42 @@ final class hypothetical_profile_context implements learner_context {
     }
 
     /**
+     * A profile assumes a grade, it does not come from the gradebook.
+     *
+     * @param int $cmid Course module id.
+     * @return bool
+     */
+    public function is_grade_locked(int $cmid): bool {
+        return false;
+    }
+
+    /**
+     * A profile only assumes a percentage.
+     *
+     * @param int $cmid Course module id.
+     * @return bool|null
+     */
+    public function has_passed_grade(int $cmid): ?bool {
+        return null;
+    }
+
+    /**
      * Assumed attempts, null when the profile makes no assumption.
      *
      * @param int $cmid Course module id.
      * @return int|null
      */
-    public function get_attempts_used(int $cmid): ?int {
+    public function get_assumed_attempts(int $cmid): ?int {
         return $this->attempts[$cmid] ?? null;
+    }
+
+    /**
+     * Nobody in particular: providers describe the structural policy only.
+     *
+     * @return int|null
+     */
+    public function get_userid(): ?int {
+        return null;
     }
 
     /**

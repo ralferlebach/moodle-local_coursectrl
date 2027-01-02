@@ -24,8 +24,8 @@
 
 namespace coursectrlmod_assign;
 
-use local_coursectrl\local\contract\batch_attempts_provider;
 use local_coursectrl\local\contract\abstract_activity_adapter;
+use local_coursectrl\local\contract\recovery_facts;
 use local_coursectrl\local\contract\recovery_provider;
 use local_coursectrl\local\contract\shift_dates_executor;
 use local_coursectrl\local\contract\check_helper;
@@ -33,7 +33,7 @@ use local_coursectrl\local\contract\check_helper;
 /**
  * Activity adapter wrapping mod_assign.
  */
-class adapter extends abstract_activity_adapter implements batch_attempts_provider, recovery_provider {
+class adapter extends abstract_activity_adapter implements recovery_provider {
     use shift_dates_executor;
     use check_helper;
 
@@ -283,82 +283,134 @@ class adapter extends abstract_activity_adapter implements batch_attempts_provid
     }
 
     /**
-     * Assignment reopening: untilpass reopens automatically, manual needs a teacher.
+     * Retry facts: reopening, attempts, cut-off date with overrides and extensions, team submissions.
      *
-     * @param int $cmid Course module id.
-     * @return array
-     */
-    public function get_recovery_policy(int $cmid): array {
-        global $DB;
-        $row = $DB->get_record_sql(
-            "SELECT a.attemptreopenmethod, a.maxattempts
-               FROM {course_modules} cm
-               JOIN {assign} a ON a.id = cm.instance
-              WHERE cm.id = :cmid",
-            ['cmid' => $cmid]
-        );
-        if (!$row) {
-            return ['attempts_allowed' => null, 'reopen' => self::REOPEN_NONE, 'grade_method' => null];
-        }
-        $reopen = match ((string) $row->attemptreopenmethod) {
-            'untilpass', 'automatic' => self::REOPEN_AUTOMATIC,
-            'manual' => self::REOPEN_MANUAL,
-            default => self::REOPEN_NONE,
-        };
-        $max = (int) $row->maxattempts;
-        if ($reopen === self::REOPEN_NONE) {
-            // Without reopening only the first submission counts; a teacher can still regrade.
-            return ['attempts_allowed' => 1, 'reopen' => self::REOPEN_MANUAL, 'grade_method' => 'last'];
-        }
-        return ['attempts_allowed' => $max < 0 ? 0 : max(1, $max), 'reopen' => $reopen, 'grade_method' => 'last'];
-    }
-
-    /**
-     * Submission attempts of a user.
+     * "Never reopen" (Moodle 4.5) and assignments without online submission give no answer: a
+     * teacher can always grade again, but no rule says when.
      *
-     * @param int $cmid Course module id.
-     * @param int $userid User id.
-     * @return int|null
+     * @param int[] $cmids Course module ids.
+     * @param int|null $userid Learner, null for the structural policy.
+     * @param int $now Time base.
+     * @return array[]
      */
-    public function count_attempts(int $cmid, int $userid): ?int {
+    public function get_recovery_facts(array $cmids, ?int $userid, int $now): array {
         global $DB;
-        $max = $DB->get_field_sql(
-            "SELECT MAX(s.attemptnumber)
-               FROM {course_modules} cm
-               JOIN {assign_submission} s ON s.assignment = cm.instance
-              WHERE cm.id = :cmid AND s.userid = :userid AND s.status = 'submitted'",
-            ['cmid' => $cmid, 'userid' => $userid]
-        );
-        return $max === null || $max === false ? 0 : (int) $max + 1;
-    }
-
-    /**
-     * Attempts of a user for several activities in one query.
-     *
-     * @param int[] $cmids  Course module ids.
-     * @param int   $userid User id.
-     * @return array<int, int>
-     */
-    public function count_attempts_batch(array $cmids, int $userid): array {
-        global $DB;
-        if (empty($cmids)) {
+        if (!$cmids) {
             return [];
         }
         [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
-        $params['userid'] = $userid;
         $rows = $DB->get_records_sql(
-            "SELECT cm.id, MAX(s.attemptnumber) AS maxattempt
+            "SELECT cm.id AS cmid, a.id, a.course, a.attemptreopenmethod, a.maxattempts, a.allowsubmissionsfromdate,
+                    a.duedate, a.timelimit, a.cutoffdate, a.teamsubmission, a.teamsubmissiongroupingid,
+                    (SELECT COUNT(1)
+                       FROM {assign_plugin_config} pc
+                      WHERE pc.assignment = a.id AND pc.subtype = 'assignsubmission' AND pc.name = 'enabled'
+                            AND pc.plugin <> 'comments' AND " . $DB->sql_compare_text('pc.value') . " = '1') AS online
                FROM {course_modules} cm
-          LEFT JOIN {assign_submission} s ON s.assignment = cm.instance AND s.userid = :userid
-                    AND s.status = 'submitted'
-              WHERE cm.id $insql
-           GROUP BY cm.id",
+               JOIN {assign} a ON a.id = cm.instance
+              WHERE cm.id $insql",
             $params
         );
-        $out = [];
-        foreach ($rows as $row) {
-            $out[(int) $row->id] = $row->maxattempt === null ? 0 : (int) $row->maxattempt + 1;
+        [$overrides, $flags, $submissions] = $userid !== null && $rows
+            ? $this->learner_records($rows, $userid) : [[], [], []];
+        $enabletimelimit = !empty(get_config('assign', 'enabletimelimit'));
+        $facts = [];
+        foreach ($rows as $cmid => $assign) {
+            $reopen = match ((string) $assign->attemptreopenmethod) {
+                'untilpass', 'automatic' => self::REOPEN_AUTOMATIC,
+                'manual' => self::REOPEN_MANUAL,
+                default => null,
+            };
+            $max = (int) $assign->maxattempts;
+            $fact = [
+                'attempts_allowed' => $reopen === null || !$assign->online ? null : ($max < 0 ? 0 : max(1, $max)),
+                'reopen' => $reopen ?? self::REOPEN_NONE,
+                'grade_method' => 'last',
+                'deadline' => (int) $assign->duedate ?: ((int) $assign->cutoffdate ?: null),
+                'timelimit' => $enabletimelimit && (int) $assign->timelimit > 0 ? (int) $assign->timelimit : null,
+            ];
+            if ($userid !== null) {
+                $id = (int) $assign->id;
+                $from = (int) $assign->allowsubmissionsfromdate;
+                $to = (int) $assign->cutoffdate;
+                $due = (int) $assign->duedate;
+                // As assign::override_exists(): a user override replaces the group overrides as a
+                // whole; without one, the first group override counts.
+                $own = $overrides[$id] ?? [];
+                $user = array_values(array_filter($own, fn ($row) => !empty($row->userid)));
+                $row = $user[0] ?? array_values($own)[0] ?? null;
+                if ($row !== null) {
+                    $from = $row->allowsubmissionsfromdate !== null ? (int) $row->allowsubmissionsfromdate : $from;
+                    $to = $row->cutoffdate !== null ? (int) $row->cutoffdate : $to;
+                    $due = $row->duedate !== null ? (int) $row->duedate : $due;
+                }
+                $flag = $flags[$id] ?? null;
+                if ($to > 0 && $flag !== null) {
+                    $to = max($to, (int) $flag->extensionduedate);
+                }
+                $extension = (int) ($flag->extensionduedate ?? 0);
+                $fact['deadline'] = $extension > 0 ? $extension : ($due ?: ($to ?: null));
+                $submission = $submissions[$id] ?? null;
+                $fact += recovery_facts::window($from, $flag !== null && $flag->locked ? $now : $to, $now) + [
+                    'attempts_used' => $submission === null ? 0
+                        : (int) $submission->attemptnumber + ($submission->status === 'submitted' ? 1 : 0),
+                    'can_continue' => $assign->online && ($submission === null
+                        || in_array($submission->status, ['new', 'reopened', 'draft'], true)),
+                ];
+            }
+            $facts[(int) $cmid] = recovery_facts::make($fact);
         }
-        return $out;
+        return $facts;
+    }
+
+    /**
+     * Overrides, flags and the latest submissions of a learner, own or of the learner's team.
+     *
+     * @param object[] $rows Assignments of one course.
+     * @param int $userid Learner.
+     * @return array[] Three maps by assignment id.
+     */
+    private function learner_records(array $rows, int $userid): array {
+        global $DB;
+        $ids = array_map(fn ($row) => (int) $row->id, array_values($rows));
+        $courseid = (int) array_values($rows)[0]->course;
+        $overrides = recovery_facts::overrides('assign_overrides', 'assignid', $ids, $courseid, $userid, 'sortorder, id');
+        [$insql, $params] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED);
+        $flags = [];
+        $records = $DB->get_records_select(
+            'assign_user_flags',
+            "assignment $insql AND userid = :userid",
+            $params + ['userid' => $userid],
+            'id'
+        );
+        foreach ($records as $row) {
+            $flags[(int) $row->assignment] = $row;
+        }
+        $teams = [];
+        $groups = groups_get_user_groups($courseid, $userid);
+        foreach ($rows as $row) {
+            if ($row->teamsubmission) {
+                // As assign::get_submission_group(): exactly one group, otherwise the default team.
+                $candidates = array_values($groups[(int) $row->teamsubmissiongroupingid] ?? []);
+                $teams[(int) $row->id] = count($candidates) === 1 ? (int) $candidates[0] : 0;
+            }
+        }
+        $submissions = [];
+        $records = $DB->get_records_select(
+            'assign_submission',
+            "assignment $insql AND latest = 1 AND (userid = :userid OR userid = 0)",
+            $params + ['userid' => $userid],
+            'id',
+            'id, assignment, userid, groupid, status, attemptnumber'
+        );
+        foreach ($records as $row) {
+            $id = (int) $row->assignment;
+            $mine = isset($teams[$id]) ? (int) $row->userid === 0 && (int) $row->groupid === $teams[$id]
+                : (int) $row->userid === $userid;
+            if ($mine) {
+                $submissions[$id] = $row;
+            }
+        }
+        return [$overrides, $flags, $submissions];
     }
 }

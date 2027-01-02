@@ -106,9 +106,10 @@ final class completion_model {
         foreach ([self::TYPE_ACTIVITY, self::TYPE_COURSE, self::TYPE_ROLE] as $type) {
             $methods[$type] = (int) $info->get_aggregation_method($type);
         }
-        // The course grade item through the gradebook API (it creates the item when missing).
+        // Not grade_item::fetch_course_item(): it creates a missing item, and reading must not write
+        // (#51). Without an item the course grade is unknown.
         require_once($CFG->libdir . '/gradelib.php');
-        $item = \grade_item::fetch_course_item($courseid);
+        $item = \grade_item::fetch(['courseid' => $courseid, 'itemtype' => 'course']);
         $coursegrade = null;
         if ($item) {
             $category = $item->get_item_category();

@@ -106,5 +106,17 @@ define([], function() {
         return parse(values[0], values[1], values[2]);
     };
 
-    return {parse: parse, fromInputs: fromInputs};
+    /**
+     * Whole days of a days input: calendar-day shifts apply them before hours and minutes (#44).
+     *
+     * @param {HTMLInputElement|null} daysEl Days input.
+     * @returns {number|null}
+     */
+    var daysFromInput = function(daysEl) {
+        var value = raw(daysEl);
+        var days = value === null ? null : part(value, 1);
+        return days === 0 ? 0 : days;
+    };
+
+    return {parse: parse, fromInputs: fromInputs, daysFromInput: daysFromInput};
 });

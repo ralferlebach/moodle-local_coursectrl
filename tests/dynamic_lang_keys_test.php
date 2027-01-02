@@ -150,6 +150,14 @@ final class dynamic_lang_keys_test extends \advanced_testcase {
             'r1_not_accessible',
             'temporal_conflict',
         ];
+        // Every type the analysis emits, read from its sources, so a new one cannot be forgotten here.
+        $emitted = [];
+        foreach (glob(dirname(__DIR__) . '/classes/local/analysis/*_findings.php') as $file) {
+            preg_match_all("/'type' => '([a-z0-9_]+)'/", file_get_contents($file), $m);
+            $emitted = array_merge($emitted, array_diff($m[1], ['group', 'grouping', 'completion', 'grade', 'date']));
+        }
+        $this->assertContains('completion_unknown', $emitted);
+        $types = array_unique(array_merge($types, $emitted));
         $missing = [];
         foreach ($types as $type) {
             $key = 'risk_type_' . $type;

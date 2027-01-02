@@ -146,7 +146,8 @@ class provider extends abstract_calendar_provider {
         if (trim($raw) === '') {
             return ['site'];
         }
-        $selected = array_filter(array_map('trim', explode(',', $raw)));
+        // Personal events are never read: the result is shared by everybody and cached for the site.
+        $selected = array_values(array_intersect(array_map('trim', explode(',', $raw)), ['site', 'category']));
         return empty($selected) ? ['site'] : $selected;
     }
 }

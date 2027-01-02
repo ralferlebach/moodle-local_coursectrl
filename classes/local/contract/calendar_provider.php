@@ -24,8 +24,15 @@
  *
  * Day entries carry:
  *   name      (string) — Human-readable event name (localised if possible).
- *   category  (string) — 'public_holiday' | 'school_holiday' | 'custom'.
+ *   category  (string) — 'public_holiday' | 'school_holiday' | 'lecture_free' | 'exam_period' |
+ *                        'institution_closed' | 'teaching_day' | 'custom' (day_context::TYPES).
  *   source    (string) — Component name of the provider (for attribution).
+ *   regions   (string[], optional) — ISO 3166-2 codes the day is limited to; missing or empty:
+ *                        the whole country, or the institution for entries of its own calendar.
+ *
+ * A provider that cannot answer for a month (service not reachable, nothing cached yet) returns
+ * an empty map and says so through abstract_calendar_provider::take_unanswered(): an empty map
+ * alone means "no special days", which is a different statement.
  *
  * @package    local_coursectrl
  * @copyright  2026 Ralf Erlebach

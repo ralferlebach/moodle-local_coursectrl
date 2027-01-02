@@ -117,7 +117,7 @@
   {{! Simulation overlay banner }}
   {{#hassimoverlay}}
   <div class="alert alert-info py-2 mb-2 small d-flex align-items-center gap-3">
-    <i class="fa fa-info-circle"></i>
+    <i class="fa fa-info-circle" aria-hidden="true"></i>
     <span>{{#str}} graph_sim_overlay_hint, local_coursectrl {{/str}}</span>
     <span class="d-flex align-items-center gap-3 ms-auto">
       <span class="d-inline-flex align-items-center gap-1">
@@ -133,7 +133,8 @@
   {{/hassimoverlay}}
 
   {{! ── Graph canvas ────────────────────────────────────────────────────── }}
-  <div style="overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch"
+  <div tabindex="0" role="region" aria-label="{{#str}} nav_dependencies, local_coursectrl {{/str}}"
+       style="overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch"
        class="border rounded p-2 bg-white">
     <div data-region="coursectrl-graph-canvas"
          data-graph="{{graphjson}}"

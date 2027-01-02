@@ -27,6 +27,8 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\field_label_resolver;
+use local_coursectrl\local\navigation\activity_links;
 use renderable;
 use renderer_base;
 use templatable;
@@ -179,6 +181,8 @@ class history_page implements renderable, templatable {
                 $userbyid[(int) $u->id] = fullname($u);
             }
 
+            // A name leads to the activity's place in the course (#64).
+            $positions = activity_links::positions($this->courseid);
             foreach ($batches as $batch) {
                 $batchitemsraw = $itemsbybatch[(int) $batch->id] ?? [];
                 // Count distinct cmids and total changed fields (not batch_item rows).
@@ -194,21 +198,23 @@ class history_page implements renderable, templatable {
                     $cminfo  = ($bitem->entitytype ?? 'cm') === 'cm' ? ($cminfobycmid[$eid] ?? []) : [];
                     $modname = $cminfo['modname'] ?? '';
                     $cmname  = $cminfo['name'] ?? '';
-                    $cmurl   = $modname && $cmname
-                        ? (new \moodle_url('/mod/' . $modname . '/view.php', ['id' => $eid]))->out(false)
-                        : '';
+                    $cmurl   = $modname && $cmname ? ($positions[$eid] ?? '') : '';
+                    $actions = activity_links::actions($this->courseid, $cmurl !== '' ? $eid : 0);
                     $detailrows[] = [
                         'entityid'   => $eid,
                         'cmname'     => $cmname,
                         'cmurl'      => $cmurl,
+                        'viewurl'    => $actions['viewurl'],
+                        'settingsurl' => $actions['settingsurl'],
                         'modname'    => $modname,
                         'hascmname'  => !empty($cmname),
                         'component'  => (string) $bitem->component,
                         'status'     => (string) $bitem->status,
+                        'statuslabel' => get_string('itemstatus_' . $bitem->status, 'local_coursectrl'),
                         'issuccess'  => $bitem->status === \local_coursectrl\local\persistent\batch_item::STATUS_SUCCESS,
                         'isskipped'  => $bitem->status === \local_coursectrl\local\persistent\batch_item::STATUS_SKIPPED,
                         'iserror'    => $bitem->status === \local_coursectrl\local\persistent\batch_item::STATUS_ERROR,
-                        'changed'    => array_map(fn($f) => ['field' => $f], $changed),
+                        'changed'    => array_map(fn($f) => ['field' => self::field_label((string) $f, $modname)], $changed),
                         'haschanged' => !empty($changed),
                     ];
                 }
@@ -230,15 +236,22 @@ class history_page implements renderable, templatable {
                 // Calendar refreshes still waiting for their retry, or recovered by it (#53).
                 $calendarentries = \local_coursectrl\local\calendar\calendar_refresh::recorded($batch);
                 $calendarpending = \local_coursectrl\local\calendar\calendar_refresh::pending_count($batch);
+                $calendargivenup = \local_coursectrl\local\calendar\calendar_refresh::givenup_count($batch);
                 $rows[] = [
                     'shiftmodelabel'   => $shiftmodelabel,
+                    'impacturl'        => (string) $batch->impactjson !== '' ? (new \moodle_url(
+                        '/local/coursectrl/impact.php',
+                        ['courseid' => $this->courseid, 'batchid' => (int) $batch->id]
+                    ))->out(false) : '',
                     'calendarpending'  => $calendarpending > 0,
-                    'calendarrecovered' => $calendarpending === 0 && !empty($calendarentries),
+                    'calendargivenup'  => $calendargivenup > 0,
+                    'calendarrecovered' => $calendarpending === 0 && $calendargivenup === 0 && !empty($calendarentries),
                     'batchid'          => (int) $batch->id,
                     'action'           => (string) $batch->action,
                     'actionlabel'      => get_string('action_' . $batch->action, 'local_coursectrl', null, true)
                         ?: (string) $batch->action,
                     'status'           => $status,
+                    'statuslabel'      => get_string('status_' . $status, 'local_coursectrl'),
                     'status_pending'   => $status === \local_coursectrl\local\persistent\batch::STATUS_PENDING,
                     'status_executed'  => $status === \local_coursectrl\local\persistent\batch::STATUS_EXECUTED,
                     'status_failed'    => $status === \local_coursectrl\local\persistent\batch::STATUS_FAILED,
@@ -263,7 +276,7 @@ class history_page implements renderable, templatable {
 
         return [
             'courseid'       => $this->courseid,
-            'coursefullname' => format_string($course->fullname),
+            'coursefullname' => format_string($course->fullname, true, ['escape' => false]),
             'sesskey'        => sesskey(),
             'rows'           => $rows,
             'hasrows'        => count($rows) > 0,
@@ -303,6 +316,18 @@ class history_page implements renderable, templatable {
                 ['courseid' => $this->courseid]
             ))->out(false),
         ];
+    }
+
+    /**
+     * Name of a changed field, the same as on the page about the effect of the change.
+     *
+     * @param string $field Field as stored.
+     * @param string $modname Module type, '' when the activity is gone.
+     * @return string
+     */
+    private static function field_label(string $field, string $modname): string {
+        return get_string_manager()->string_exists('impact_field_' . $field, 'local_coursectrl')
+            ? get_string('impact_field_' . $field, 'local_coursectrl') : field_label_resolver::resolve($field, $modname);
     }
 
     /**

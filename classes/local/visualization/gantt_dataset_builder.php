@@ -349,7 +349,7 @@ class gantt_dataset_builder {
             if (!empty($sectionnames[$section->id])) {
                 $secname = (string) $sectionnames[$section->id];
             } else if ($section->name !== '' && $section->name !== null) {
-                $secname = format_string((string) $section->name);
+                $secname = format_string((string) $section->name, true, ['escape' => false]);
             } else {
                 $secname = get_string('section') . ' ' . $section->sectionnum;
             }

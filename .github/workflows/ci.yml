@@ -93,6 +93,34 @@ jobs:
           grep -v '^No syntax errors detected' /tmp/phplint.log || true
           echo "$(grep -c '^No syntax errors detected' /tmp/phplint.log) files without syntax errors"
 
+  workflow-lint:
+    # Required for main under this name. No "needs": a skipped required check would count as passed.
+    name: Workflow lint
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: actionlint 1.7.12 with shellcheck
+        run: |
+          curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum --check
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          shellcheck --version | head -2
+          /tmp/actionlint -color -shellcheck shellcheck
+          shellcheck .github/scripts/*.sh
+      - name: The checks the rule for main asks for exist and cannot be skipped
+        run: python3 .github/scripts/required_checks.py .
+
+  npm-audit:
+    # Required for main under this name, for the same reason without "needs".
+    name: npm audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Known vulnerabilities in the Playwright tooling, from the lock file
+        run: npm --prefix tests/playwright audit --package-lock-only --audit-level=high
+
   static:
     # Quality checks run once per core context, outside the database matrix. Third-party test
     # modules are deliberately not installed here: their code is not ours to lint.
@@ -140,21 +168,11 @@ jobs:
           (cd ci/vendor/bin && pwd) >> "$GITHUB_PATH"
           sudo locale-gen en_AU.UTF-8
           echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
-      - name: Workflow lint (actionlint 1.7.12 with shellcheck)
-        if: ${{ always() }}
-        run: |
-          set -o pipefail
-          curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum --check
-          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
-          shellcheck --version | head -2
-          (cd plugin && /tmp/actionlint -color -shellcheck shellcheck) 2>&1 | tee ci-logs/actionlint.log
-          shellcheck plugin/.github/scripts/*.sh 2>&1 | tee ci-logs/shellcheck.log
       - name: Repository conventions (CI script modes and interpreter calls)
         if: ${{ always() }}
         run: |
           rc=0
-          for f in .github/scripts/ci_plan.py .github/scripts/fetch_family.sh .github/scripts/run_phpunit.sh .github/scripts/ci_complete.sh; do
+          for f in .github/scripts/ci_plan.py .github/scripts/fetch_family.sh .github/scripts/run_phpunit.sh .github/scripts/ci_complete.sh .github/scripts/required_checks.py; do
             m=$(git -C plugin ls-files -s -- "$f" | cut -d' ' -f1)
             if [[ "$m" != "100644" ]]; then echo "::error::$f has mode $m; convention: 100644, called via interpreter"; rc=1; fi
           done
@@ -168,9 +186,6 @@ jobs:
       - name: Self-test of the CI scripts (missing suite, skipped job, missing sibling)
         if: ${{ always() }}
         run: bash plugin/.github/scripts/selftest.sh plugin ci-logs
-      - name: npm audit (Playwright tooling)
-        if: ${{ always() }}
-        run: set -o pipefail; (cd plugin/tests/playwright && npm audit --audit-level=high) 2>&1 | tee ci-logs/npm-audit.log
       - name: Files removed in earlier releases must not exist
         if: ${{ always() }}
         run: |
@@ -646,12 +661,24 @@ jobs:
           done
           exit "$rc"
 
+  static-rules:
+    # Required for main under this name: one result for the coding rules and PHPStan on all Moodle versions.
+    name: Static rules
+    needs: [plan, static, phpstan]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Static checks and PHPStan must have succeeded
+        run: bash .github/scripts/ci_complete.sh static '["phpstan", "static"]' "plan=${{ needs.plan.result }}" "static=${{ needs.static.result }}" "phpstan=${{ needs.phpstan.result }}"
+
   ci-complete:
     # Stable aggregate check: fails on any failed or cancelled job and on a job of the profile
-    # that was skipped. Whether it is required for merging is a repository setting (not set here).
-    # The full profile has its own name: the rule for main must not be content with the "dev" run of the same commit.
-    name: ${{ needs.plan.outputs.profile == 'full' && 'CI complete (full)' || 'CI complete' }}
-    needs: [plan, phplint, static, phpstan, phpunit, behat, playwright, release]
+    # that was skipped. The rule for main asks for "CI complete", so only the full profile has this name:
+    # the "dev" run of the same commit must not be enough.
+    name: ${{ needs.plan.outputs.profile == 'full' && 'CI complete' || 'CI complete (dev)' }}
+    needs: [plan, workflow-lint, npm-audit, phplint, static, phpstan, phpunit, behat, playwright, release]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
@@ -661,4 +688,4 @@ jobs:
         env:
           EXPECTED: ${{ needs.plan.outputs.expected }}
           PROFILE: ${{ needs.plan.outputs.profile }}
-        run: bash .github/scripts/ci_complete.sh "$PROFILE" "$EXPECTED" "plan=${{ needs.plan.result }}" "phplint=${{ needs.phplint.result }}" "static=${{ needs.static.result }}" "phpstan=${{ needs.phpstan.result }}" "phpunit=${{ needs.phpunit.result }}" "behat=${{ needs.behat.result }}" "playwright=${{ needs.playwright.result }}" "release=${{ needs.release.result }}"
+        run: bash .github/scripts/ci_complete.sh "$PROFILE" "$EXPECTED" "plan=${{ needs.plan.result }}" "workflow-lint=${{ needs.workflow-lint.result }}" "npm-audit=${{ needs.npm-audit.result }}" "phplint=${{ needs.phplint.result }}" "static=${{ needs.static.result }}" "phpstan=${{ needs.phpstan.result }}" "phpunit=${{ needs.phpunit.result }}" "behat=${{ needs.behat.result }}" "playwright=${{ needs.playwright.result }}" "release=${{ needs.release.result }}"

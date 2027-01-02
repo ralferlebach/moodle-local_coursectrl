@@ -152,7 +152,7 @@ class impact_page implements renderable, templatable {
         $cm = $modinfo->cms[$item['cmid']] ?? null;
         $name = $item['cmid'] === 0 ? get_string('course') : get_string('impact_deleted', 'local_coursectrl', $item['cmid']);
         return [
-            'cmname' => $cm !== null ? format_string($cm->name, true, ['context' => $cm->context]) : $name,
+            'cmname' => $cm !== null ? format_string($cm->name, true, ['context' => $cm->context, 'escape' => false]) : $name,
             'cmurl' => $cm !== null ? activity_links::for_cm($cm)['position'] : '',
             'what' => $this->label($item, $cm !== null ? $cm->modname : '', $courseid),
             'before' => $this->value($item['facet'], $item['field'], $item['before']),
@@ -174,7 +174,7 @@ class impact_page implements renderable, templatable {
         if (in_array($item['facet'], ['reach', 'criterion'], true)) {
             $resolver = new group_resolver($courseid);
             $profile = $field === '-' ? get_string('risk_profile_nogroups', 'local_coursectrl') : implode(' + ', array_map(
-                fn ($id) => format_string($resolver->get_group_name((int) $id) ?? $id),
+                fn ($id) => format_string($resolver->get_group_name((int) $id) ?? $id, true, ['escape' => false]),
                 explode('+', $field)
             ));
             return get_string('impact_facet_' . $item['facet'], 'local_coursectrl', $profile);

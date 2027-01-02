@@ -180,7 +180,7 @@ export function reads() {
         const pages = {
             dashboard: `/local/coursectrl/index.php?courseid=${courseid}`,
             timeline: `/local/coursectrl/timeline.php?courseid=${courseid}&showpast=1`,
-            checks: `/local/coursectrl/checks.php?courseid=${courseid}&tab=risks&run=1`,
+            checks: `/local/coursectrl/checks.php?courseid=${courseid}&tab=risks&run=1&sesskey=${sesskey}`,
         };
         for (const [name, url] of Object.entries(pages)) {
             const tags = {name: name, size: size};

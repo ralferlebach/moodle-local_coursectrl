@@ -294,7 +294,7 @@ if ($formatjson) {
     }
 
     $errormessage = '';
-    foreach (['stale_preview', 'date_order_violation', 'date_out_of_range', 'write_failed'] as $code) {
+    foreach (['stale_preview', 'no_permission', 'date_order_violation', 'date_out_of_range', 'write_failed'] as $code) {
         if (isset($errorcodes[$code])) {
             $errormessage = get_string('shift_error_' . $code, 'local_coursectrl');
             break;

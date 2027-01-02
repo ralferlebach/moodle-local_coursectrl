@@ -32,6 +32,7 @@ use local_coursectrl\local\evidence\course_structure;
 use local_coursectrl\local\evidence\evidence_graph;
 use local_coursectrl\local\evidence\real_learner_context;
 use local_coursectrl\local\inventory\inventory_service;
+use local_coursectrl\local\inventory\section_names;
 use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\provider\core_completion_provider;
 use local_coursectrl\local\reminder\reminders;
@@ -116,12 +117,12 @@ final class learner_service {
             $links[$cmid] = activity_links::for_cm($cm);
             $activities[] = [
                 'cmid' => $cmid,
-                'name' => format_string($cm->name, true, ['context' => $cm->context]),
+                'name' => format_string($cm->name, true, ['context' => $cm->context, 'escape' => false]),
                 'modname' => $cm->modname,
                 'url' => $links[$cmid]['view'],
                 'positionurl' => $links[$cmid]['position'],
                 'sectionnum' => (int) $cm->sectionnum,
-                'sectionname' => (string) get_section_name($courseid, $cm->get_section_info()),
+                'sectionname' => section_names::plain($courseid, $cm->get_section_info()),
                 'available' => (bool) $node['access_now']['accessible'],
                 'opens_later' => !$node['access_now']['accessible'] && $node['future_access']['value'] === 'later',
                 'completion' => self::completion_state($node),
@@ -221,12 +222,13 @@ final class learner_service {
         $deadlines = $this->deadlines($structure, $nodes, $now);
         $modinfo = get_fast_modinfo($courseid, $userid);
         $course = $modinfo->get_course();
-        $shortname = format_string($course->shortname, true, ['context' => \context_course::instance($courseid)]);
+        $context = \context_course::instance($courseid);
+        $shortname = format_string($course->shortname, true, ['context' => $context, 'escape' => false]);
         $result = [];
         foreach ($nodes as $cmid => $node) {
             $cm = $modinfo->get_cm($cmid);
             $result[$cmid] = [
-                'name' => format_string($cm->name, true, ['context' => $cm->context]),
+                'name' => format_string($cm->name, true, ['context' => $cm->context, 'escape' => false]),
                 'course' => $shortname,
                 'deadline' => $deadlines[$cmid] ?? null,
                 // Only a goal that is certainly reached; an undisclosed result keeps the entry.
@@ -274,7 +276,7 @@ final class learner_service {
                 $labels = $first !== null ? [format_string(
                     $modinfo->get_cm($first)->name,
                     true,
-                    ['context' => $modinfo->get_cm($first)->context]
+                    ['context' => $modinfo->get_cm($first)->context, 'escape' => false]
                 )] : [];
             } else if ($signal === 'urgency') {
                 $value = (int) $facts['deadline'];
@@ -299,7 +301,7 @@ final class learner_service {
         }
         return [
             'cmid' => (int) $cm->id,
-            'name' => format_string($cm->name, true, ['context' => $cm->context]),
+            'name' => format_string($cm->name, true, ['context' => $cm->context, 'escape' => false]),
             'modname' => $cm->modname,
             'url' => $links[(int) $cm->id]['view'],
             'positionurl' => $links[(int) $cm->id]['position'],
@@ -384,7 +386,7 @@ final class learner_service {
             $reasons[] = [
                 'code' => (string) ($reason['code'] ?? 'access.' . $reason['type']),
                 'cmid' => $name !== null ? $cmid : 0,
-                'name' => $name !== null ? format_string($name->name, true, ['context' => $name->context]) : '',
+                'name' => $name !== null ? format_string($name->name, true, ['context' => $name->context, 'escape' => false]) : '',
                 'time' => (int) ($reason['threshold'] ?? 0),
             ];
         }
@@ -443,7 +445,7 @@ final class learner_service {
             return null;
         }
         $cm = $modinfo->get_cm((int) $row->coursemoduleid);
-        return ['cmid' => (int) $cm->id, 'name' => format_string($cm->name, true, ['context' => $cm->context]),
+        return ['cmid' => (int) $cm->id, 'name' => format_string($cm->name, true, ['context' => $cm->context, 'escape' => false]),
             'time' => (int) $row->timemodified];
     }
 

@@ -88,7 +88,7 @@ class get_my_recommendations extends external_api {
     private static function tip_structure(string $description): external_single_structure {
         return new external_single_structure([
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
-            'name' => new external_value(PARAM_TEXT, 'Activity name'),
+            'name' => new external_value(PARAM_RAW, 'Activity name as plain text; escape it for display'),
             'modname' => new external_value(PARAM_PLUGIN, 'Module type'),
             'url' => new external_value(PARAM_URL, 'Activity URL'),
             'positionurl' => new external_value(PARAM_URL, 'Position in the course'),
@@ -98,7 +98,7 @@ class get_my_recommendations extends external_api {
                     . ' | short_step | milestone | next_in_course'),
                 'value' => new external_value(PARAM_INT, 'Deadline, number of activities, minutes, or 1 for a certain'
                     . ' learning need, depending on the code'),
-                'label' => new external_value(PARAM_TEXT, 'Name of the goal, badge or unlocked activity'),
+                'label' => new external_value(PARAM_RAW, 'Name of the goal, badge or unlocked activity as plain text'),
             ]), 'At most two reasons, the strongest first'),
             'deadline' => new external_value(PARAM_INT, 'Next deadline', VALUE_OPTIONAL),
             'unlocks' => new external_value(PARAM_INT, 'Activities this unlocks'),
@@ -147,7 +147,7 @@ class get_my_recommendations extends external_api {
             'blocking_reasons' => new external_multiple_structure(new external_single_structure([
                 'code' => new external_value(PARAM_RAW_TRIMMED, 'Reason code'),
                 'cmid' => $number('Activity the reason names, 0 for none'),
-                'name' => new external_value(PARAM_TEXT, 'Name of that activity'),
+                'name' => new external_value(PARAM_RAW, 'Name of that activity as plain text; escape it for display'),
                 'time' => $number('Date the reason names, 0 for none'),
             ])),
             'earliest_known_open_ts' => $number('Earliest opening', VALUE_OPTIONAL),
@@ -189,12 +189,12 @@ class get_my_recommendations extends external_api {
             'alternative' => self::tip_structure('Another possibility'),
             'activities' => new external_multiple_structure(new external_single_structure([
                 'cmid' => new external_value(PARAM_INT, 'Course module id'),
-                'name' => new external_value(PARAM_TEXT, 'Activity name'),
+                'name' => new external_value(PARAM_RAW, 'Activity name as plain text; escape it for display'),
                 'modname' => new external_value(PARAM_PLUGIN, 'Module type'),
                 'url' => new external_value(PARAM_URL, 'Activity URL, empty when it cannot be opened now'),
                 'positionurl' => new external_value(PARAM_URL, 'Position in the course'),
                 'sectionnum' => new external_value(PARAM_INT, 'Section number'),
-                'sectionname' => new external_value(PARAM_TEXT, 'Section name'),
+                'sectionname' => new external_value(PARAM_RAW, 'Section name as plain text; escape it for display'),
                 'available' => new external_value(PARAM_BOOL, 'Accessible now'),
                 'opens_later' => new external_value(PARAM_BOOL, 'Locked now, becomes accessible later'),
                 'completion' => new external_value(
@@ -224,12 +224,12 @@ class get_my_recommendations extends external_api {
             ]),
             'recent' => new external_single_structure([
                 'cmid' => new external_value(PARAM_INT, 'Course module id'),
-                'name' => new external_value(PARAM_TEXT, 'Activity name'),
+                'name' => new external_value(PARAM_RAW, 'Activity name as plain text; escape it for display'),
                 'time' => new external_value(PARAM_INT, 'Time of completion'),
             ], 'Activity completed just now', VALUE_OPTIONAL),
             'goals' => new external_multiple_structure(new external_single_structure([
                 'id' => new external_value(PARAM_INT, 'Goal (competency) id'),
-                'name' => new external_value(PARAM_TEXT, 'Name'),
+                'name' => new external_value(PARAM_RAW, 'Name as plain text; escape it for display'),
                 'chosen' => new external_value(PARAM_BOOL, 'Chosen by the learner'),
             ])),
             'leads' => new external_multiple_structure(new external_value(PARAM_INT, 'Lead time for a reminder in hours')),

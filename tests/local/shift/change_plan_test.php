@@ -420,6 +420,7 @@ final class change_plan_test extends \advanced_testcase {
      */
     public function test_repeated_request_returns_the_first_batch(): void {
         $courseid = (int) $this->course->id;
+        $teacher = (int) $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher')->id;
         $payload = ['delta' => DAYSECS, 'requestkey' => 'Zq3bT8wLk2Xn5Rv7'];
         $run = fn (array $payload, int $userid = 2) => (new batch_manager())
             ->execute($courseid, 'shift_dates', $payload, [$this->second], $userid);
@@ -431,7 +432,7 @@ final class change_plan_test extends \advanced_testcase {
         $sink->close();
         $this->assertEquals($after, $this->state());
 
-        $ids = [$first, $run(['delta' => 2 * DAYSECS] + $payload), $run($payload, 3), $run(['delta' => DAYSECS]),
+        $ids = [$first, $run(['delta' => 2 * DAYSECS] + $payload), $run($payload, $teacher), $run(['delta' => DAYSECS]),
             $run(['delta' => DAYSECS])];
         $this->assertCount(5, array_unique($ids));
 

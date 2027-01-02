@@ -70,6 +70,9 @@ if (($result['error'] ?? '') === 'changed_since_batch') {
 } else if (($result['error'] ?? '') === 'course_change_running') {
     // Another change or undo runs on this course right now; nothing was done.
     $message = get_string('course_change_running', 'local_coursectrl');
+} else if (($result['error'] ?? '') === \local_coursectrl\local\access\edit_rights::CODE) {
+    // Fail closed: Moodle does not let this user edit one of the activities.
+    $message = get_string('rollback_no_permission', 'local_coursectrl');
 } else if (($result['error'] ?? '') === 'rollback_incomplete') {
     // All-or-nothing: nothing was changed, the batch can be retried.
     $message = get_string('rollback_incomplete', 'local_coursectrl', (int) $result['failed']);

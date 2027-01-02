@@ -210,6 +210,7 @@ class preview_manager {
      * @return array Same shape as build().
      */
     private function build_shift(int $courseid, shift_plan $shift, array $payload, array $cmids): array {
+        global $USER;
         // The preview returns the pinned payload; execution sends mode and zone back (#44).
         $payload = $shift->pin_payload($payload);
         $targets = array_key_exists('targets', $payload) ? shift_target::parse_list($payload['targets']) : null;
@@ -222,7 +223,16 @@ class preview_manager {
         if (count($this->filter_cmids_to_course($courseid, $requested)) !== count($requested)) {
             throw new \moodle_exception('invalidcmid', 'local_coursectrl');
         }
-        $plan = change_plan::build($this->registry, $shift, $payload, $targets, $requested, null);
+        $plan = change_plan::build(
+            $this->registry,
+            $shift,
+            $payload,
+            $targets,
+            $requested,
+            null,
+            $courseid,
+            (int) $USER->id
+        );
         $refusals = $plan->get_refusals();
         $changes = $refusals ? [] : $this->plan_changes($plan);
         $errors = array_merge($refusals, $plan->get_errors());

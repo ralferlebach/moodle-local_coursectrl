@@ -23,6 +23,7 @@
 
 const { test, expect } = require('@playwright/test');
 const { loginAs, open, env } = require('./helpers');
+const { withKey } = require('./session');
 
 /**
  * Open a link of a page in the same tab and return the page.
@@ -101,7 +102,7 @@ for (const lang of ['en', 'de']) {
       for (const [name, path, course, query] of PAGES) {
         const id = env(course);
         await loginOnce(page, course === 'COURSECTRL_COURSEID' ? env('COURSECTRL_TEACHER') : env('COURSECTRL_SHIFTTEACHER'));
-        await open(page, `/local/coursectrl/${path}?courseid=${id}${query || ''}&lang=${lang}`);
+        await open(page, await withKey(page, `/local/coursectrl/${path}?courseid=${id}${query || ''}&lang=${lang}`));
         const back = page.locator('[data-region="local_coursectrl-wayback"] [data-link="back"]');
         const tocourse = page.locator('[data-region="local_coursectrl-wayback"] [data-link="course"]');
         await expect(tocourse, name).toHaveText(lang === 'de' ? 'Zum Kurs' : 'To the course');
@@ -150,7 +151,7 @@ for (const lang of ['en', 'de']) {
 test('a teacher without editing rights sees names and activities, but no settings', async ({ page }) => {
   await loginAs(page, env('COURSECTRL_ASSISTANT'), env('COURSECTRL_PASSWORD'));
   for (const [name, path, course, query] of PAGES.filter(([key]) => FULL.includes(key))) {
-    await open(page, `/local/coursectrl/${path}?courseid=${env(course)}${query || ''}`);
+    await open(page, await withKey(page, `/local/coursectrl/${path}?courseid=${env(course)}${query || ''}`));
     expect((await links(page, 'position')).length, name).toBeGreaterThan(0);
     expect((await links(page, 'view')).length, name).toBeGreaterThan(0);
     expect(await links(page, 'settings'), name).toEqual([]);

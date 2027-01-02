@@ -97,8 +97,8 @@ class get_inventory extends external_api {
         return new external_single_structure([
             'type' => new external_value(PARAM_ALPHA, 'Entity type discriminator'),
             'id' => new external_value(PARAM_INT, 'Course id'),
-            'fullname' => new external_value(PARAM_TEXT, 'Course full name'),
-            'shortname' => new external_value(PARAM_TEXT, 'Course short name'),
+            'fullname' => new external_value(PARAM_RAW, 'Course full name as stored; escape it for display'),
+            'shortname' => new external_value(PARAM_RAW, 'Course short name as stored; escape it for display'),
             'summary' => new external_value(PARAM_RAW, 'Course summary content'),
             'summaryformat' => new external_value(PARAM_INT, 'Format constant for the summary'),
             'startdate' => new external_value(PARAM_INT, 'Course start timestamp'),
@@ -125,8 +125,8 @@ class get_inventory extends external_api {
             'courseid' => new external_value(PARAM_INT, 'Parent course id'),
             'sectionnum' => new external_value(PARAM_INT, '0-based section number'),
             'name' => new external_value(
-                PARAM_TEXT,
-                'Explicit section name',
+                PARAM_RAW,
+                'Explicit section name as stored; escape it for display',
                 VALUE_REQUIRED,
                 null,
                 NULL_ALLOWED
@@ -150,7 +150,7 @@ class get_inventory extends external_api {
             'sectionid' => new external_value(PARAM_INT, 'Parent section id'),
             'modname' => new external_value(PARAM_PLUGIN, 'Module short name'),
             'instance' => new external_value(PARAM_INT, 'Module-specific row id'),
-            'name' => new external_value(PARAM_TEXT, 'Activity display name'),
+            'name' => new external_value(PARAM_RAW, 'Activity name as stored; escape it for display'),
             'visible' => new external_value(PARAM_BOOL, 'Visibility flag'),
             'availability' => new external_value(
                 PARAM_RAW,

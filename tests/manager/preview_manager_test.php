@@ -54,6 +54,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_single_adapter_assign(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
         $manager = new preview_manager();
         $result = $manager->build(
@@ -79,6 +80,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_multi_adapter_routing(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
         $manager = new preview_manager();
         $result = $manager->build(
@@ -110,6 +112,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_empty_cmids_means_whole_course(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
         $manager = new preview_manager();
         $result = $manager->build(
@@ -130,6 +133,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_cmid_without_adapter_is_skipped(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
         $label = $this->getDataGenerator()->create_module('label', [
             'course' => $course->id,
@@ -156,6 +160,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_cmid_with_unsupported_action_is_skipped(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
         $manager = new preview_manager();
         $result = $manager->build(
@@ -178,6 +183,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_validation_errors_are_reported(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
         $manager = new preview_manager();
         $result = $manager->build(
@@ -200,6 +206,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_summary_counts(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
         $label = $this->getDataGenerator()->create_module('label', [
             'course' => $fixture['courseid'],
@@ -230,6 +237,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_cross_component_routing_uses_correct_field_maps(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
         $manager = new preview_manager();
         $result = $manager->build(
@@ -254,6 +262,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_result_carries_action_and_payload(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
         $manager = new preview_manager();
         $result = $manager->build(
@@ -279,6 +288,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_target_preview_single_adapter_field(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         $fixture = $this->create_mixed_course();
 
         $manager = new preview_manager();
@@ -310,6 +320,7 @@ final class preview_manager_test extends \advanced_testcase {
      */
     public function test_target_preview_cm_level_on_adapter_cm(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         global $DB;
         $fixture = $this->create_mixed_course();
 
@@ -347,6 +358,7 @@ final class preview_manager_test extends \advanced_testcase {
      * @return void
      */
     public function test_target_preview_merged_adapter_and_cm_for_same_cmid(): void {
+        $this->setAdminUser();
         $result = $this->build_adapter_and_cm_targets_for_one_cmid();
 
         // Both fields must survive — no silent overwrite.
@@ -362,6 +374,7 @@ final class preview_manager_test extends \advanced_testcase {
      * @return void
      */
     public function test_target_preview_summary_total_equals_unique_cmids(): void {
+        $this->setAdminUser();
         $result = $this->build_adapter_and_cm_targets_for_one_cmid();
 
         // Two targets for the same CMID → total = 1 unique CMID.

@@ -24,6 +24,7 @@
 
 namespace local_coursectrl\local\shift;
 
+use local_coursectrl\local\access\edit_rights;
 use local_coursectrl\local\contract\activity_adapter;
 use local_coursectrl\local\dto\shift_target;
 use local_coursectrl\local\dto\validation_result;
@@ -93,6 +94,8 @@ final class change_plan {
      * @param shift_target[]|null $targets Parsed targets, or null for a request by course module.
      * @param int[] $cmids Course modules of the course (checked by the caller).
      * @param array|null $expected Values the preview showed, null without preview.
+     * @param int $courseid Course of all course modules.
+     * @param int $userid User who asks for the change.
      * @return self
      */
     public static function build(
@@ -101,13 +104,17 @@ final class change_plan {
         array $payload,
         ?array $targets,
         array $cmids,
-        ?array $expected
+        ?array $expected,
+        int $courseid,
+        int $userid
     ): self {
         $plan = new self($registry, $shift);
         $plan->cmids = array_values(array_unique(array_map('intval', $cmids)));
         $plan->load_course_modules();
         unset($payload['targets'], $payload['followdeps'], $payload['expected']);
+        $denied = $plan->leave_out_denied($courseid, $userid);
         if ($targets !== null) {
+            $targets = array_filter($targets, fn (shift_target $target) => !isset($denied[$target->get_cmid()]));
             $plan->resolve_targets($payload, $targets);
         } else {
             $plan->resolve_course_modules($payload);
@@ -202,6 +209,23 @@ final class change_plan {
             $values[$cmid][$field] = $old;
         }
         return $values;
+    }
+
+    /**
+     * Take the activities out that the user may not edit in Moodle; the others can still be shifted.
+     *
+     * @param int $courseid Course.
+     * @param int $userid User who asks for the change.
+     * @return array<int, int> Course modules without permission, as keys.
+     */
+    private function leave_out_denied(int $courseid, int $userid): array {
+        $denied = edit_rights::denied_cms($courseid, $this->cmids, $userid);
+        foreach ($denied as $cmid) {
+            $this->errors[] = ['cmid' => $cmid, 'component' => 'core_coursemodule', 'code' => edit_rights::CODE,
+                'message' => get_string('shift_error_no_permission', 'local_coursectrl')];
+        }
+        $this->cmids = array_values(array_diff($this->cmids, $denied));
+        return array_flip($denied);
     }
 
     /**

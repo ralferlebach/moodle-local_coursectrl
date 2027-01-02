@@ -101,6 +101,19 @@ check red 'aggregate: a job was not reported' done_with plan=success phpunit=suc
 check red 'aggregate: the plan failed' done_with plan=failure phpunit=skipped static=skipped
 check red 'aggregate: the plan named no jobs' bash "$repo/.github/scripts/ci_complete.sh" '' '' plan=failure
 
+# The names the rule for main asks for: exact, reported by one job, never skipped.
+required() { python3 "$run/plugin/.github/scripts/required_checks.py" "$run/plugin"; }
+fresh
+check green 'rule for main: every required check exists' required
+sed -i 's/^    name: npm audit$/    name: npm audit (tooling)/' "$run/plugin/.github/workflows/ci.yml"
+check red 'rule for main: a required name is reported by no job' required
+fresh
+sed -i 's/^    name: Workflow lint$/&\n    needs: plan/' "$run/plugin/.github/workflows/ci.yml"
+check red 'rule for main: a required job could be skipped' required
+fresh
+sed -i "s/'CI complete' || 'CI complete (dev)'/'CI complete (full)' || 'CI complete (dev)'/" "$run/plugin/.github/workflows/ci.yml"
+check red 'rule for main: the full run has another name' required
+
 # Sibling repositories on the local disk: development and main, main only, neither, unreachable.
 # sibling <name> <branch>...
 sibling() {

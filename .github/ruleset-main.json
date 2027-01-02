@@ -40,8 +40,23 @@
         "do_not_enforce_on_create": true,
         "required_status_checks": [
           {
-            "context": "CI complete (full)",
+            "context": "CI complete",
             "integration_id": 15368
+          },
+          {
+            "context": "npm audit",
+            "integration_id": 15368
+          },
+          {
+            "context": "Static rules",
+            "integration_id": 15368
+          },
+          {
+            "context": "Workflow lint",
+            "integration_id": 15368
+          },
+          {
+            "context": "CodeQL"
           }
         ]
       }

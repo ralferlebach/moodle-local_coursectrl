@@ -30,6 +30,7 @@ namespace local_coursectrl\output;
 
 use local_coursectrl\local\analysis\date_collector;
 use local_coursectrl\local\inventory\inventory_snapshot;
+use local_coursectrl\local\inventory\section_names;
 use renderable;
 use renderer_base;
 use templatable;
@@ -109,7 +110,7 @@ class manage_page implements renderable, templatable {
             $dbcourse = get_course($course->id);
             $modinfo = get_fast_modinfo($course->id);
             foreach ($modinfo->get_section_info_all() as $sinfo) {
-                $sectionnamesbyid[(int) $sinfo->id] = get_section_name($dbcourse, $sinfo);
+                $sectionnamesbyid[(int) $sinfo->id] = section_names::plain($dbcourse, $sinfo);
             }
         } catch (\Throwable $e) {
             // Non-fatal: section names fall back to raw name or section number.
@@ -227,7 +228,7 @@ class manage_page implements renderable, templatable {
 
         return [
             'courseid' => $course->id,
-            'coursefullname' => format_string($course->fullname),
+            'coursefullname' => format_string($course->fullname, true, ['escape' => false]),
             'sesskey' => sesskey(),
             'requestkey' => random_string(32),
             // Shift-mode choice and the zone the plan will use (#44).

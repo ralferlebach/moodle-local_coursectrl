@@ -23,6 +23,7 @@
 
 const { test, expect } = require('@playwright/test');
 const { loginAs, open, env, expectAccessible, setDark, shot, axe } = require('./helpers');
+const { withKey } = require('./session');
 
 const PAGES = [
   ['dashboard', 'index.php', ''],
@@ -53,7 +54,7 @@ const HOOKS = /^(coursectrl-|local[_-]coursectrl|form-control-feedback$|help-ico
  * @returns {Promise<void>}
  */
 async function visit(page, [, path, query], theme) {
-  await open(page, `/local/coursectrl/${path}?courseid=${env('COURSECTRL_SHIFTCOURSEID')}${query}&theme=${theme}`);
+  await open(page, await withKey(page, `/local/coursectrl/${path}?courseid=${env('COURSECTRL_SHIFTCOURSEID')}${query}&theme=${theme}`));
   expect(await page.evaluate(() => M.cfg.theme)).toBe(theme);
 }
 

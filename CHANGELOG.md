@@ -24,7 +24,30 @@ All notable changes to `local_coursectrl` are documented here.
 - Learner API version 2: status of every activity (#61), up to two reasons, ranking signals, suggested
   day, goals from competencies, badges as milestones, interface for signals of other plugins (#58).
 
+### Security
+- What Moodle does not let a user edit stays unchanged in CourseCtrl as well. Shifting and removing dates, showing
+  activities, changing dates in texts and the undo ask for the permission of core for the object itself, in addition to
+  the permission of this plugin. Before, a teacher could change dates of a frozen activity, or of one whose editing was
+  forbidden, and show an activity without the permission to do so. Preview and history name what was left out.
+- A new deep analysis needs the session key. Before, a link on another site could start one.
+- The calendar subscription of an account that may no longer sign in ("No login") is closed.
+- The limit of five calendar subscriptions also holds when several devices ask at the same moment.
+- Deleting a course also deletes its history, snapshots, findings and detected texts; the last enrolment of a learner
+  also takes the choices for the day and the goal along.
+
+### Fixed
+- The choice to show past dates in the timeline is part of the data export and is deleted with the other data of a user.
+- The dashboard shows all problems of the consistency check with the same numbers and words. Before, it dropped
+  several kinds, among them errors such as a deadline after the end of the course (#80).
+- Names with "&", "<" or ">" appear as typed. Learn Tip, the learner page, reminders, calendar entries and several teacher
+  pages showed `&amp;` instead, because the name was escaped twice.
+- The preview of a shift, the inventory, the review of dates in texts and the learner recommendations no longer fail when a
+  name contains markup. The shift dialog showed only "An error occurred" in that case.
+
 ### Changed
+- CI: the checks have the names the active rule for `main` asks for: "CI complete", "npm audit", "Static rules" and "Workflow
+  lint"; "CodeQL" comes from GitHub. Only the full run is called "CI complete", the short one "CI complete (dev)". A new check
+  in the CI compares the rule with the jobs and is red when a name is missing or its job could be skipped.
 - The sources for the learning state read all quizzes, or all main scales, at once: the number of queries does not
   depend on how many there are any more. The same holds for the links of activities (Learn Tip #5).
 - Found while walking through all pages by hand (#54): a suggestion of the consistency check showed a placeholder
@@ -36,8 +59,8 @@ All notable changes to `local_coursectrl` are documented here.
   sent" after three tries; before, the page said "sent" (#60, Learn Tip #10).
 - CI: the coverage report for Coveralls names files as in the repository; before, the paths of the Moodle tree in the
   CI were sent, so no source could be shown. The rule for `main` also asks for a branch that contains the current `main`.
-- CI: all jobs of a run use the same commits of the sibling plugins; the full run is named "CI complete (full)",
-  and `.github/ruleset-main.json` is a rule for `main` that the owner can import.
+- CI: all jobs of a run use the same commits of the sibling plugins, and
+  `.github/ruleset-main.json` is a rule for `main` that the owner can import.
 - CI: every PHPUnit suite runs with its own configuration and its tests are counted from the JUnit report; a
   missing, empty or foreign suite fails the job. The suites of the assignment and quiz adapters had been
   named but not run (#45). Upgrade from `main`, schema check and deliberate defects

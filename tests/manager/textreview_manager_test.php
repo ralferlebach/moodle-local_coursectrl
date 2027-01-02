@@ -313,6 +313,7 @@ final class textreview_manager_test extends \advanced_testcase {
     public function test_apply_changes_shifts_course_summary_date(): void {
         global $DB;
         $this->resetAfterTest();
+        $this->setAdminUser();
 
         $course  = $this->create_course_with_dated_summary();
         $manager = $this->manager();

@@ -72,7 +72,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [$fixture['assign_cmid']],
-            0
+            2
         );
         $this->assertGreaterThan(0, $batchid);
         $reloaded = new batch($batchid);
@@ -100,7 +100,7 @@ final class batch_manager_test extends \advanced_testcase {
                 $fixture['quiz_cmid'],
                 $fixture['feedback_cmid'],
             ],
-            0
+            2
         );
         $assignrec = $DB->get_record('assign', ['id' => $fixture['assign_iid']]);
         $quizrec = $DB->get_record('quiz', ['id' => $fixture['quiz_iid']]);
@@ -127,7 +127,7 @@ final class batch_manager_test extends \advanced_testcase {
                 $fixture['quiz_cmid'],
                 $fixture['feedback_cmid'],
             ],
-            0
+            2
         );
         $snapshots = snapshot::get_records(['batchid' => $batchid]);
         $this->assertCount(3, $snapshots);
@@ -151,7 +151,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => 7 * self::ONE_DAY],
             [$fixture['assign_cmid']],
-            0
+            2
         );
         $snapshots = snapshot::get_records(['batchid' => $batchid, 'entityid' => $fixture['assign_cmid']]);
         $this->assertCount(1, $snapshots);
@@ -177,7 +177,7 @@ final class batch_manager_test extends \advanced_testcase {
                 $fixture['assign_cmid'],
                 $fixture['quiz_cmid'],
             ],
-            0
+            2
         );
         $items = batch_item::get_records(['batchid' => $batchid]);
         $this->assertCount(2, $items);
@@ -206,7 +206,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [(int)$label->cmid],
-            0
+            2
         );
         $items = array_values(batch_item::get_records(['batchid' => $batchid]));
         $this->assertCount(1, $items);
@@ -237,7 +237,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [(int)$label->cmid],
-            0
+            2
         );
         $items = batch_item::get_records(['batchid' => $batchid]);
         $this->assertCount(1, $items);
@@ -261,7 +261,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [],
-            0
+            2
         );
         $items = batch_item::get_records(['batchid' => $batchid]);
         $successful = array_filter(
@@ -287,7 +287,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => 0],
             [$fixture['assign_cmid']],
-            0
+            2
         );
         $reloaded = new batch($batchid);
         $this->assertSame(batch::STATUS_EXECUTED, $reloaded->get('status'));
@@ -319,7 +319,7 @@ final class batch_manager_test extends \advanced_testcase {
                 $fixture['quiz_cmid'],
                 $fixture['feedback_cmid'],
             ],
-            0
+            2
         );
         $items = batch_item::get_records(['batchid' => $batchid]);
         $this->assertCount(3, $items);
@@ -344,7 +344,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [$fixture['assign_cmid']],
-            0
+            2
         );
         $events = $sink->get_events();
         $batchevents = array_values(array_filter(
@@ -373,7 +373,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [$fixture['assign_cmid'], $fixture['quiz_cmid']],
-            0
+            2
         );
 
         $batchrec = new batch($batchid);
@@ -437,7 +437,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => self::ONE_DAY],
             [$cmid],
-            0
+            2
         );
 
         $newavail = $DB->get_field('course_modules', 'availability', ['id' => $cmid]);
@@ -485,7 +485,7 @@ final class batch_manager_test extends \advanced_testcase {
             'shift_dates',
             ['delta' => -self::ONE_DAY],
             [$cmid],
-            0
+            2
         );
 
         $decoded = json_decode(
@@ -528,7 +528,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $quiz->cmid],
-            0
+            2
         );
 
         $row = $DB->get_record('quiz', ['id' => $quiz->id], 'timeopen, timeclose', MUST_EXIST);
@@ -575,7 +575,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $assign->cmid],
-            0
+            2
         );
 
         // Completionexpected must be shifted.
@@ -636,7 +636,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $assign->cmid, (int) $forum->cmid],
-            0
+            2
         );
 
         // Assign duedate must be shifted.
@@ -697,7 +697,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $forum->cmid],
-            0
+            2
         );
 
         $decoded = json_decode(
@@ -758,7 +758,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $assign->cmid],
-            0
+            2
         );
 
         // Duedate must be shifted.
@@ -823,7 +823,7 @@ final class batch_manager_test extends \advanced_testcase {
                 ],
             ],
             [(int) $assign->cmid],
-            0
+            2
         );
 
         // Duedate must be shifted exactly once.
@@ -860,6 +860,7 @@ final class batch_manager_test extends \advanced_testcase {
      */
     public function test_preview_execute_consistency_mixed_sources(): void {
         $this->resetAfterTest();
+        $this->setAdminUser();
         global $DB;
 
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
@@ -947,7 +948,7 @@ final class batch_manager_test extends \advanced_testcase {
         ];
 
         $batchmgr = new batch_manager();
-        $batchmgr->execute((int) $course->id, 'shift_dates', $payload, [(int)$assign->cmid, (int)$forum->cmid], 0);
+        $batchmgr->execute((int) $course->id, 'shift_dates', $payload, [(int)$assign->cmid, (int)$forum->cmid], 2);
 
         // Assert DB diffs match preview exactly.
 

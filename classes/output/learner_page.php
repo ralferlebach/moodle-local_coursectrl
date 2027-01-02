@@ -118,7 +118,7 @@ class learner_page implements renderable, templatable {
                     ? format_string(
                         get_course((int) $feed->courseid)->shortname,
                         true,
-                        ['context' => \context_course::instance((int) $feed->courseid)]
+                        ['context' => \context_course::instance((int) $feed->courseid), 'escape' => false]
                     )
                     : get_string('feed_scope_all', 'local_coursectrl'),
                 'selection' => get_string('feed_selection_' . $feed->selection, 'local_coursectrl'),

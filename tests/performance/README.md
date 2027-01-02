@@ -7,7 +7,7 @@ Load and latency baseline for the plugin's reads, the preview and isolated write
 
 | Phase | Requests | Data |
 |---|---|---|
-| `reads` (cold, then warm) | teacher: dashboard, timeline, checks with a fresh deep analysis (`tab=risks&run=1`), web services `get_inventory` and `preview_bulk_action`; student: `get_my_recommendations` and a refused `get_inventory` (`denied`); for each course size | p50/p95/p99/max per request name and size (`http_req_duration{name,size}`), error rate (`coursectrl_failed`), DB reads/writes and peak RAM per page from Moodle's performance footer (`coursectrl_db_reads`, `coursectrl_db_writes`, `coursectrl_ram_peak_mb`) |
+| `reads` (cold, then warm) | teacher: dashboard, timeline, checks with a fresh deep analysis (`tab=risks&run=1` with the session key), web services `get_inventory` and `preview_bulk_action`; student: `get_my_recommendations` and a refused `get_inventory` (`denied`); for each course size | p50/p95/p99/max per request name and size (`http_req_duration{name,size}`), error rate (`coursectrl_failed`), DB reads/writes and peak RAM per page from Moodle's performance footer (`coursectrl_db_reads`, `coursectrl_db_writes`, `coursectrl_ram_peak_mb`) |
 | `probe.csv` | the three web services per role and size, in one PHP process | DB reads/writes, time and peak RAM, cold and warm (AJAX answers have no performance footer) |
 | `writes` | shift by one day and its undo on the disposable course, one user | as above for `shift` and `rollback` |
 | `contention` | several users shift the disposable course at the same time | `coursectrl_lock_refusals` (course lock answers "another change is running"), errors |

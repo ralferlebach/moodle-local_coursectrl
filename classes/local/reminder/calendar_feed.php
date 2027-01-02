@@ -45,6 +45,12 @@ class calendar_feed {
     /** @var int Most subscriptions of one learner. */
     public const MAX_FEEDS = 5;
 
+    /** @var string Lock type: one new subscription of a learner at a time. */
+    public const LOCK = 'local_coursectrl_feed';
+
+    /** @var int Seconds to wait for it. */
+    private const LOCK_WAIT = 5;
+
     /** @var string All deadlines of the scope. */
     public const SELECT_ALL = 'all';
 
@@ -80,19 +86,28 @@ class calendar_feed {
         if ($courseid > 0 && !$this->deadlines->has_access($courseid, $userid)) {
             return null;
         }
-        if ($DB->count_records_select(self::TABLE, 'userid = ? AND timeexpires > ?', [$userid, $now]) >= self::MAX_FEEDS) {
+        // Requests from two devices at once must not count the same number and both add one.
+        $lock = \core\lock\lock_config::get_lock_factory(self::LOCK)->get_lock('user_' . $userid, self::LOCK_WAIT);
+        if (!$lock) {
             return null;
         }
-        $token = random_string(48);
-        $DB->insert_record(self::TABLE, (object) [
-            'userid' => $userid,
-            'courseid' => $courseid,
-            'selection' => $selection === self::SELECT_ALL ? self::SELECT_ALL : self::SELECT_REMINDERS,
-            'tokenhash' => self::hash($token),
-            'timecreated' => $now,
-            'timeexpires' => $now + self::LIFETIME,
-            'timeused' => 0,
-        ]);
+        try {
+            if ($DB->count_records_select(self::TABLE, 'userid = ? AND timeexpires > ?', [$userid, $now]) >= self::MAX_FEEDS) {
+                return null;
+            }
+            $token = random_string(48);
+            $DB->insert_record(self::TABLE, (object) [
+                'userid' => $userid,
+                'courseid' => $courseid,
+                'selection' => $selection === self::SELECT_ALL ? self::SELECT_ALL : self::SELECT_REMINDERS,
+                'tokenhash' => self::hash($token),
+                'timecreated' => $now,
+                'timeexpires' => $now + self::LIFETIME,
+                'timeused' => 0,
+            ]);
+        } finally {
+            $lock->release();
+        }
         return $token;
     }
 

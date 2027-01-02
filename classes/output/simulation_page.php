@@ -28,6 +28,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\inventory\section_names;
 use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\analysis\group_resolver;
 use local_coursectrl\local\evidence\activity_evidence_graph_service;
@@ -413,7 +414,7 @@ class simulation_page implements renderable, templatable {
                 $dbcourse = get_course($courseid);
                 $modinfo = get_fast_modinfo($courseid);
                 foreach ($modinfo->get_section_info_all() as $sinfo) {
-                    $sectionnamesbyid[(int) $sinfo->id] = get_section_name($dbcourse, $sinfo);
+                    $sectionnamesbyid[(int) $sinfo->id] = section_names::plain($dbcourse, $sinfo);
                 }
                 // Strategy 2 + 3: per subsection CM.
                 foreach ($modinfo->get_cms() as $cminfo) {
@@ -734,7 +735,7 @@ class simulation_page implements renderable, templatable {
 
         return $scenarioctx + [
             'courseid' => $courseid,
-            'coursefullname' => format_string($course->fullname),
+            'coursefullname' => format_string($course->fullname, true, ['escape' => false]),
             'sesskey' => sesskey(),
             'hasresults' => $hasresults,
             'cmformrows' => $cmformrows,
@@ -807,7 +808,8 @@ class simulation_page implements renderable, templatable {
             }
             $cmid = (int) ($message['cmid'] ?? 0);
             $a = (object) [
-                'name' => $cmid && isset($cms[$cmid]) ? format_string($cms[$cmid]->name) : (string) $cmid,
+                'name' => $cmid && isset($cms[$cmid])
+                    ? format_string($cms[$cmid]->name, true, ['escape' => false]) : (string) $cmid,
                 'field' => $fieldlabels[$message['field'] ?? ''] ?? '',
                 'from' => self::format_value($message['from'] ?? null),
                 'to' => self::format_value($message['to'] ?? null),
@@ -849,9 +851,12 @@ class simulation_page implements renderable, templatable {
 
         $overview = [];
         if ($scenario !== null) {
-            $groupnamelist = array_map(fn($id) => format_string($groupnames[$id] ?? (string) $id), $scenario->groupids);
+            $groupnamelist = array_map(
+                fn($id) => format_string($groupnames[$id] ?? (string) $id, true, ['escape' => false]),
+                $scenario->groupids
+            );
             $groupingnamelist = array_map(
-                fn($id) => format_string($groupingnames[$id] ?? (string) $id),
+                fn($id) => format_string($groupingnames[$id] ?? (string) $id, true, ['escape' => false]),
                 $scenario->groupingids
             );
             $setcount = 0;
@@ -1049,9 +1054,9 @@ class simulation_page implements renderable, templatable {
             // Format_string() with the CM context applies activity-specific text
             // filters; s() escapes the result for safe interpolation into the
             // HTML link produced by the sim_reason_completion lang string.
-            $depctx = \context_module::instance($depcmid, IGNORE_MISSING);
+            $depctx = \context_module::instance($depcmid, IGNORE_MISSING) ?: \context_course::instance($courseid);
             $depname = $depcm
-                ? s(format_string($depcm->name, true, ['context' => $depctx ?: \context_course::instance($courseid)]))
+                ? s(format_string($depcm->name, true, ['context' => $depctx, 'escape' => false]))
                 : 'cmid ' . (int) $depcmid;
             $depurl = $depcm ? activity_links::for_cmid($courseid, $depcmid)['position'] : '';
             // Translate Moodle completion state integer to a readable string.
@@ -1110,7 +1115,7 @@ class simulation_page implements renderable, templatable {
                             $gradecm->name,
                             true,
                             ['context' => \context_module::instance($gradecmid, IGNORE_MISSING)
-                                ?: \context_course::instance($courseid)]
+                                ?: \context_course::instance($courseid), 'escape' => false]
                         )),
                         'grade'     => round((float) $reason['grade'], 1),
                         'direction' => isset($reason['min']) ? '>=' : '<',
@@ -1123,7 +1128,11 @@ class simulation_page implements renderable, templatable {
                 $base['label'] = get_string(
                     ($reason['detail'] ?? '') === 'no_grade' ? 'sim_reason_grade_none' : 'sim_reason_grade_named',
                     'local_coursectrl',
-                    (object)['cmname' => s(format_string($gradecm->name)), 'direction' => $dir, 'threshold' => $thresh]
+                    (object)[
+                        'cmname' => s(format_string($gradecm->name, true, ['escape' => false])),
+                        'direction' => $dir,
+                        'threshold' => $thresh,
+                    ]
                 );
             } else {
                 $base['label'] = get_string('sim_reason_grade', 'local_coursectrl');
@@ -1139,7 +1148,7 @@ class simulation_page implements renderable, templatable {
             $base['label'] = get_string(
                 'sim_reason_section_blocked',
                 'local_coursectrl',
-                $subcm ? s(format_string($subcm->name)) : ''
+                $subcm ? s(format_string($subcm->name, true, ['escape' => false])) : ''
             );
         } else {
             $base['label'] = get_string('sim_reason_unknown', 'local_coursectrl');

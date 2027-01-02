@@ -36,6 +36,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\inventory\section_names;
 use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\field_label_resolver;
 use renderable;
@@ -50,7 +51,6 @@ use local_coursectrl\local\analysis\risk_assessment_runner;
 use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\simulation\learner_state;
 use local_coursectrl\local\simulation\simulation_request;
-use local_coursectrl\manager\registry;
 
 /**
  * Renderable for the unified checks page (consistency + risk assessment).
@@ -105,7 +105,7 @@ class checks_page implements renderable, templatable {
         ))->out(false);
         $deepanalysisurl = (new \moodle_url(
             '/local/coursectrl/checks.php',
-            ['courseid' => $courseid, 'tab' => 'risks', 'run' => '1']
+            ['courseid' => $courseid, 'tab' => 'risks', 'run' => '1', 'sesskey' => sesskey()]
         ))->out(false);
 
         $svc = new inventory_service();
@@ -144,7 +144,7 @@ class checks_page implements renderable, templatable {
             'simulation'        => $this->build_simulation_tab($snapshot),
             'runurl'            => (new \moodle_url(
                 '/local/coursectrl/checks.php',
-                ['courseid' => $courseid, 'tab' => 'risks', 'run' => 1]
+                ['courseid' => $courseid, 'tab' => 'risks', 'run' => 1, 'sesskey' => sesskey()]
             ))->out(false),
         ];
     }
@@ -166,31 +166,14 @@ class checks_page implements renderable, templatable {
         array $cmnames,
         array $cmurls
     ): array {
-        $runner = new consistency_runner();
-        $warnings = $runner->get_warnings(
+        // The same findings as on the dashboard (#80).
+        $warnings = (new consistency_runner())->get_findings(
             $cms,
             $depindex,
             $datesbycm,
             new group_resolver((int) $this->course->id),
             $this->course
         );
-
-        // Merge adapter-specific R3/R7 check results into the consistency list.
-        $adapterreg = new registry();
-        foreach ($cms as $cm) {
-            $adapter = $adapterreg->get_for_component($cm->get_component());
-            if ($adapter === null) {
-                continue;
-            }
-            foreach ($adapter->run_checks([$cm->id]) as $result) {
-                $severity = $result['severity'] ?? 'warning';
-                $warnings[$cm->id][] = [
-                    'type'     => $result['code'] ?? 'adapter_check',
-                    'severity' => $severity,
-                    'message'  => $result['message'] ?? '',
-                ];
-            }
-        }
 
         $items = [];
         $errorcount = 0;
@@ -284,164 +267,8 @@ class checks_page implements renderable, templatable {
             ['courseid' => $courseid, 'tab' => 'simulation']
         ))->out(false);
 
-        $headline = '';
-        $detail = '';
-        $consequence = '';
-        $action = '';
-
-        $dateformat = get_string('strftimerecent', 'langconfig');
-
-        if ($type === 'temporal_conflict') {
-            $fearly = $issue['field_early'] ?? '';
-            $flate = $issue['field_late'] ?? '';
-            $tsearly = (int)($issue['ts_early'] ?? 0);
-            $tslate = (int)($issue['ts_late'] ?? 0);
-            $learly = $this->field_label($fearly, $cm);
-            $llate = $this->field_label($flate, $cm);
-            $headline = get_string('consistency_headline_temporal_conflict', 'local_coursectrl');
-            $detail = get_string(
-                'consistency_detail_temporal_conflict',
-                'local_coursectrl',
-                (object)[
-                    'field_early'  => $learly,
-                    'date_early'   => $tsearly > 0 ? userdate($tsearly, $dateformat) : '–',
-                    'field_late'   => $llate,
-                    'date_late'    => $tslate > 0 ? userdate($tslate, $dateformat) : '–',
-                ]
-            );
-            $consequence = get_string('consistency_consequence_temporal_conflict', 'local_coursectrl');
-            $action = get_string('consistency_action_temporal_conflict', 'local_coursectrl');
-        } else if ($type === 'r0_after_course_end') {
-            $courseend = (int)($this->course->enddate ?? 0);
-            $fieldname = $issue['field'] ?? '';
-            $tsfieldval = (int)($issue['ts_field'] ?? 0);
-            $fieldlabel = $this->field_label($fieldname, $cm);
-            $headline = get_string('consistency_headline_r0_after_end', 'local_coursectrl');
-            $detail = get_string(
-                'consistency_detail_r0_after_end_field',
-                'local_coursectrl',
-                (object)[
-                    'fieldlabel' => $fieldlabel,
-                    'fielddate'  => $tsfieldval > 0 ? userdate($tsfieldval, $dateformat) : '–',
-                    'courseend'  => $courseend > 0 ? userdate($courseend, $dateformat) : '–',
-                ]
-            );
-            $consequence = get_string('consistency_consequence_r0_after_end', 'local_coursectrl');
-            $action = get_string('consistency_action_r0_after_end', 'local_coursectrl');
-        } else if ($type === 'r0_before_course_start') {
-            $coursestart = (int)($this->course->startdate ?? 0);
-            $fieldname = $issue['field'] ?? '';
-            $tsfieldval = (int)($issue['ts_field'] ?? 0);
-            $fieldlabel = $this->field_label($fieldname, $cm);
-            $headline = get_string('consistency_headline_r0_before_start', 'local_coursectrl');
-            $detail = get_string(
-                'consistency_detail_r0_before_start_field',
-                'local_coursectrl',
-                (object)[
-                    'fieldlabel'  => $fieldlabel,
-                    'fielddate'   => $tsfieldval > 0 ? userdate($tsfieldval, $dateformat) : '–',
-                    'coursestart' => $coursestart > 0 ? userdate($coursestart, $dateformat) : '–',
-                ]
-            );
-            $consequence = get_string('consistency_consequence_r0_before_start', 'local_coursectrl');
-            $action = get_string('consistency_action_r0_before_start', 'local_coursectrl');
-        } else if ($type === 'r0_deadline_in_past') {
-            $fieldname = $issue['field'] ?? '';
-            $tsfieldval = (int)($issue['ts_field'] ?? 0);
-            $fieldlabel = $this->field_label($fieldname, $cm);
-            $headline = get_string('consistency_headline_r0_deadline_past', 'local_coursectrl');
-            $detail = get_string(
-                'consistency_detail_r0_deadline_past_field',
-                'local_coursectrl',
-                (object)[
-                    'fieldlabel' => $fieldlabel,
-                    'fielddate'  => $tsfieldval > 0 ? userdate($tsfieldval, $dateformat) : '–',
-                ]
-            );
-            $consequence = get_string('consistency_consequence_r0_deadline_past', 'local_coursectrl');
-            $action = get_string('consistency_action_r0_deadline_past', 'local_coursectrl');
-        } else if ($type === 'dangling_dep') {
-            $depcmid = (int)($issue['depcmid'] ?? 0);
-            $headline = get_string('consistency_headline_dangling_dep', 'local_coursectrl');
-            $detail = get_string(
-                'consistency_detail_dangling_dep',
-                'local_coursectrl',
-                (object)['cmid' => $depcmid]
-            );
-            $consequence = get_string('consistency_consequence_dangling_dep', 'local_coursectrl');
-            $action = get_string('consistency_action_dangling_dep', 'local_coursectrl');
-        } else if ($type === 'impossible_dep') {
-            $depname = $issue['depname'] ?? '';
-            $depcmid = (int)($issue['depcmid'] ?? 0);
-            $depurl = $cmurls[$depcmid] ?? '';
-            $headline = get_string('consistency_headline_impossible_dep', 'local_coursectrl');
-            $detail = get_string(
-                'consistency_detail_impossible_dep',
-                'local_coursectrl',
-                (object)['name' => $depname]
-            );
-            $consequence = get_string('consistency_consequence_impossible_dep', 'local_coursectrl');
-            $action = get_string(
-                'consistency_action_impossible_dep',
-                'local_coursectrl',
-                (object)['name' => $depname]
-            );
-        } else if ($type === 'dangling_group' || $type === 'dangling_grouping') {
-            $headline = get_string('consistency_headline_dangling_group', 'local_coursectrl');
-            $detail = get_string('consistency_detail_dangling_group', 'local_coursectrl');
-            $consequence = get_string('consistency_consequence_dangling_group', 'local_coursectrl');
-            $action = get_string('consistency_action_dangling_group', 'local_coursectrl');
-        } else if ($type === 'r1_hidden') {
-            $headline     = get_string('consistency_headline_r1_hidden', 'local_coursectrl');
-            $detail       = get_string('consistency_detail_r1_hidden', 'local_coursectrl');
-            $consequence  = get_string('consistency_consequence_r1_hidden', 'local_coursectrl');
-            $action       = get_string('consistency_action_r1_hidden', 'local_coursectrl');
-        } else if ($type === 'r1_not_accessible') {
-            $headline     = get_string('consistency_headline_r1_not_accessible', 'local_coursectrl');
-            $detail       = get_string('consistency_detail_r1_not_accessible', 'local_coursectrl');
-            $consequence  = get_string('consistency_consequence_r1_not_accessible', 'local_coursectrl');
-            $action       = get_string('consistency_action_r1_not_accessible', 'local_coursectrl');
-        } else if (
-            $type === 'completionexpected_window'
-            || $type === 'completionexpected_after_deadline'
-            || $type === 'completionexpected_gap_exceeds_threshold'
-        ) {
-            $tsexp      = (int)($issue['ts_completionexpected'] ?? 0);
-            $tsdeadline = (int)($issue['ts_deadline'] ?? 0);
-            $fielddeadline = $issue['field_deadline'] ?? '';
-            $dlabel = $fielddeadline !== '' ? $this->field_label($fielddeadline, $cm) : '—';
-            // Strftimerecent uses %d (zero-padded day) in all Moodle locales.
-            $fmtrecent = get_string('strftimerecent', 'langconfig');
-            $headline = get_string('consistency_headline_completionexpected_window', 'local_coursectrl');
-            $detail   = get_string(
-                'consistency_detail_completionexpected_window',
-                'local_coursectrl',
-                (object)[
-                    'date_expected' => $tsexp > 0 ? userdate($tsexp, $fmtrecent) : '—',
-                    'field_deadline' => $dlabel,
-                    'date_deadline'  => $tsdeadline > 0 ? userdate($tsdeadline, $fmtrecent) : '—',
-                ]
-            );
-            $consequence = get_string(
-                'consistency_consequence_completionexpected_window',
-                'local_coursectrl'
-            );
-            $action = get_string(
-                'consistency_action_completionexpected_window',
-                'local_coursectrl'
-            );
-        } else if ($type === 'circular' || $type === 'warning_circular_dep') {
-            $headline    = get_string('consistency_headline_circular_dep', 'local_coursectrl');
-            $detail      = get_string('consistency_detail_circular_dep', 'local_coursectrl');
-            $consequence = get_string('consistency_consequence_circular_dep', 'local_coursectrl');
-            $action      = get_string('consistency_action_circular_dep', 'local_coursectrl');
-        } else {
-            // Adapter-specific or unknown type — use the message if provided.
-            $headline = $issue['message'] ?? $type;
-            $detail = '';
-            $consequence = '';
-            $action = '';
-        }
+        ['headline' => $headline, 'detail' => $detail, 'consequence' => $consequence, 'action' => $action]
+            = consistency_text::describe($issue, $this->course, $cm);
 
         return [
             'severity'       => $severity,
@@ -466,27 +293,6 @@ class checks_page implements renderable, templatable {
             'fix_label'      => $this->fix_label_for($type),
             'has_fix'        => $this->fix_type_for($type) !== '',
         ];
-    }
-
-    /**
-     * Return a human-readable label for a date field name.
-     *
-     * Tries the subplugin lang file first (field_{name}), falls back to
-     * the field name itself.
-     *
-     * @param string $field Field identifier (e.g. 'duedate').
-     * @param mixed $cm CM item (used to find the subplugin component).
-     * @return string
-     */
-    private function field_label(string $field, $cm): string {
-        // Extract the Moodle module name (e.g. 'assign') for resolution.
-        $modname = '';
-        if ($cm !== null && method_exists($cm, 'get_component')) {
-            $modname = str_replace('mod_', '', $cm->get_component());
-        } else if ($cm !== null && isset($cm->modname)) {
-            $modname = (string) $cm->modname;
-        }
-        return field_label_resolver::resolve($field, $modname, 'cm');
     }
 
     /**
@@ -979,7 +785,7 @@ class checks_page implements renderable, templatable {
         $groupname = '';
         if ($groupid > 0) {
             $group = ($reason['type'] ?? '') === 'grouping' ? groups_get_grouping($groupid) : groups_get_group($groupid);
-            $groupname = $group ? format_string($group->name) : (string) $groupid;
+            $groupname = $group ? format_string($group->name, true, ['escape' => false]) : (string) $groupid;
         }
         $a = (object) [
             'prereq' => $cmid > 0 ? ($cmnames[$cmid] ?? 'ID ' . $cmid) : '–',
@@ -1045,7 +851,7 @@ class checks_page implements renderable, templatable {
         $profiles = [];
         $sectionnames = [];
         foreach (get_fast_modinfo((int) $this->course->id)->get_section_info_all() as $section) {
-            $sectionnames[(int) $section->id] = get_section_name((int) $this->course->id, $section);
+            $sectionnames[(int) $section->id] = section_names::plain((int) $this->course->id, $section);
         }
         foreach ($rows as $row) {
             $statuses[$row['status']] = $row['status_label'];
@@ -1083,7 +889,7 @@ class checks_page implements renderable, templatable {
         $out = [];
         foreach ($cmids as $cmid) {
             try {
-                $out[$cmid] = format_string($modinfo->get_cm($cmid)->name);
+                $out[$cmid] = format_string($modinfo->get_cm($cmid)->name, true, ['escape' => false]);
             } catch (\moodle_exception $e) {
                 $out[$cmid] = 'ID ' . $cmid;
             }

@@ -43,9 +43,10 @@ final class dashboard_page_test extends \advanced_testcase {
     /**
      * Build a small in-memory snapshot for tests.
      *
+     * @param bool $quizvisible Whether the quiz is visible.
      * @return inventory_snapshot
      */
-    private function build_snapshot(): inventory_snapshot {
+    private function build_snapshot(bool $quizvisible = false): inventory_snapshot {
         $course = new course_item(
             1,
             'Demo Course',
@@ -63,7 +64,7 @@ final class dashboard_page_test extends \advanced_testcase {
         $cms = [
             100 => new cm_item(100, 1, 10, 'label', 1, 'Welcome', true, null, 0),
             101 => new cm_item(101, 1, 11, 'assign', 1, 'Homework 1', true, '{\"op\":\"&\",\"c\":[]}', 2),
-            102 => new cm_item(102, 1, 11, 'quiz', 1, 'Quiz 1', false, null, 1),
+            102 => new cm_item(102, 1, 11, 'quiz', 1, 'Quiz 1', $quizvisible, null, 1),
         ];
         return new inventory_snapshot($course, $sections, $cms, []);
     }
@@ -141,7 +142,7 @@ final class dashboard_page_test extends \advanced_testcase {
         $this->resetAfterTest();
         global $PAGE;
 
-        $page = new dashboard_page($this->build_snapshot());
+        $page = new dashboard_page($this->build_snapshot(true));
         $data = $page->export_for_template($PAGE->get_renderer('core'));
 
         $this->assertFalse($data['hasproblems']);
@@ -152,6 +153,10 @@ final class dashboard_page_test extends \advanced_testcase {
         $this->assertEmpty($data['errorrows']);
         $this->assertEmpty($data['warningrows']);
         $this->assertEmpty($data['noticerows']);
+
+        // A hidden activity is a problem here as it is on the consistency check (#80).
+        $data = (new dashboard_page($this->build_snapshot()))->export_for_template($PAGE->get_renderer('core'));
+        $this->assertSame(1, $data['totalproblems']);
     }
 
     /**
@@ -676,7 +681,6 @@ final class dashboard_page_test extends \advanced_testcase {
              * @param \local_coursectrl\local\analysis\dependency_index $depindex Index.
              * @param array $datesbycm Dates.
              * @param array $cmnames Names.
-             * @param array $circularset Circular.
              * @param array $allwarnings Warnings.
              * @param string $dateformat Format.
              * @return array
@@ -685,7 +689,6 @@ final class dashboard_page_test extends \advanced_testcase {
                 \local_coursectrl\local\analysis\dependency_index $depindex,
                 array $datesbycm,
                 array $cmnames,
-                array $circularset,
                 array $allwarnings,
                 string $dateformat
             ): array {
@@ -694,7 +697,6 @@ final class dashboard_page_test extends \advanced_testcase {
                     $depindex,
                     $datesbycm,
                     $cmnames,
-                    $circularset,
                     $allwarnings,
                     $dateformat
                 );

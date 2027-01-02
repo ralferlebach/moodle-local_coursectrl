@@ -482,6 +482,11 @@ final class reminder_test extends \core_privacy\tests\provider_testcase {
         $DB->set_field('user', 'suspended', 1, ['id' => $this->student->id]);
         $this->assertNull((new calendar_feed())->serve($token, $now));
         $DB->set_field('user', 'suspended', 0, ['id' => $this->student->id]);
+        // So does an account that may no longer sign in.
+        $DB->set_field('user', 'auth', 'nologin', ['id' => $this->student->id]);
+        $this->assertNull((new calendar_feed())->serve($token, $now));
+        $DB->set_field('user', 'auth', 'manual', ['id' => $this->student->id]);
+        $this->assertNotNull((new calendar_feed())->serve($token, $now));
         $role = (int) $DB->get_field('role', 'id', ['shortname' => 'student']);
         assign_capability(
             'local/coursectrl:viewownrecommendations',
@@ -501,6 +506,24 @@ final class reminder_test extends \core_privacy\tests\provider_testcase {
             $this->assertTrue($this->act('feedcreate')['ok']);
         }
         $this->assertSame('learner_done_nofeed', $this->act('feedcreate')['message']);
+    }
+
+    /**
+     * While another device creates a subscription none is added: both would count the same number.
+     */
+    public function test_simultaneous_subscriptions_keep_the_limit(): void {
+        global $CFG, $DB;
+        $this->prepare();
+        // Behaves like a second process that holds the lock; the locks of PostgreSQL are re-entrant.
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        $held = \core\lock\lock_config::get_lock_factory(calendar_feed::LOCK)->get_lock('user_' . $this->student->id, 0);
+        try {
+            $this->assertSame('learner_done_nofeed', $this->act('feedcreate')['message']);
+        } finally {
+            $held->release();
+        }
+        $this->assertSame(0, $DB->count_records(calendar_feed::TABLE));
+        $this->assertTrue($this->act('feedcreate')['ok']);
     }
 
     /**

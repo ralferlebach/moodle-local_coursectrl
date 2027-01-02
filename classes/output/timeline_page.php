@@ -29,6 +29,7 @@
 
 namespace local_coursectrl\output;
 
+use local_coursectrl\local\inventory\section_names;
 use local_coursectrl\local\navigation\activity_links;
 use local_coursectrl\local\dto\shift_target;
 use local_coursectrl\local\field_label_resolver;
@@ -201,7 +202,7 @@ class timeline_page implements renderable, templatable {
 
         return [
             'courseid' => $course->id,
-            'coursefullname' => format_string($course->fullname),
+            'coursefullname' => format_string($course->fullname, true, ['escape' => false]),
             'sesskey' => sesskey(),
             'requestkey' => random_string(32),
             // Shift-mode choice and the zone the plan will use (#44).
@@ -481,7 +482,7 @@ class timeline_page implements renderable, templatable {
             foreach ($sections as $section) {
                 $info = $modinfo->get_section_info($section->sectionnum);
                 if ($info !== null) {
-                    $sectionnames[$section->id] = get_section_name($course, $info);
+                    $sectionnames[$section->id] = section_names::plain($course, $info);
                 }
             }
         } catch (\Throwable $e) {

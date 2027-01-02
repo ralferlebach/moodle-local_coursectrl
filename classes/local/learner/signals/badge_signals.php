@@ -73,7 +73,8 @@ final class badge_signals implements learner_signal_provider {
         foreach ($rows as $row) {
             // Parameters are named module_<cmid> (and bydate_<cmid> for a limit).
             if (preg_match('/^module_(\d+)$/', $row->name, $match)) {
-                $badges[(int) $row->badgeid]['name'] = format_string($row->badgename, true, ['context' => $context]);
+                $name = format_string($row->badgename, true, ['context' => $context, 'escape' => false]);
+                $badges[(int) $row->badgeid]['name'] = $name;
                 $badges[(int) $row->badgeid]['all'] = (int) $row->method === BADGE_CRITERIA_AGGREGATION_ALL;
                 $badges[(int) $row->badgeid]['cmids'][] = (int) $match[1];
             }

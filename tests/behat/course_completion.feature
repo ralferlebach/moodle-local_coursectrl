@@ -22,6 +22,13 @@ Feature: The deep analysis judges the course completion by all of its criteria
     And the activity "Blocked" in course "COMP" requires completion of "Untracked"
     And I log in as "teacher1"
 
+  Scenario: A link without the session key starts no analysis
+    When I follow a foreign link to the risk assessment for course "COMP"
+    Then I should see "The risk assessment has not yet been run"
+    And I should not see "Last assessment"
+    When I run the risk assessment for course "COMP"
+    Then I should see "Last assessment"
+
   Scenario: Every criterion is examined and can be met
     Given the course "COMP" is completed by:
       | activity | Open |

@@ -41,6 +41,7 @@ use local_coursectrl\event\batch_created;
 use local_coursectrl\local\dto\shift_target;
 use local_coursectrl\local\dto\validation_result;
 use local_coursectrl\event\batch_executed;
+use local_coursectrl\local\access\edit_rights;
 use local_coursectrl\local\calendar\calendar_refresh;
 use local_coursectrl\local\impact\impact_recorder;
 use local_coursectrl\local\contract\activity_adapter;
@@ -218,6 +219,9 @@ class batch_manager {
         if (count($owned) !== count($requested)) {
             throw new \moodle_exception('invalidcmid', 'local_coursectrl');
         }
+        if (edit_rights::denied_cms($courseid, $owned, $userid, edit_rights::VISIBILITY)) {
+            throw new \moodle_exception('error_no_permission', 'local_coursectrl');
+        }
         $batch = $this->create_batch_row($courseid, $userid, self::ACTION_UNHIDE, ['cmids' => $owned]);
         $batchid = (int) $batch->get('id');
         batch_created::create(['context' => \context_course::instance($courseid), 'objectid' => $batchid,
@@ -313,7 +317,14 @@ class batch_manager {
 
         // Everything is validated before the batch row and its event exist (#43): a fully
         // invalid action leaves no trace in the database.
-        $grouping = $this->registry->group_cmids_by_component($courseid, $cmids, $action);
+        $denied = edit_rights::denied_cms($courseid, $cmids, $userid);
+        $grouping = $this->registry->group_cmids_by_component($courseid, array_values(array_diff($cmids, $denied)), $action);
+        if ($denied && !$grouping['routed']) {
+            throw new \moodle_exception('error_no_permission', 'local_coursectrl');
+        }
+        foreach ($denied as $cmid) {
+            $grouping['skipped'][] = ['cmid' => $cmid, 'reason' => edit_rights::CODE];
+        }
         $this->assert_executable($action, $payload, $grouping);
 
         $batch = $this->create_batch_row($courseid, $userid, $action, $payload);
@@ -422,7 +433,16 @@ class batch_manager {
         if (count($this->filter_cmids_to_course($courseid, $requested)) !== count($requested)) {
             throw new \moodle_exception('invalidcmid', 'local_coursectrl');
         }
-        $plan = change_plan::build($this->registry, $shift, $payload, $targets, $requested, $expected);
+        $plan = change_plan::build(
+            $this->registry,
+            $shift,
+            $payload,
+            $targets,
+            $requested,
+            $expected,
+            $courseid,
+            $userid
+        );
         $this->assert_plan_executable($plan);
 
         unset($payload['targets'], $payload['followdeps']);
@@ -472,6 +492,9 @@ class batch_manager {
         $codes = array_values(array_unique(array_column($problems, 'code')));
         if (in_array('stale_preview', $codes, true)) {
             throw new \moodle_exception('stale_preview', 'local_coursectrl');
+        }
+        if ($codes === [edit_rights::CODE]) {
+            throw new \moodle_exception('error_no_permission', 'local_coursectrl');
         }
         if ($codes) {
             throw new \moodle_exception('error_nothing_executable', 'local_coursectrl', '', implode(', ', $codes));

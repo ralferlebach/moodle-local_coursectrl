@@ -21,6 +21,8 @@ import re
 import os
 import sys
 
+# Without cells, in every profile; they report the names the rule for main asks for.
+ALWAYS = ('workflow-lint', 'npm-audit')
 JOBS = ('phplint', 'static', 'phpstan', 'phpunit', 'behat', 'playwright', 'release')
 
 
@@ -86,7 +88,7 @@ def main():
         fail(f'profile {profile} has no cell for: {", ".join(empty)}')
     if next(iter(matrix.get('suites', {})), None) != family['component']:
         fail('"suites" must start with the plugin itself')
-    expected = [job for job in JOBS if plan.get(job)]
+    expected = list(ALWAYS) + [job for job in JOBS if plan.get(job)]
     if profile == 'full':
         expected.append('release')
     outputs = {

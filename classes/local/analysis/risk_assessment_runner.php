@@ -38,6 +38,7 @@ use local_coursectrl\local\inventory\inventory_service;
 use local_coursectrl\local\analysis\group_profile_extractor;
 use local_coursectrl\local\analysis\cascade_analyzer;
 use local_coursectrl\local\analysis\finding_deduplicator;
+use local_coursectrl\local\inventory\section_names;
 
 /**
  * Orchestrates the full risk assessment pipeline for a course.
@@ -372,7 +373,7 @@ class risk_assessment_runner {
                 $modinfo = get_fast_modinfo($courseid);
                 $course = get_course($courseid);
                 foreach ($modinfo->get_section_info_all() as $sinfo) {
-                    $sname = get_section_name($course, $sinfo);
+                    $sname = section_names::plain($course, $sinfo);
                     $sectionnamesbysid[(int) $sinfo->id] = $sname;
                 }
             } catch (\Throwable $e) {

@@ -276,7 +276,7 @@ class history_page implements renderable, templatable {
 
         return [
             'courseid'       => $this->courseid,
-            'coursefullname' => format_string($course->fullname),
+            'coursefullname' => format_string($course->fullname, true, ['escape' => false]),
             'sesskey'        => sesskey(),
             'rows'           => $rows,
             'hasrows'        => count($rows) > 0,

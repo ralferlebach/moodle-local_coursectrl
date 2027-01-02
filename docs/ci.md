@@ -6,8 +6,8 @@ The files in `.github/` are the source; this page explains them.
 
 | Event | Workflow | Profile |
 |---|---|---|
-| Push to `development`, pull request to `development` | `ci.yml` | `dev`, 17 jobs |
-| Push to `main`, pull request to `main`, tag `v*` | `ci.yml` | `full`, 28 jobs |
+| Push to `development`, pull request to `development` | `ci.yml` | `dev`, 20 jobs |
+| Push to `main`, pull request to `main`, tag `v*` | `ci.yml` | `full`, 31 jobs |
 | By hand | `ci.yml` | `dev` or `full` to choose |
 | The same pushes and pull requests | `codeql.yml` | JavaScript and workflows |
 | Push to `main` | `scorecard.yml` | OpenSSF Scorecard |
@@ -56,7 +56,9 @@ Actions are bound to full commit SHAs, tools to versions, downloads to a checksu
 - `upgrade_check.sh` installs `main`, upgrades to the state under test and compares the schema.
 - `selftest.sh` checks that a missing suite, a skipped or cancelled job, an unreachable sibling and an invalid
   matrix end red, and that the coverage report names files as in the repository.
-- **CI complete** (profile `dev`) and **CI complete (full)** are the names to look at: green only when every planned job
+- `required_checks.py` compares the rule for `main` with the jobs: a name no job reports would block every merge, and a job
+  that can be skipped would count as passed.
+- **CI complete** (profile `full`) and **CI complete (dev)** are the names to look at: green only when every planned job
   has succeeded.
 
 ## Artifacts
@@ -66,8 +68,18 @@ Actions are bound to full commit SHAs, tools to versions, downloads to a checksu
 
 ## Branch rules
 
-`.github/ruleset-main.json` is the rule for `main`: changes only through a pull request, **CI complete (full)** green for a
-branch that contains the current `main`, no force push, no deletion. The owner switches it on under *Settings → Rules →
+`.github/ruleset-main.json` is the rule for `main`: changes only through a pull request for a branch that contains the current
+`main`, no force push, no deletion, and these checks green:
+
+| Check | Comes from |
+|---|---|
+| **CI complete** | `ci.yml`, full profile only: every job has succeeded |
+| **Static rules** | `ci.yml`: coding rules and PHPStan on all planned Moodle versions |
+| **npm audit** | `ci.yml`: known vulnerabilities in the test tooling |
+| **Workflow lint** | `ci.yml`: actionlint, shellcheck and the comparison of this table with the jobs |
+| **CodeQL** | GitHub code scanning, from the results of `codeql.yml` |
+
+GitHub compares the names exactly. Whoever renames a job changes the rule as well. The owner switches it on under *Settings → Rules →
 Rulesets → New ruleset → Import a ruleset*. If a stricter rule exists, keep it and add only the required check. A second person
 for the review is not demanded. The file is a template and says nothing about whether a rule is active; the workflows neither
 check nor change it. After each merge `main` is one merge commit ahead of `development`: press *Update branch* right after opening

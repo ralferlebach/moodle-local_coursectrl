@@ -86,6 +86,7 @@ class provider implements
             'local_coursectrl_immediateapply',
             'privacy:metadata:pref:immediateapply'
         );
+        $collection->add_user_preference('local_coursectrl_showpast', 'privacy:metadata:pref:showpast');
         foreach (self::LEARNER_TABLES as $table => $fields) {
             $name = substr($table, strlen('local_coursectrl_'));
             $keys = [];
@@ -261,6 +262,7 @@ class provider implements
         $texts = [
             'local_coursectrl_showcalendar' => 'privacy:metadata:pref:showcalendar',
             'local_coursectrl_immediateapply' => 'privacy:metadata:pref:immediateapply',
+            'local_coursectrl_showpast' => 'privacy:metadata:pref:showpast',
             time_preferences::PREFERENCE => 'privacy:metadata:pref:timeprefs',
         ];
         foreach (get_user_preferences(null, null, $userid) as $name => $value) {
@@ -354,6 +356,7 @@ class provider implements
         }
         unset_user_preference('local_coursectrl_showcalendar', $userid);
         unset_user_preference('local_coursectrl_immediateapply', $userid);
+        unset_user_preference('local_coursectrl_showpast', $userid);
         unset_user_preference(time_preferences::PREFERENCE, $userid);
     }
 

@@ -46,6 +46,7 @@ class learner_deadlines {
         $user = \core_user::get_user($userid);
         $course = $DB->get_record('course', ['id' => $courseid]);
         return $user && $course && !$user->deleted && !$user->suspended && $user->confirmed
+            && $user->auth !== 'nologin'
             && can_access_course($course, $user, '', true)
             && has_capability('local/coursectrl:viewownrecommendations', \context_course::instance($courseid), $user);
     }

@@ -75,12 +75,35 @@ class behat_local_coursectrl extends behat_base {
      * @return void
      */
     public function i_run_the_risk_assessment(string $shortname): void {
+        $this->visit_risks($shortname);
+        // Only the link of the page carries the session key, and without it no analysis starts.
+        $parts = array_map(fn ($part) => "contains(@href, '{$part}')", ['tab=risks', 'run=1', 'sesskey=']);
+        $link = $this->find('xpath', '//a[' . implode(' and ', $parts) . ']');
+        $this->getSession()->visit($link->getAttribute('href'));
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * Open the address of a fresh risk assessment without the session key, as a link on another site would.
+     *
+     * @Given /^I follow a foreign link to the risk assessment for course "(?P<shortname_string>(?:[^"]|\\")*)"$/
+     * @param string $shortname Course short name.
+     * @return void
+     */
+    public function i_follow_a_foreign_link_to_the_risk_assessment(string $shortname): void {
+        $this->visit_risks($shortname, ['run' => 1]);
+    }
+
+    /**
+     * Open the risk assessment of a course.
+     *
+     * @param string $shortname Course short name.
+     * @param array $params More parameters of the address.
+     */
+    private function visit_risks(string $shortname, array $params = []): void {
         global $DB;
         $course = $DB->get_record('course', ['shortname' => $shortname], 'id', MUST_EXIST);
-        $url = new moodle_url(
-            '/local/coursectrl/checks.php',
-            ['courseid' => $course->id, 'tab' => 'risks', 'run' => 1]
-        );
+        $url = new moodle_url('/local/coursectrl/checks.php', ['courseid' => $course->id, 'tab' => 'risks'] + $params);
         $this->getSession()->visit($this->locate_path($url->out_as_local_url(false)));
         $this->wait_for_pending_js();
     }

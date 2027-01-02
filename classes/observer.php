@@ -55,6 +55,7 @@ class observer {
             foreach ([reminders::TABLE, calendar_feed::TABLE, calendar_feed::ITEMS] as $table) {
                 $DB->delete_records($table, $where);
             }
+            unset_user_preference(local\learner\course_choices::PREFIX . $where['courseid'], $where['userid']);
         }
     }
 
@@ -69,5 +70,13 @@ class observer {
             $DB->delete_records($table, ['courseid' => (int) $event->objectid]);
         }
         $DB->delete_records('user_preferences', ['name' => local\learner\course_choices::PREFIX . (int) $event->objectid]);
+        // Nobody can open the history, findings and texts of a deleted course any more, and they name people.
+        $batches = 'batchid IN (SELECT id FROM {local_coursectrl_batch} WHERE courseid = ?)';
+        foreach (['local_coursectrl_snapshot', 'local_coursectrl_batch_item'] as $table) {
+            $DB->delete_records_select($table, $batches, [(int) $event->objectid]);
+        }
+        foreach (['local_coursectrl_batch', 'local_coursectrl_text_hit', 'local_coursectrl_risk'] as $table) {
+            $DB->delete_records($table, ['courseid' => (int) $event->objectid]);
+        }
     }
 }

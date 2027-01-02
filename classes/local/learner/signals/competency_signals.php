@@ -61,7 +61,7 @@ final class competency_signals implements learner_signal_provider {
             $competencies[(int) $competency->get('id')] = format_string(
                 $competency->get('shortname'),
                 true,
-                ['context' => $context]
+                ['context' => $context, 'escape' => false]
             );
         }
         if (!$competencies) {

@@ -1,6 +1,6 @@
 # Write entry points and their contract (Local #50)
 
-State 2026121000. Every request that changes course data goes through one of two audited
+State 2027010200. Every request that changes course data goes through one of two audited
 services. Both bind the request to the course, take the course lock, write a batch row with
 items (and snapshots where an undo is possible), fire `batch_created` and `batch_executed`,
 and report each item as success, unchanged, skipped or error.
@@ -23,9 +23,27 @@ calendar events (failures are recorded and retried, see `local\calendar\calendar
 | `execute.php` (POST) | none since the preview page was removed | same | `require_sesskey()` | `local/coursectrl:bulkaction` | `batch_manager` | deprecated in 2026121000 (developer debugging notice), removal in 1.6 |
 | WS `local_coursectrl_execute_bulk_action` (write) | external clients | `validate_context()` | Moodle web service token or AJAX session key | `local/coursectrl:bulkaction` | `batch_manager` | keep |
 | WS `local_coursectrl_apply_text_changes` (write) | timeline text review | `validate_context()`, foreign hits refused before the batch exists | AJAX session key | `local/coursectrl:bulkaction` | `textreview_manager` | keep, now audited |
-| WS `local_coursectrl_preview_bulk_action` (read) | shift dialogs | `validate_context()` | AJAX session key | `local/coursectrl:bulkaction` | `preview_manager` (no write) | keep |
+| WS `local_coursectrl_preview_bulk_action` (read) | shift dialogs | `validate_context()` | AJAX session key | `local/coursectrl:view` | `preview_manager` (no write) | keep |
+| `checks.php?tab=risks&run=1` (link of the page) | checks page, dashboard | `require_login($course)` | session key in the address; without it the last findings are shown | `local/coursectrl:view` | replaces the stored findings of the course, no course data | keep |
 | `checks.php` simulation actions (POST) | checks page | `require_login`, `require_sesskey()` for saving | `require_sesskey()` | `local/coursectrl:simulate` | stores simulation scenarios only, no course data | keep |
 | `classes/output/renderer.php::render_preview_page` | none (class `preview_page` missing) | – | – | – | – | removed in session 026 (PHPStan finding of run 48465325262) |
+
+## Permissions of core
+
+The capabilities of this plugin open its tools in a course. They never replace the permission of core for the object
+that is changed. `local\access\edit_rights` asks for it in every writing service, for the user who sends the request;
+core answers "no" for every object in a frozen context.
+
+| Change | Permission of core | When it is missing |
+|---|---|---|
+| Shift or remove dates of an activity | `moodle/course:manageactivities` in the activity | this activity stays unchanged (`no_permission`), the others are changed; refused when none is left |
+| Show an activity | `moodle/course:activityvisibility` in the activity | the whole request is refused |
+| Dates in the text of an activity | `moodle/course:manageactivities` in the activity | this text stays unchanged (`no_permission`) |
+| Dates in the summary of a section | `moodle/course:update` | same |
+| Dates in the summary of the course | `moodle/course:update` and `moodle/course:changesummary` | same |
+| Undo | as for the change, for every activity of the batch | the whole undo is refused |
+
+The preview resolves the same plan and names the same activities.
 
 ## Validation, partial results and repetition
 
@@ -43,6 +61,7 @@ row or event exists.
 | Another change is running on the course | refused: `course_change_running` |
 | The resulting dates of an activity would be out of range or in the wrong order | this activity stays completely unchanged (error item), the others are shifted; refused when none is left |
 | Module without any date | skipped item |
+| Moodle does not let the user edit an activity | this activity stays completely unchanged (error item `no_permission`), the others are shifted; refused when none is left: `error_no_permission` |
 
 "Refused" means: no changed date, batch, item, snapshot, event or task.
 

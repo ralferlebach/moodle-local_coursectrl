@@ -173,7 +173,7 @@ class graph_page implements renderable, templatable {
 
         return [
             'courseid' => $courseid,
-            'coursefullname' => format_string($course->fullname),
+            'coursefullname' => format_string($course->fullname, true, ['escape' => false]),
             'graphjson' => json_encode($graphdata),
             'ganttjson' => json_encode($ganttdata),
             'hasgraph' => $graphdata['hasdata'],

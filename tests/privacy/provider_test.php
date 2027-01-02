@@ -331,6 +331,42 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     // A1.7  delete_data_for_users.
 
     /**
+     * Every preference the code writes is declared, exported and deleted.
+     */
+    public function test_every_preference_is_covered(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        require_once($CFG->dirroot . '/local/coursectrl/lib.php');
+        $root = dirname(__DIR__, 2);
+        $written = [];
+        $files = array_merge(glob($root . '/*.php'), glob($root . '/classes/*/*.php'), glob($root . '/classes/*/*/*.php'));
+        foreach ($files as $file) {
+            preg_match_all("/set_user_preference\\('(local_coursectrl_[a-z]+)'/", file_get_contents($file), $found);
+            $written = array_merge($written, $found[1]);
+        }
+        // The dialogs write the other two through Moodle's own service, as declared in lib.php.
+        $written = array_unique(array_merge($written, array_keys(local_coursectrl_user_preferences())));
+        $this->assertContains('local_coursectrl_showpast', $written);
+
+        $collection = provider::get_metadata(new collection('local_coursectrl'));
+        $declared = array_map(fn ($item) => $item->get_name(), $collection->get_collection());
+        $user = $this->getDataGenerator()->create_user();
+        foreach ($written as $name) {
+            $this->assertContains($name, $declared);
+            set_user_preference($name, '1', $user->id);
+        }
+        provider::export_user_preferences((int) $user->id);
+        $exported = $this->test_writer(\context_system::instance())->get_user_preferences('local_coursectrl');
+        foreach ($written as $name) {
+            $this->assertObjectHasProperty($name, $exported);
+        }
+        provider::delete_data_for_user(new approved_contextlist($user, 'local_coursectrl', []));
+        foreach ($written as $name) {
+            $this->assertNull(get_user_preferences($name, null, $user->id), $name);
+        }
+    }
+
+    /**
      * A list of approved users has their data deleted; an unapproved user's data survives.
      *
      */

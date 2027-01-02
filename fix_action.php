@@ -84,7 +84,7 @@ $returnurl = new moodle_url(
 // So the user immediately sees the updated check results.
 $returnurlwithrun = new moodle_url(
     '/local/coursectrl/checks.php',
-    ['courseid' => $courseid, 'tab' => $returntab, 'run' => 1]
+    ['courseid' => $courseid, 'tab' => $returntab, 'run' => 1, 'sesskey' => sesskey()]
 );
 
 $success = false;
@@ -104,8 +104,8 @@ switch ($action) {
             );
             $success = true;
         } catch (\moodle_exception $e) {
-            $errormsg = $e->errorcode === 'course_change_running'
-                ? get_string('course_change_running', 'local_coursectrl')
+            $errormsg = in_array($e->errorcode, ['course_change_running', 'error_no_permission'], true)
+                ? get_string($e->errorcode, 'local_coursectrl')
                 : get_string('fix_error_cmid_not_found', 'local_coursectrl');
         }
         break;

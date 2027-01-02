@@ -234,7 +234,7 @@ class preview_bulk_action extends external_api {
                     'cmid' => new external_value(PARAM_INT, 'Course module id'),
                     'component' => new external_value(PARAM_COMPONENT, 'Frankenstyle component'),
                     'modname'   => new external_value(PARAM_ALPHANUMEXT, 'Module name', VALUE_OPTIONAL, ''),
-                    'name' => new external_value(PARAM_TEXT, 'Instance display name'),
+                    'name' => new external_value(PARAM_RAW, 'Activity name as stored; escape it for display'),
                     'iconurl'   => new external_value(PARAM_URL, 'Module icon URL', VALUE_OPTIONAL, ''),
                     'haschanges' => new external_value(PARAM_BOOL, 'Whether any field would actually change'),
                     'fieldsjson' => new external_value(PARAM_RAW, 'JSON-encoded per-field preview descriptors'),
